@@ -46,11 +46,12 @@ sealed class PlayScene : Scene
     }
 
     // Amedo 2026-11-09
-    public sealed record PreloadedLevel(Entity Root, GpuUploadQueue Uploads, CrashEngine.Runtime.Streaming.ChunkHost? Host);
+    public sealed record PreloadedLevel(Entity Root, GpuUploadQueue Uploads, CrashEngine.Runtime.Streaming.ChunkHost? Host, bool ModernAttached = false); // Amedo 2026-11-22
 
     private readonly PreloadedLevel? _preloaded; // Amedo 2026-11-09
     private Task<PreloadedLevel?>? _preloadMain; // Amedo 2026-11-09
     private CrashEngine.Runtime.Streaming.ChunkHost? _preloadHost; // Amedo 2026-11-09
+    private ModernSceneryLoad? _preloadModern; // Amedo 2026-11-22
     private System.Diagnostics.Stopwatch? _preloadClock; // Amedo 2026-11-09
     private CrashEngine.Runtime.Streaming.ChunkHost? _host; // Amedo 2026-11-09
     private static readonly Dictionary<string, List<string>> StartupChunksByLevel = new(StringComparer.OrdinalIgnoreCase); // Amedo 2026-11-09
@@ -106,6 +107,8 @@ sealed class PlayScene : Scene
         AddRoot(chunk);
         _levelRoot = chunk; // Amedo 2026-11-09
         OnLevelGpu(() => AddParticles(gl, chunk, src));
+        if (_preloaded is not { ModernAttached: true }) // Amedo 2026-11-22
+            OnLevelGpu(() => ModernSceneryLinks.AttachAll(gl, chunk, _cfg.ModernDirectory, GamePaths.FileNameWithoutExtension(_cfg.Level), Console.WriteLine));
 
         var shared = src;
         var host = _host = _preloaded?.Host ?? MakeHost(gl, shared, _cfg); // Amedo 2026-11-15
@@ -166,6 +169,8 @@ sealed class PlayScene : Scene
         long before = GpuStats.TextureBytes + GpuStats.MeshBytes;
         _sim?.UnloadForLevelSwitch();
         if (_levelRoot is { } root) root.Active = false;
+        if (_levelRoot is { } modernHost) // Amedo 2026-11-22
+            foreach (var modern in modernHost.Children.Select(c => c.Get<ModernSceneryRoot>()).OfType<ModernSceneryRoot>()) modern.Release();
         _levelGpu.DisposeAll();
         Console.WriteLine($"[CrashGame] this level unloaded before the next one loads: GPU {before / 1048576} -> {(GpuStats.TextureBytes + GpuStats.MeshBytes) / 1048576} MB");
     }
@@ -273,6 +278,13 @@ sealed class PlayScene : Scene
             return false;
         }
         if (!main.Uploads.Upload(UploadBudgetMs)) return false;
+        if (_preloadModern is null) // Amedo 2026-11-22
+        {
+            var nextCfg = _cfg.ForLevel(next);
+            _preloadModern = new ModernSceneryLoad(Console.WriteLine);
+            ModernSceneryLinks.BeginAttach(_preloadModern, gl, main.Root, nextCfg.ModernDirectory, GamePaths.FileNameWithoutExtension(nextCfg.Level), Console.WriteLine);
+        }
+        if (!_preloadModern.Step(UploadBudgetMs)) return false; // Amedo 2026-11-22
         lock (_preloadHost.Prepared)
             if (_preloadHost.Prepared.Values.Any(t => !t.IsCompleted)) return false;
         return true;
@@ -402,7 +414,7 @@ sealed class PlayScene : Scene
             _switching = true;
             Console.WriteLine($"[CrashGame] switching level {_cfg.Level} -> {next}{(_preloadClock is { } clock ? $" after {clock.ElapsedMilliseconds} ms of loading" : "")} (process memory {System.Diagnostics.Process.GetCurrentProcess().PrivateMemorySize64 / 1048576} MB, GPU {(GpuStats.TextureBytes + GpuStats.MeshBytes) / 1048576} MB)");
             InputTape.Current?.Note('w', next); // Amedo
-            var preloaded = _preloadMain?.Result is { } main ? main with { Host = _preloadHost } : null; // Amedo 2026-11-09
+            var preloaded = _preloadMain?.Result is { } main ? main with { Host = _preloadHost, ModernAttached = _preloadModern is { Finished: true } } : null; // Amedo 2026-11-09
             var swap = System.Diagnostics.Stopwatch.StartNew(); // Amedo 2026-11-09
             Engine.Instance.ActiveScene = new PlayScene(_cfg.ForLevel(next), sim.World, preloaded);
             Console.WriteLine($"[CrashGame] the switch frame took {swap.ElapsedMilliseconds} ms (old level stopped + new one started)"); // Amedo 2026-11-09
@@ -507,6 +519,7 @@ sealed class PlayScene : Scene
         _sim?.Stop();
         _levelGpu.DisposeAll();
         _preloaded?.Uploads.DisposeAll(); // Amedo 2026-11-09
+        _preloadModern?.Cancel(); // Amedo 2026-11-22
         if (_host is { } host) SceneSimulation.DropPrepared(host); // Amedo 2026-11-09
         Input.SetVibration(0f, 0f); // Amedo
         _sim = null;

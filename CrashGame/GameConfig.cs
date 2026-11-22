@@ -19,6 +19,7 @@ sealed class GameConfig
     public bool RecordInput; // Amedo
     public string Disc = "";
     public string SavedChunks = "";
+    public string ModernDirectory = ""; // Amedo 2026-11-22
     public string? Tson; // Amedo 2026-10-04
     public string ProjectFolder = "";
     public string? HdTextureDirectory; // Amedo 2026-10-02
@@ -82,6 +83,7 @@ sealed class GameConfig
         ProjectFolder = folder;
         Disc = disc is { Length: > 0 } && Directory.Exists(disc) ? disc : Path.Combine(folder, "disc", "ps2");
         SavedChunks = Path.Combine(folder, newGame ? "SavedChunks_NewGame" : "SavedChunks");
+        ModernDirectory = Path.Combine(folder, newGame ? "Modern_NewGame" : "Modern"); // Amedo 2026-11-22
         var hd = Path.Combine(folder, newGame ? "HD_NewGame" : "HD", "Textures"); // Amedo 2026-10-02
         if (Directory.Exists(hd)) HdTextureDirectory = hd;
         if (Level.EndsWith(".rm2", StringComparison.OrdinalIgnoreCase)) Level = Level[..^4];
