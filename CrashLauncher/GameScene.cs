@@ -54,7 +54,6 @@ public sealed partial class GameScene : Scene
     private bool _pendingSpawnCollisionPlane;
     private string _sceneFilter = "";
     private string? _importError;
-    private bool _flipModelX = true;
     private bool _showCollision;
     private Entity? _selected;
     private readonly HashSet<Entity> _selectedSet = new HashSet<Entity>();

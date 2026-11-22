@@ -11,7 +11,7 @@ namespace CrashLauncher;
 // Amedo 2026-10-05
 public sealed partial class GameScene
 {
-    private bool ImportCharacter(string modelPath, bool flipX)
+    private bool ImportCharacter(string modelPath)
     {
         var chunkRoot   = Roots.FirstOrDefault(r => r.Has<ChunkSource>());
         var chunkSource = chunkRoot?.Get<ChunkSource>();
@@ -24,22 +24,15 @@ public sealed partial class GameScene
             return true;
         }
 
-        var worlds = rc.Joints.Select(j => flipX ? CharacterBuild.Mirrored(j.BindWorld) : j.BindWorld).ToList();
-        foreach (var sm in rc.Meshes)
-        {
-            if (!flipX) break;
-            var m = sm.Mesh;
-            for (int i = 0; i < m.Positions.Length; i++) m.Positions[i] = new Vector3(-m.Positions[i].X, m.Positions[i].Y, m.Positions[i].Z);
-            for (int i = 0; i < m.Normals.Length; i++) m.Normals[i] = new Vector3(-m.Normals[i].X, m.Normals[i].Y, m.Normals[i].Z);
-            for (int i = 0; i + 2 < m.Indices.Length; i += 3) (m.Indices[i + 1], m.Indices[i + 2]) = (m.Indices[i + 2], m.Indices[i + 1]);
-        }
+        var worlds = rc.Joints.Select(j => CharacterBuild.Mirrored(j.BindWorld)).ToList();
+        foreach (var sm in rc.Meshes) MirrorToGameAxes(sm.Mesh.Positions, sm.Mesh.Normals, sm.Mesh.Indices); // Amedo 2026-11-22
         var joints = CharacterBuild.Joints(rc.Joints, worlds);
 
         var anims = new List<PS2AnyAnimation>();
         var clipNotes = new List<string>();
         foreach (var clip in rc.Clips)
         {
-            var frames = clip.Local.Select(p => flipX ? p.Select(CharacterBuild.Mirrored).ToArray() : p).ToList();
+            var frames = clip.Local.Select(p => p.Select(CharacterBuild.Mirrored).ToArray()).ToList();
             var main = CharacterBuild.Animation(frames, joints.Count, out int clamped);
             if (AnimChannelOps.FitsGameLimits(main) is { } limit) { clipNotes.Add($"clip '{clip.Name}' skipped: {limit}"); continue; }
             anims.Add(new PS2AnyAnimation

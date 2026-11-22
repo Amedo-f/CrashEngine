@@ -40,16 +40,12 @@ public sealed partial class GameScene
         if (ImGui.MenuItem("Build...")) _showBuildWindow = true;
         ImGui.EndDisabled();
         ImGui.Separator();
-        if (ImGui.MenuItem("Import Object (OBJ + textures)..."))
+        if (ImGui.BeginMenu("Import")) { DrawImportMenu(); ImGui.EndMenu(); } // Amedo 2026-11-22
+        if (ImGui.BeginMenu("Export")) // Amedo 2026-11-22
         {
-            bool flipX = _flipModelX;
-            ShowOpenFileDialog("Import Object (real, as PS2 Object)", ModelImporter.FileFilter, modelPath =>
-            {
-                if (modelPath != null) BakeExternalModel(modelPath, flipX);
-            });
+            if (ImGui.MenuItem("Collision (OBJ)...")) ExportCollisionToObj();
+            ImGui.EndMenu();
         }
-        if (ImGui.MenuItem("Export Collision to OBJ...")) ExportCollisionToObj();
-        if (ImGui.MenuItem("Import Collision from OBJ...")) ImportCollisionFromObj();
         ImGui.Separator();
         ImGui.BeginDisabled(_building); // Amedo 2026-11-12
         if (_browser.HasProject)
@@ -59,6 +55,31 @@ public sealed partial class GameScene
         }
         if (ImGui.MenuItem("Close Project")) LeaveScene(() => ProjectCreator.Close(_scriptOut));
         ImGui.EndDisabled();
+    }
+
+    // Amedo 2026-11-22
+    private void DrawImportMenu()
+    {
+        bool level = LevelOpen;
+        if (ImGui.BeginMenu("Model", level))
+        {
+            if (ImGui.MenuItem("For PC...")) PickModelFile("Import Model (PC)", path => BakeExternalModel(path, modernLook: true));
+            if (ImGui.MenuItem("For PS2...")) PickModelFile("Import Model (PS2)", path => BakeExternalModel(path, modernLook: false));
+            ImGui.EndMenu();
+        }
+        if (ImGui.BeginMenu("Scenery", level))
+        {
+            if (ImGui.MenuItem("For PC...")) PickModelFile("Import Scenery (PC)", ImportModernScenery);
+            if (ImGui.MenuItem("For PS2...")) PickModelFile("Import Scenery (PS2)", BakeExternalModelAsScenery);
+            ImGui.EndMenu();
+        }
+        if (ImGui.MenuItem("Collision (OBJ)...", null, false, level)) ImportCollisionFromObj();
+    }
+
+    private void PickModelFile(string title, Action<string> import)
+    {
+        _importError = null;
+        ShowOpenFileDialog(title, ModelImporter.FileFilter, path => { if (path != null) import(path); });
     }
 
     // Amedo
@@ -97,26 +118,6 @@ public sealed partial class GameScene
             _triggerTransplantLevelFilter = "";
             _showTriggerTransplantLevelPicker = true;
         }
-        ImGui.Separator();
-        if (ImGui.MenuItem("Model (real, as Object)..."))
-        {
-            _importError = null;
-            bool flipX = _flipModelX;
-            ShowOpenFileDialog("Import 3D Model (real)", ModelImporter.FileFilter, modelPath =>
-            {
-                if (modelPath != null) BakeExternalModel(modelPath, flipX);
-            });
-        }
-        if (ImGui.MenuItem("Scenery (real)..."))
-        {
-            _importError = null;
-            bool flipX = _flipModelX;
-            ShowOpenFileDialog("Import 3D Model as Scenery (real)", ModelImporter.FileFilter, modelPath =>
-            {
-                if (modelPath != null) BakeExternalModelAsScenery(modelPath, flipX);
-            });
-        }
-        ImGui.MenuItem("Flip X on import (fix mirror)", null, ref _flipModelX);
         ImGui.Separator();
         if (ImGui.MenuItem("Position")) AddPositionHere(); // Amedo 2026-11-20
         if (ImGui.MenuItem("AI Position")) AddAiPositionAt(System.Numerics.Vector3.Zero);

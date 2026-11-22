@@ -8,27 +8,26 @@ namespace CrashLauncher;
 
 public sealed partial class GameScene : Scene
 {
-    private void BakeExternalModel(string modelPath, bool flipX = true)
+    // Amedo 2026-11-22
+    private static void MirrorToGameAxes(Vector3[] positions, Vector3[] normals, uint[] indices)
+    {
+        for (int i = 0; i < positions.Length; i++) positions[i] = new Vector3(-positions[i].X, positions[i].Y, positions[i].Z);
+        for (int i = 0; i < normals.Length; i++) normals[i] = new Vector3(-normals[i].X, normals[i].Y, normals[i].Z);
+        for (int i = 0; i + 2 < indices.Length; i += 3) (indices[i + 1], indices[i + 2]) = (indices[i + 2], indices[i + 1]);
+    }
+
+    private void BakeExternalModel(string modelPath, bool modernLook)
     {
         var chunkRoot   = Roots.FirstOrDefault(r => r.Has<ChunkSource>());
         var chunkSource = chunkRoot?.Get<ChunkSource>();
         if (chunkRoot is null || chunkSource?.Rm2 is null) { _browser.Log("Add Model: no level currently loaded."); return; }
-        if (CrashEngine.Assets.CharacterImporter.HasSkeleton(modelPath) && ImportCharacter(modelPath, flipX)) return; // Amedo 2026-10-05
+        if (CrashEngine.Assets.CharacterImporter.HasSkeleton(modelPath) && ImportCharacter(modelPath)) return; // Amedo 2026-10-05
 
-        var modern = ReadModernCharacter(modelPath); // Amedo 2026-11-18
+        var modern = modernLook ? ReadModernCharacter(modelPath) : null; // Amedo 2026-11-22
         var raw = CrashEngine.Assets.ModelImporter.ExtractRawSubmeshes(modelPath);
         if (raw is null || raw.Count == 0) { _browser.Log($"Add Model: couldn't read any meshes from {Path.GetFileName(modelPath)}. {CrashEngine.Assets.ModelImporter.LastReport}"); return; } // Amedo
 
-        if (flipX)
-            foreach (var sm in raw)
-            {
-                for (int i = 0; i < sm.Positions.Length; i++)
-                    sm.Positions[i] = new System.Numerics.Vector3(-sm.Positions[i].X, sm.Positions[i].Y, sm.Positions[i].Z);
-                for (int i = 0; i < sm.Normals.Length; i++)
-                    sm.Normals[i] = new System.Numerics.Vector3(-sm.Normals[i].X, sm.Normals[i].Y, sm.Normals[i].Z);
-                for (int i = 0; i + 2 < sm.Indices.Length; i += 3)
-                    (sm.Indices[i + 1], sm.Indices[i + 2]) = (sm.Indices[i + 2], sm.Indices[i + 1]);
-            }
+        foreach (var sm in raw) MirrorToGameAxes(sm.Positions, sm.Normals, sm.Indices); // Amedo 2026-11-22
 
         try
         {
@@ -64,7 +63,7 @@ public sealed partial class GameScene : Scene
         catch (Exception ex) { _browser.Log($"Add Model failed: {ex.Message}"); }
     }
 
-    private void BakeExternalModelAsScenery(string modelPath, bool flipX = true)
+    private void BakeExternalModelAsScenery(string modelPath)
     {
         var chunkRoot   = Roots.FirstOrDefault(r => r.Has<ChunkSource>());
         var chunkSource = chunkRoot?.Get<ChunkSource>();
@@ -80,16 +79,7 @@ public sealed partial class GameScene : Scene
         var raw = CrashEngine.Assets.ModelImporter.ExtractRawSubmeshes(modelPath);
         if (raw is null || raw.Count == 0) { _browser.Log($"Add Scenery: couldn't read any meshes from {Path.GetFileName(modelPath)}. {CrashEngine.Assets.ModelImporter.LastReport}"); return; } // Amedo
 
-        if (flipX)
-            foreach (var sm in raw)
-            {
-                for (int i = 0; i < sm.Positions.Length; i++)
-                    sm.Positions[i] = new Vector3(-sm.Positions[i].X, sm.Positions[i].Y, sm.Positions[i].Z);
-                for (int i = 0; i < sm.Normals.Length; i++)
-                    sm.Normals[i] = new Vector3(-sm.Normals[i].X, sm.Normals[i].Y, sm.Normals[i].Z);
-                for (int i = 0; i + 2 < sm.Indices.Length; i += 3)
-                    (sm.Indices[i + 1], sm.Indices[i + 2]) = (sm.Indices[i + 2], sm.Indices[i + 1]);
-            }
+        foreach (var sm in raw) MirrorToGameAxes(sm.Positions, sm.Normals, sm.Indices); // Amedo 2026-11-22
 
         try
         {
