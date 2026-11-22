@@ -1,27 +1,137 @@
 using CrashEngine.Core;
+using System.Numerics;
 using TwinVec4 = Twinsanity.TwinsanityInterchange.Common.Vector4;
 using PS2AnyCollisionData = Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.PS2AnyCollisionData;
+using TwinGroupInformation = Twinsanity.TwinsanityInterchange.Common.Collision.TwinGroupInformation;
 
 namespace CrashLauncher;
 
 public sealed partial class GameScene : Scene
 {
-    private sealed class TriggerTreeNode
+    // Amedo 2026-11-22
+    private (string Level, PS2AnyCollisionData? Data)? _discCollision;
+
+    // Amedo 2026-11-22
+    private PS2AnyCollisionData? DiscCollision()
     {
-        public bool IsLeaf;
-        public TriggerTreeNode? Left;
-        public TriggerTreeNode? Right;
-        public int Id;
-        public int LeafPtr;
+        if (_discCollision is { } cached && cached.Level == _rm2) return cached.Data;
+        PS2AnyCollisionData? data = null;
+        try
+        {
+            string path = _rm2.EndsWith(".rm2", StringComparison.OrdinalIgnoreCase) ? _rm2 : _rm2 + ".rm2";
+            using var pkg = CrashEngine.Importer.PackageReader.Open(_extractedRoot);
+            using var stream = pkg.OpenByPath(path);
+            if (stream is not null)
+            {
+                var rm2 = new Twinsanity.TwinsanityInterchange.Implementations.PS2.PS2AnyTwinsanityRM2();
+                using var reader = new BinaryReader(stream);
+                rm2.Read(reader, (int)stream.Length);
+                data = rm2.GetItem<PS2AnyCollisionData>((uint)Twinsanity.TwinsanityInterchange.Enumerations.Constants.LEVEL_COLLISION_ITEM);
+            }
+        }
+        catch (Exception ex) { _browser.Log($"Collision: the level's original collision tree could not be read from the disc ({ex.Message})."); }
+        _discCollision = (_rm2, data);
+        return data;
     }
 
-    internal static void RebuildCollisionTriggers(PS2AnyCollisionData coll)
+    // Amedo 2026-11-22
+    private bool RebuildLevelCollisionTree(PS2AnyCollisionData coll)
     {
-        var rebuilt = BuildTriggerTree(coll.Groups, coll.Triangles, coll.Vectors);
+        var rebuilt = DiscCollision() is { } disc ? BuildTriggerTreeKeepingOriginal(coll, disc) : null;
         coll.Triggers.Clear();
-        coll.Triggers.AddRange(rebuilt);
+        coll.Triggers.AddRange(rebuilt ?? BuildTriggerTree(coll.Groups, coll.Triangles, coll.Vectors));
+        return rebuilt is not null;
     }
 
+    // Amedo 2026-11-22
+    internal static List<Twinsanity.TwinsanityInterchange.Common.Collision.TwinCollisionTrigger>? BuildTriggerTreeKeepingOriginal(
+        PS2AnyCollisionData coll, PS2AnyCollisionData disc)
+    {
+        int g0 = disc.Groups.Count, n = coll.Groups.Count, a = disc.Triggers.Count;
+        if (g0 == 0 || a != 2 * g0 - 1 || g0 > n || disc.Triangles.Count > coll.Triangles.Count) return null;
+        for (int i = 0; i < g0; i++)
+            if (disc.Groups[i].Offset != coll.Groups[i].Offset || disc.Groups[i].Size != coll.Groups[i].Size) return null;
+        foreach (var t in disc.Triggers)
+        {
+            if (t.MinTriggerIndex >= a || t.MaxTriggerIndex >= a) return null;
+            if (t.MinTriggerIndex < 0 && (-t.MinTriggerIndex - 1 >= g0 || t.MaxTriggerIndex != t.MinTriggerIndex)) return null;
+        }
+
+        var kept = new Twinsanity.TwinsanityInterchange.Common.Collision.TwinCollisionTrigger[a];
+        (Vector3 Min, Vector3 Max) Keep(int idx)
+        {
+            var t = disc.Triggers[idx];
+            var min = new Vector3(t.V1.X, t.V1.Y, t.V1.Z);
+            var max = new Vector3(t.V2.X, t.V2.Y, t.V2.Z);
+            (Vector3 Min, Vector3 Max) inner;
+            if (t.MinTriggerIndex >= 0)
+            {
+                var l = Keep(t.MinTriggerIndex);
+                var r = Keep(t.MaxTriggerIndex);
+                inner = (Vector3.Min(l.Min, r.Min), Vector3.Max(l.Max, r.Max));
+            }
+            else inner = GroupBounds(coll, coll.Groups[-t.MinTriggerIndex - 1]);
+            if (inner.Min.X <= inner.Max.X)
+            {
+                min = Vector3.Min(min, inner.Min);
+                max = Vector3.Max(max, inner.Max);
+            }
+            kept[idx] = new Twinsanity.TwinsanityInterchange.Common.Collision.TwinCollisionTrigger
+            {
+                MinTriggerIndex = t.MinTriggerIndex, MaxTriggerIndex = t.MaxTriggerIndex,
+                V1 = new Twinsanity.TwinsanityInterchange.Common.Vector3(min.X, min.Y, min.Z),
+                V2 = new Twinsanity.TwinsanityInterchange.Common.Vector3(max.X, max.Y, max.Z),
+            };
+            return (min, max);
+        }
+        var keptBounds = Keep(0);
+        if (n == g0) return kept.ToList();
+
+        var added = BuildTriggerTree(coll.Groups.GetRange(g0, n - g0), coll.Triangles, coll.Vectors);
+        var addedRoot = added[0];
+        var result = new List<Twinsanity.TwinsanityInterchange.Common.Collision.TwinCollisionTrigger>(1 + a + added.Count);
+        var top = Vector3.Min(keptBounds.Min, new Vector3(addedRoot.V1.X, addedRoot.V1.Y, addedRoot.V1.Z));
+        var bottom = Vector3.Max(keptBounds.Max, new Vector3(addedRoot.V2.X, addedRoot.V2.Y, addedRoot.V2.Z));
+        result.Add(new Twinsanity.TwinsanityInterchange.Common.Collision.TwinCollisionTrigger
+        {
+            MinTriggerIndex = 1, MaxTriggerIndex = 1 + a,
+            V1 = new Twinsanity.TwinsanityInterchange.Common.Vector3(top.X, top.Y, top.Z),
+            V2 = new Twinsanity.TwinsanityInterchange.Common.Vector3(bottom.X, bottom.Y, bottom.Z),
+        });
+        foreach (var t in kept)
+        {
+            if (t.MinTriggerIndex >= 0) { t.MinTriggerIndex += 1; t.MaxTriggerIndex += 1; }
+            result.Add(t);
+        }
+        foreach (var t in added)
+        {
+            if (t.MinTriggerIndex >= 0) { t.MinTriggerIndex += 1 + a; t.MaxTriggerIndex += 1 + a; }
+            else { t.MinTriggerIndex -= g0; t.MaxTriggerIndex -= g0; }
+            result.Add(t);
+        }
+        return result;
+    }
+
+    // Amedo 2026-11-22
+    private static (Vector3 Min, Vector3 Max) GroupBounds(PS2AnyCollisionData coll, TwinGroupInformation g)
+    {
+        var min = new Vector3(float.MaxValue);
+        var max = new Vector3(float.MinValue);
+        for (uint k = g.Offset; k < g.Offset + g.Size && k < coll.Triangles.Count; k++)
+        {
+            var tr = coll.Triangles[(int)k];
+            foreach (var vi in new[] { tr.Vector1Index, tr.Vector2Index, tr.Vector3Index })
+            {
+                var v = coll.Vectors[vi];
+                var p = new Vector3(v.X, v.Y, v.Z);
+                min = Vector3.Min(min, p);
+                max = Vector3.Max(max, p);
+            }
+        }
+        return (min, max);
+    }
+
+    // Amedo 2026-11-22
     internal static List<Twinsanity.TwinsanityInterchange.Common.Collision.TwinCollisionTrigger> BuildTriggerTree(
         List<Twinsanity.TwinsanityInterchange.Common.Collision.TwinGroupInformation> groups,
         List<Twinsanity.TwinsanityInterchange.Common.Collision.TwinCollisionTriangle> tris,
@@ -31,95 +141,125 @@ public sealed partial class GameScene : Scene
         int n = groups.Count;
         if (n == 0) return result;
 
-        var root = new TriggerTreeNode { IsLeaf = true };
-        var leaves = new List<TriggerTreeNode> { root };
-        int fullLevels = (int)Math.Truncate(Math.Log(n, 2));
-        for (int lvl = 0; lvl < fullLevels; lvl++)
+        var lo = new Vector3[n];
+        var hi = new Vector3[n];
+        var centre = new Vector3[n];
+        for (int gi = 0; gi < n; gi++)
         {
-            var next = new List<TriggerTreeNode>(leaves.Count * 2);
-            foreach (var leaf in leaves)
+            var g = groups[gi];
+            var a = new Vector3(float.MaxValue);
+            var b = new Vector3(float.MinValue);
+            for (uint k = g.Offset; k < g.Offset + g.Size; k++)
             {
-                leaf.IsLeaf = false;
-                leaf.Left  = new TriggerTreeNode { IsLeaf = true };
-                leaf.Right = new TriggerTreeNode { IsLeaf = true };
-                next.Add(leaf.Left);
-                next.Add(leaf.Right);
+                var tr = tris[(int)k];
+                foreach (var vi in new[] { tr.Vector1Index, tr.Vector2Index, tr.Vector3Index })
+                {
+                    var v = verts[vi];
+                    var p = new Vector3(v.X, v.Y, v.Z);
+                    a = Vector3.Min(a, p);
+                    b = Vector3.Max(b, p);
+                }
             }
-            leaves = next;
+            lo[gi] = a;
+            hi[gi] = b;
+            centre[gi] = g.Size > 0 ? (a + b) * 0.5f : Vector3.Zero;
         }
-        int endings = n - (int)Math.Pow(2, fullLevels);
-        for (int i = 0; i < endings; i++)
-        {
-            var leaf = leaves[i];
-            leaf.IsLeaf = false;
-            leaf.Left  = new TriggerTreeNode { IsLeaf = true };
-            leaf.Right = new TriggerTreeNode { IsLeaf = true };
-        }
-
-        int leafPtr = 1;
-        int AssignIds(TriggerTreeNode node, int id)
-        {
-            node.Id = id;
-            if (node.IsLeaf) { node.LeafPtr = leafPtr++; return 1; }
-            int leftSize = AssignIds(node.Left!, id + 1);
-            int rightSize = AssignIds(node.Right!, id + 1 + leftSize);
-            return 1 + leftSize + rightSize;
-        }
-        AssignIds(root, 0);
 
         var flat = new Twinsanity.TwinsanityInterchange.Common.Collision.TwinCollisionTrigger[2 * n - 1];
-        void Flatten(TriggerTreeNode node)
-        {
-            var trig = new Twinsanity.TwinsanityInterchange.Common.Collision.TwinCollisionTrigger();
-            if (node.IsLeaf)
-            {
-                trig.MinTriggerIndex = -node.LeafPtr;
-                trig.MaxTriggerIndex = -node.LeafPtr;
-            }
-            else
-            {
-                trig.MinTriggerIndex = node.Left!.Id;
-                trig.MaxTriggerIndex = node.Right!.Id;
-            }
-            flat[node.Id] = trig;
-            if (!node.IsLeaf) { Flatten(node.Left!); Flatten(node.Right!); }
-        }
-        Flatten(root);
+        var order = new int[n];
+        for (int i = 0; i < n; i++) order[i] = i;
+        var key = new float[n];
+        int nextId = 0;
 
-        void Recalculate(int idx)
+        int Build(int start, int count, out Vector3 min, out Vector3 max)
         {
-            var t = flat[idx];
-            if (t.MinTriggerIndex >= 0)
+            int id = nextId++;
+            var trig = new Twinsanity.TwinsanityInterchange.Common.Collision.TwinCollisionTrigger();
+            flat[id] = trig;
+            if (count == 1)
             {
-                Recalculate(t.MinTriggerIndex);
-                Recalculate(t.MaxTriggerIndex);
-                var l = flat[t.MinTriggerIndex]; var r = flat[t.MaxTriggerIndex];
-                t.V1 = new Twinsanity.TwinsanityInterchange.Common.Vector3(MathF.Min(l.V1.X, r.V1.X), MathF.Min(l.V1.Y, r.V1.Y), MathF.Min(l.V1.Z, r.V1.Z));
-                t.V2 = new Twinsanity.TwinsanityInterchange.Common.Vector3(MathF.Max(l.V2.X, r.V2.X), MathF.Max(l.V2.Y, r.V2.Y), MathF.Max(l.V2.Z, r.V2.Z));
+                int g = order[start];
+                trig.MinTriggerIndex = -(g + 1);
+                trig.MaxTriggerIndex = -(g + 1);
+                min = lo[g];
+                max = hi[g];
             }
             else
             {
-                int groupIdx = -t.MinTriggerIndex - 1;
-                var g = groups[groupIdx];
-                float x1 = float.MaxValue, y1 = float.MaxValue, z1 = float.MaxValue;
-                float x2 = float.MinValue, y2 = float.MinValue, z2 = float.MinValue;
-                for (uint k = g.Offset; k < g.Offset + g.Size; k++)
-                {
-                    var tr = tris[(int)k];
-                    foreach (var vi in new[] { tr.Vector1Index, tr.Vector2Index, tr.Vector3Index })
-                    {
-                        var v = verts[vi];
-                        x1 = MathF.Min(x1, v.X); y1 = MathF.Min(y1, v.Y); z1 = MathF.Min(z1, v.Z);
-                        x2 = MathF.Max(x2, v.X); y2 = MathF.Max(y2, v.Y); z2 = MathF.Max(z2, v.Z);
-                    }
-                }
-                t.V1 = new Twinsanity.TwinsanityInterchange.Common.Vector3(x1, y1, z1);
-                t.V2 = new Twinsanity.TwinsanityInterchange.Common.Vector3(x2, y2, z2);
+                SortByLongestAxis(order, start, count, centre, key);
+                int half = count / 2;
+                trig.MinTriggerIndex = Build(start, half, out var lMin, out var lMax);
+                trig.MaxTriggerIndex = Build(start + half, count - half, out var rMin, out var rMax);
+                min = Vector3.Min(lMin, rMin);
+                max = Vector3.Max(lMax, rMax);
             }
+            trig.V1 = new Twinsanity.TwinsanityInterchange.Common.Vector3(min.X, min.Y, min.Z);
+            trig.V2 = new Twinsanity.TwinsanityInterchange.Common.Vector3(max.X, max.Y, max.Z);
+            return id;
         }
-        Recalculate(0);
+        Build(0, n, out _, out _);
 
         result.AddRange(flat);
         return result;
+    }
+
+    // Amedo 2026-11-22
+    internal const int MaxTrianglesPerGroup = 22;
+
+    // Amedo 2026-11-22
+    internal static List<TwinGroupInformation> SplitIntoGroups(PS2AnyCollisionData coll, int start, int count)
+    {
+        var groups = new List<TwinGroupInformation>();
+        if (count <= 0) return groups;
+        var tris = coll.Triangles.GetRange(start, count).ToArray();
+        var centre = new Vector3[count];
+        for (int i = 0; i < count; i++)
+        {
+            var t = tris[i];
+            var a = coll.Vectors[t.Vector1Index];
+            var b = coll.Vectors[t.Vector2Index];
+            var c = coll.Vectors[t.Vector3Index];
+            centre[i] = new Vector3(a.X + b.X + c.X, a.Y + b.Y + c.Y, a.Z + b.Z + c.Z) / 3f;
+        }
+        var order = new int[count];
+        for (int i = 0; i < count; i++) order[i] = i;
+        var key = new float[count];
+
+        void Split(int s, int n)
+        {
+            if (n <= MaxTrianglesPerGroup)
+            {
+                groups.Add(new TwinGroupInformation { Offset = (uint)(start + s), Size = (uint)n });
+                return;
+            }
+            SortByLongestAxis(order, s, n, centre, key);
+            int half = n / 2;
+            Split(s, half);
+            Split(s + half, n - half);
+        }
+        Split(0, count);
+
+        for (int i = 0; i < count; i++) coll.Triangles[start + i] = tris[order[i]];
+        return groups;
+    }
+
+    // Amedo 2026-11-22
+    private static void SortByLongestAxis(int[] order, int start, int count, Vector3[] centre, float[] key)
+    {
+        var min = new Vector3(float.MaxValue);
+        var max = new Vector3(float.MinValue);
+        for (int i = start; i < start + count; i++)
+        {
+            min = Vector3.Min(min, centre[order[i]]);
+            max = Vector3.Max(max, centre[order[i]]);
+        }
+        var size = max - min;
+        int axis = size.X >= size.Y && size.X >= size.Z ? 0 : size.Y >= size.Z ? 1 : 2;
+        for (int i = start; i < start + count; i++)
+        {
+            var c = centre[order[i]];
+            key[i] = axis == 0 ? c.X : axis == 1 ? c.Y : c.Z;
+        }
+        Array.Sort(key, order, start, count);
     }
 }

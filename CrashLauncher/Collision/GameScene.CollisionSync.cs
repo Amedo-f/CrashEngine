@@ -72,6 +72,11 @@ public sealed partial class GameScene : Scene
 
     private void AppendCollisionShape(PS2AnyCollisionData coll, CollisionShapeMarker marker, Vector3[] corners, (int A, int B, int C)[] faceTris)
     {
+        if (!FitsCollisionVertexLimit(coll, corners.Length)) // Amedo 2026-11-22
+        {
+            _browser.Log($"Collision ERROR: a collision shape was NOT saved: the level would need more than {MaxCollisionVertices:N0} collision vertices.");
+            return;
+        }
         foreach (var c in corners)
         {
             coll.Vectors.Add(new TwinVec4(c.X, c.Y, c.Z, 1f));
@@ -111,9 +116,10 @@ public sealed partial class GameScene : Scene
                                            int newCount, int updatedCount, string shapeLabel)
     {
         if (newCount == 0 && updatedCount == 0) return;
-        RebuildCollisionTriggers(coll);
+        bool keptOriginal = RebuildLevelCollisionTree(coll); // Amedo 2026-11-22
         _browser.Log($"Synced {newCount} new + {updatedCount} existing collision {shapeLabel}" +
-                     $" — rebuilt Coll.Triggers ({coll.Triggers.Count} node(s)) so it stays reachable in-game.");
+                     $" — rebuilt Coll.Triggers ({coll.Triggers.Count} node(s)) so it stays reachable in-game" +
+                     (keptOriginal ? ", the level's original tree kept as it is on the disc." : ".")); // Amedo 2026-11-22
         RedrawLevelCollision(chunkRoot, coll, rm2);
     }
 
@@ -128,6 +134,7 @@ public sealed partial class GameScene : Scene
 
         const float floorNormalYThreshold = 0.6f;
         int newCount = 0, updatedCount = 0;
+        int regrouped = 0, overLimit = 0; // Amedo 2026-11-22
 
         foreach (var e in markers)
         {
@@ -136,6 +143,7 @@ public sealed partial class GameScene : Scene
 
             if (marker.OwnedVecIndices.Count == 0)
             {
+                if (!FitsCollisionVertexLimit(coll, raw.Length)) { overLimit++; continue; } // Amedo 2026-11-22
                 foreach (var idx in marker.DegenerateOnFirstSync)
                 {
                     if (idx < 0 || idx >= coll.Triangles.Count) continue;
@@ -173,7 +181,7 @@ public sealed partial class GameScene : Scene
                     marker.OwnedTriIndices.Add(coll.Triangles.Count - 1);
                 }
                 if (marker.OwnedTriIndices.Count > 0)
-                    coll.Groups.Add(new TwinGroupInformation { Offset = (uint)triBase, Size = (uint)(coll.Triangles.Count - triBase) });
+                    coll.Groups.AddRange(SplitIntoGroups(coll, triBase, coll.Triangles.Count - triBase)); // Amedo 2026-11-22
                 if (_collisionTileMap is not null)
                     for (int k = 0; k < marker.OwnedTriIndices.Count; k++) _collisionTileMap.Add(null);
                 newCount++;
@@ -181,10 +189,47 @@ public sealed partial class GameScene : Scene
             else
             {
                 UpdateCollisionShape(coll, marker, raw);
+                if (SplitLargeGroup(coll, marker)) regrouped++; // Amedo 2026-11-22
                 updatedCount++;
             }
         }
 
+        if (regrouped > 0) _browser.Log($"Collision: {regrouped} generated mesh shape(s) split into groups of up to {MaxTrianglesPerGroup} triangles."); // Amedo 2026-11-22
+        WarnIfLargeGeneratedCollision(markers.Sum(e => e.Get<GeneratedCollisionMarker>()!.OwnedTriIndices.Count), "in this level"); // Amedo 2026-11-22
+        if (overLimit > 0) // Amedo 2026-11-22
+            _browser.Log($"Collision ERROR: {overLimit} generated mesh shape(s) NOT saved: the level would need more than {MaxCollisionVertices:N0} collision vertices, " +
+                         "the most the game's collision format can number. They stay in the scene; simplify them, skip parts, or generate fewer, then Save again.");
+        WarnIfOverVertexLimit(coll); // Amedo 2026-11-22
         FinishCollisionShapeSync(chunkRoot, coll, rm2, newCount, updatedCount, "generated mesh shape(s)");
+    }
+
+    // Amedo 2026-11-22
+    private const int MaxCollisionVertices = 0x40000;
+
+    // Amedo 2026-11-22
+    private static bool FitsCollisionVertexLimit(PS2AnyCollisionData coll, int adding) =>
+        coll.Vectors.Count + adding <= MaxCollisionVertices;
+
+    // Amedo 2026-11-22
+    private void WarnIfOverVertexLimit(PS2AnyCollisionData coll)
+    {
+        if (coll.Vectors.Count <= MaxCollisionVertices) return;
+        _browser.Log($"Collision ERROR: this level already has {coll.Vectors.Count:N0} collision vertices, over the {MaxCollisionVertices:N0} the game's format can number, " +
+                     "so the triangles past it point at the wrong vertices once saved. Delete the generated collision and generate it again with " +
+                     "Simplify, skipped parts, or for the ground only.");
+    }
+
+    // Amedo 2026-11-22
+    private static bool SplitLargeGroup(PS2AnyCollisionData coll, CollisionShapeMarker marker)
+    {
+        var owned = marker.OwnedTriIndices;
+        if (owned.Count <= MaxTrianglesPerGroup) return false;
+        int start = owned.Min(), count = owned.Count;
+        if (owned.Max() - start + 1 != count || start + count > coll.Triangles.Count) return false;
+        int g = coll.Groups.FindIndex(x => x.Offset == (uint)start && x.Size == (uint)count);
+        if (g < 0) return false;
+        coll.Groups.RemoveAt(g);
+        coll.Groups.InsertRange(g, SplitIntoGroups(coll, start, count));
+        return true;
     }
 }

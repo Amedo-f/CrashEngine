@@ -9,6 +9,9 @@ namespace CrashLauncher;
 public sealed partial class GameScene : Scene
 {
     private int _genCollSurfaceOverride = -1;
+    private bool _genCollSkipSeeThrough = true; // Amedo 2026-11-22
+    private string _genCollSkipNames = "cloud, grass"; // Amedo 2026-11-22
+    private float _genCollSimplify = MinCollisionMergeDistance; // Amedo 2026-11-22
 
     private void DrawCollisionSection(Entity e)
     {
@@ -48,7 +51,16 @@ public sealed partial class GameScene : Scene
                         ImGui.EndCombo();
                     }
 
-                    if (ImGui.Button("Generate Mesh Collision (exact, selected object(s))##gencoll", new Vector2(-1f, 0f)))
+                    ImGui.Checkbox("Skip see-through parts (leaves, grass)##gencollseethrough", ref _genCollSkipSeeThrough); // Amedo 2026-11-22
+                    ImGui.TextUnformatted("Skip parts named (comma separated):"); // Amedo 2026-11-22
+                    ImGui.SetNextItemWidth(-1f);
+                    ImGui.InputText("##gencollskipnames", ref _genCollSkipNames, 256);
+                    ImGui.TextUnformatted("Simplify (merge vertices closer than):"); // Amedo 2026-11-22
+                    ImGui.SetNextItemWidth(-1f);
+                    if (ImGui.SliderFloat("##gencollsimplify", ref _genCollSimplify, MinCollisionMergeDistance, 1f, _genCollSimplify <= MinCollisionMergeDistance ? "exact" : "%.2f"))
+                        _genCollSimplify = Math.Clamp(_genCollSimplify, MinCollisionMergeDistance, 1f);
+
+                    if (ImGui.Button("Generate Mesh Collision (selected object(s))##gencoll", new Vector2(-1f, 0f))) // Amedo 2026-11-22
                         GenerateMeshCollision();
 
 

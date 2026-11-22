@@ -120,14 +120,18 @@ public sealed partial class GameScene : Scene
 
         int defaultSurfaceIndex = DefaultCollisionSurfaceIndex(chunkRoot!, rm2);
 
-        const int MaxPackedIndex = 0x3FFFF;
-        const float MergeQuantum = 0.02f;
+        float MergeQuantum = MathF.Max(MinCollisionMergeDistance, _genCollSimplify); // Amedo 2026-11-22
+        bool simplify = MergeQuantum > MinCollisionMergeDistance; // Amedo 2026-11-22
+        var skipWords = _genCollSkipNames.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries); // Amedo 2026-11-22
+        int seeThroughCount = 0, namedCount = 0, sourceTriangles = 0, keptTriangles = 0, keptVertices = 0; // Amedo 2026-11-22
 
         int madeCount = 0, emptyCount = 0, skippedCount = 0;
         var newSelection = new List<Entity>();
 
         foreach (var tile in tiles)
         {
+            if (_genCollSkipSeeThrough && IsSeeThrough(tile)) { seeThroughCount++; continue; } // Amedo 2026-11-22
+            if (skipWords.Any(w => tile.Name.Contains(w, StringComparison.OrdinalIgnoreCase))) { namedCount++; continue; } // Amedo 2026-11-22
             if (!Matrix4x4.Invert(tile.Transform.World, out var invTileWorld))
             {
                 _browser.Log($"Generate Mesh Collision: \"{tile.Name}\" has a non-invertible transform — skipped.");
@@ -155,14 +159,20 @@ public sealed partial class GameScene : Scene
             var localVerts  = new List<Vector3>();
             var localTris   = new List<(int, int, int)>();
             var vertexByPos = new Dictionary<(long, long, long), int>();
+            var vertexSums = new List<(Vector3 Sum, int Count)>(); // Amedo 2026-11-22
             bool overflowed = false;
 
             int GetOrAddVertex(Vector3 p)
             {
                 var key = ((long)MathF.Round(p.X / MergeQuantum), (long)MathF.Round(p.Y / MergeQuantum), (long)MathF.Round(p.Z / MergeQuantum));
-                if (vertexByPos.TryGetValue(key, out var existing)) return existing;
+                if (vertexByPos.TryGetValue(key, out var existing))
+                {
+                    if (simplify) vertexSums[existing] = (vertexSums[existing].Sum + p, vertexSums[existing].Count + 1); // Amedo 2026-11-22
+                    return existing;
+                }
                 int idx = localVerts.Count;
                 localVerts.Add(p);
+                if (simplify) vertexSums.Add((p, 1)); // Amedo 2026-11-22
                 vertexByPos[key] = idx;
                 return idx;
             }
@@ -176,10 +186,11 @@ public sealed partial class GameScene : Scene
                     for (int t = 0; t + 2 < idx.Length; t += 3)
                     {
                         if (overflowed) break;
-                        if (localVerts.Count >= MaxPackedIndex) { overflowed = true; break; }
+                        if (localVerts.Count >= MaxCollisionVertices - 1) { overflowed = true; break; } // Amedo 2026-11-22
                         var a = Vector3.Transform(pos[(int)idx[t]],     localToTile);
                         var b = Vector3.Transform(pos[(int)idx[t + 1]], localToTile);
                         var c = Vector3.Transform(pos[(int)idx[t + 2]], localToTile);
+                        sourceTriangles++; // Amedo 2026-11-22
                         int ia = GetOrAddVertex(a), ib = GetOrAddVertex(b), ic = GetOrAddVertex(c);
                         if (ia == ib || ib == ic || ia == ic) continue;
                         localTris.Add((ia, ib, ic));
@@ -196,7 +207,10 @@ public sealed partial class GameScene : Scene
                 skippedCount++;
                 continue;
             }
+            if (simplify) SimplifyCollisionMesh(localVerts, localTris, vertexSums); // Amedo 2026-11-22
             if (localTris.Count == 0) { emptyCount++; continue; }
+            keptTriangles += localTris.Count; // Amedo 2026-11-22
+            keptVertices += localVerts.Count; // Amedo 2026-11-22
 
             var markerEntity = new Entity($"{tile.Name}_collision");
             var marker = new GeneratedCollisionMarker { SurfaceIndex = surfaceIndex, DegenerateOnFirstSync = ownedTriIndices };
@@ -220,6 +234,16 @@ public sealed partial class GameScene : Scene
             madeCount++;
         }
 
+        if (seeThroughCount > 0 || namedCount > 0) // Amedo 2026-11-22
+            _browser.Log($"Generate Mesh Collision: skipped {seeThroughCount} see-through part(s) and {namedCount} part(s) named like \"{_genCollSkipNames}\".");
+        if (keptTriangles > 0) // Amedo 2026-11-22
+            _browser.Log($"Generate Mesh Collision: {keptTriangles:N0} collision triangle(s) from {sourceTriangles:N0} model triangle(s)" +
+                         (simplify ? $" (simplified, vertices merged within {MergeQuantum:0.###})." : "."));
+        WarnIfLargeGeneratedCollision(keptTriangles, "just generated"); // Amedo 2026-11-22
+        if (coll.Vectors.Count + keptVertices > MaxCollisionVertices) // Amedo 2026-11-22
+            _browser.Log($"Collision warning: the level has {coll.Vectors.Count:N0} collision vertices and this adds {keptVertices:N0}, over the {MaxCollisionVertices:N0} " +
+                         "the game's format can number. Save Chunk will leave out the shapes that do not fit. Raise Simplify or generate fewer parts.");
+
         if (madeCount == 0)
         {
             _browser.Log(emptyCount > 0
@@ -242,5 +266,48 @@ public sealed partial class GameScene : Scene
             _selected = newSelection[0];
             _revealSelectionInTree = true;
         }
+    }
+
+    // Amedo 2026-11-22
+    private const float MinCollisionMergeDistance = 0.02f;
+    private const int LargeGeneratedCollisionTriangles = 300_000;
+
+    // Amedo 2026-11-22
+    private static bool IsSeeThrough(Entity e) =>
+        e.Get<CrashEngine.Importer.MeshRenderer>()?.Material is { SourceShader: null } m && (m.AlphaBlend || m.AlphaTest > 0f);
+
+    // Amedo 2026-11-22
+    private void WarnIfLargeGeneratedCollision(int triangles, string where)
+    {
+        if (triangles <= LargeGeneratedCollisionTriangles) return;
+        _browser.Log($"Collision warning: {triangles:N0} generated collision triangles {where}. This much collision makes the level slow to load " +
+                     "and heavy in memory, and the camera slower where it is dense. Generate it for the ground, paths and rocks only, " +
+                     "skip see-through parts and names like clouds, and raise Simplify.");
+    }
+
+    // Amedo 2026-11-22
+    private static void SimplifyCollisionMesh(List<Vector3> verts, List<(int A, int B, int C)> tris, List<(Vector3 Sum, int Count)> sums)
+    {
+        for (int i = 0; i < verts.Count; i++) verts[i] = sums[i].Sum / sums[i].Count;
+        var seen = new HashSet<(int, int, int)>();
+        var kept = new List<(int A, int B, int C)>(tris.Count);
+        foreach (var (a, b, c) in tris)
+        {
+            if (Vector3.Cross(verts[b] - verts[a], verts[c] - verts[a]).LengthSquared() < 1e-8f) continue;
+            var key = a < b && a < c ? (a, b, c) : b < c ? (b, c, a) : (c, a, b);
+            if (seen.Add(key)) kept.Add((a, b, c));
+        }
+        var remap = new int[verts.Count];
+        Array.Fill(remap, -1);
+        var used = new List<Vector3>();
+        int Map(int v)
+        {
+            if (remap[v] < 0) { remap[v] = used.Count; used.Add(verts[v]); }
+            return remap[v];
+        }
+        tris.Clear();
+        foreach (var (a, b, c) in kept) tris.Add((Map(a), Map(b), Map(c)));
+        verts.Clear();
+        verts.AddRange(used);
     }
 }
