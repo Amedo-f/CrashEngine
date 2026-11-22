@@ -181,39 +181,12 @@ public sealed partial class LevelBrowserScene
 
     public void DeleteSavedScene(string rm2Rel)
     {
-        var savedChunksDir = SavedChunksDir;
-        var rm2Path = GamePaths.OnDisk(savedChunksDir, rm2Rel);
-        var sm2Path = Path.ChangeExtension(rm2Path, ".sm2");
-
-        bool deletedAnything = false;
-        try
-        {
-            if (File.Exists(rm2Path)) { File.Delete(rm2Path); deletedAnything = true; }
-            if (File.Exists(sm2Path)) { File.Delete(sm2Path); deletedAnything = true; }
-
-            var markersRel = rm2Rel.EndsWith(".rm2", StringComparison.OrdinalIgnoreCase) ? rm2Rel[..^4] : rm2Rel;
-            var markersPath = GamePaths.OnDisk(CollisionMarkersDir, markersRel + ".json");
-            if (File.Exists(markersPath)) { File.Delete(markersPath); deletedAnything = true; }
-
-            var markersDir = Path.GetDirectoryName(markersPath);
-            if (markersDir is not null && Directory.Exists(markersDir) && Directory.GetFiles(markersDir).Length == 0
-                && Directory.GetDirectories(markersDir).Length == 0)
-                Directory.Delete(markersDir);
-
-            var dir = Path.GetDirectoryName(rm2Path);
-            if (dir is not null && Directory.Exists(dir) && Directory.GetFiles(dir).Length == 0
-                && Directory.GetDirectories(dir).Length == 0)
-                Directory.Delete(dir);
-        }
-        catch (Exception ex)
-        {
-            Log($"Delete failed for {rm2Rel}: {ex.Message}");
-            return;
-        }
-
-        Log(deletedAnything
-            ? $"Deleted saved copy of {rm2Rel}."
-            : $"{rm2Rel} has no saved copy — nothing to delete.");
+        string projectRoot = Path.GetDirectoryName(_scriptOut) ?? _extractedRoot; // Amedo 2026-11-22
+        var files = LevelProjectFiles.For(projectRoot, _project is { IsNewGame: true }, rm2Rel);
+        if (files.Count == 0) { Log($"{rm2Rel} has no saved copy — nothing to delete."); ScanLevels(); return; }
+        var (folder, moved, failed) = LevelProjectFiles.MoveToDiscarded(files, projectRoot, GamePaths.FileNameWithoutExtension(rm2Rel), m => Log($"Delete: {m}"));
+        Log($"Deleted {rm2Rel}: {moved} file(s) ({string.Join(", ", files.Select(f => f.Label).Distinct())}) moved to {Path.GetRelativePath(projectRoot, folder)}" +
+            (failed > 0 ? $"; {failed} could not be moved, so a new scene with this name may still pick them up." : "; a new scene with this name starts clean."));
         ScanLevels();
     }
 

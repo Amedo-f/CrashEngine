@@ -8,81 +8,39 @@ namespace CrashLauncher;
 // Amedo 2026-11-19
 public sealed partial class GameScene
 {
-    private sealed record RevertItem(string Label, string Path, bool IsFolder);
-
     private static readonly Vector4 RevertButtonColor = new(0.6f, 0.15f, 0.15f, 1f);
 
     private bool _openRevertLevelPopup, _openResetAllConfirmPopup;
-    private List<RevertItem> _revertItems = new();
+    private List<LevelProjectFile> _revertItems = new();
     private bool _resetAllHd = true, _resetAllGameSettings = true;
 
     private bool LevelOpen => !string.IsNullOrWhiteSpace(GamePaths.FileNameWithoutExtension(_rm2 ?? "")) && Roots.Any(r => r.Has<ChunkSource>());
 
-    private List<RevertItem> LevelRevertItems()
-    {
-        var items = new List<RevertItem>();
-        if (!LevelOpen) return items;
-        AddRevertFile(items, "Saved scene", GamePaths.OnDisk(SavedChunksDir, _rm2));
-        AddRevertFile(items, "Saved scene", GamePaths.OnDisk(SavedChunksDir, _sm2));
-        AddRevertFolder(items, "Behaviour code (C#)", BehaviourCodeDir(global: false));
-        AddRevertFile(items, "Modern look links", ModernLinksPath);
-        AddRevertFile(items, "Lighting and sky", GetWorldLightingMetaPath());
-        AddRevertFile(items, "Collision shapes", GetCollisionMarkersPath());
-        if (Directory.Exists(SoundGainBaselineDir))
-        {
-            string scope = _rm2.Replace('\\', '_').Replace('/', '_').Replace(':', '_') + "__";
-            foreach (var f in Directory.GetFiles(SoundGainBaselineDir, scope + "*")) AddRevertFile(items, "Sound volume baseline", f);
-        }
-        return items;
-    }
+    private List<LevelProjectFile> LevelRevertItems() =>
+        LevelOpen ? LevelProjectFiles.For(ProjectRoot(), GetGameProject() is { IsNewGame: true }, _rm2) : new(); // Amedo 2026-11-22
 
-    private List<RevertItem> AllRevertItems(bool hd)
+    private List<LevelProjectFile> AllRevertItems(bool hd)
     {
-        var items = new List<RevertItem>();
+        var items = new List<LevelProjectFile>();
         AddRevertFolder(items, "Saved scenes (every level + shared)", SavedChunksDir);
         AddRevertFolder(items, "Behaviour code (C#, every level + Default)", Path.Combine(BehaviourCodeRoot, "Behaviours"));
         if (Directory.Exists(ModernDir))
-            foreach (var f in Directory.GetFiles(ModernDir, "*.json")) AddRevertFile(items, "Modern look links", f);
+            foreach (var f in Directory.GetFiles(ModernDir, "*.json")) AddRevertFile(items, "Modern looks and scenery", f); // Amedo 2026-11-22
         AddRevertFolder(items, "Lighting and sky", ModeDir("WorldLighting"));
         AddRevertFolder(items, "Collision shapes", ModeDir("CollisionMarkers"));
         if (hd) AddRevertFolder(items, "HD textures", ModeDir("HD"));
         return items;
     }
 
-    private static void AddRevertFile(List<RevertItem> items, string label, string path)
-    {
-        if (File.Exists(path)) items.Add(new(label, path, false));
-    }
+    private static void AddRevertFile(List<LevelProjectFile> items, string label, string path) => LevelProjectFiles.AddFile(items, label, path);
 
-    private static void AddRevertFolder(List<RevertItem> items, string label, string path)
-    {
-        if (Directory.Exists(path) && Directory.EnumerateFileSystemEntries(path).Any()) items.Add(new(label, path, true));
-    }
+    private static void AddRevertFolder(List<LevelProjectFile> items, string label, string path) => LevelProjectFiles.AddFolder(items, label, path);
 
-    private (string Folder, int Moved, int Failed) MoveToDiscarded(IReadOnlyList<RevertItem> items, string what)
+    private (string Folder, int Moved, int Failed) MoveToDiscarded(IReadOnlyList<LevelProjectFile> items, string what)
     {
-        string root = ProjectRoot();
-        string folder = Path.Combine(root, "Discarded", $"{what}_{DateTime.Now:yyyyMMdd_HHmmss}");
         _behaviourWatcher?.Dispose();
         _behaviourWatcher = null;
-        int moved = 0, failed = 0;
-        foreach (var item in items)
-        {
-            string rel = Path.GetRelativePath(root, item.Path);
-            string target = rel.StartsWith("..") || Path.IsPathRooted(rel) ? Path.Combine(folder, Path.GetFileName(item.Path)) : Path.Combine(folder, rel);
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                if (item.IsFolder) Directory.Move(item.Path, target);
-                else File.Move(item.Path, target);
-                moved++;
-            }
-            catch (Exception ex)
-            {
-                failed++;
-                _browser.Log($"Revert: could not move {rel} ({ex.Message}). Close any program using it and try again.");
-            }
-        }
+        var (folder, moved, failed) = LevelProjectFiles.MoveToDiscarded(items, ProjectRoot(), what, m => _browser.Log($"Revert: {m}")); // Amedo 2026-11-22
         _behaviourCodeTimes = null;
         _behaviourCodeRm2 = _behaviourCodeGlobalRm2 = null;
         _scriptTextCache.Clear();
