@@ -19,7 +19,6 @@ public sealed partial class GameScene
         if (ImGui.BeginMenu("GameObject", scene)) { DrawGameObjectMenu(); ImGui.EndMenu(); }
         if (ImGui.BeginMenu("Collision", scene)) { DrawCollisionMenu(); ImGui.EndMenu(); }
         if (ImGui.BeginMenu("View", scene)) { DrawViewMenu(); ImGui.EndMenu(); }
-        if (ImGui.BeginMenu("Tools", scene)) { DrawToolsMenu(); ImGui.EndMenu(); }
         if (ImGui.BeginMenu("Window")) { DrawWindowMenu(); ImGui.EndMenu(); }
         if (ImGui.BeginMenu("Help")) { DrawHelpMenu(); ImGui.EndMenu(); }
         ImGui.TextDisabled("|");
@@ -238,24 +237,6 @@ public sealed partial class GameScene
             if (done) GraphicsSettings.Current.Save();
             ImGui.EndMenu();
         }
-    }
-
-    // Amedo
-    private void DrawToolsMenu()
-    {
-        bool playerRunning = _playerProcess is { HasExited: false };
-        if (ImGui.MenuItem("Launch Player", null, false, !playerRunning)) LaunchPlayer();
-        if (ImGui.MenuItem("Stop Player", null, false, playerRunning)) StopPlayer();
-        ImGui.Separator();
-        if (ImGui.MenuItem("Show Scripts (names)...")) _showScriptsBrowser = true;
-        if (ImGui.MenuItem("Copy All Ground Colors From Level..."))
-        {
-            _groundColorPickerFilter = "";
-            _showGroundColorPicker = true;
-        }
-        ImGui.Separator();
-        if (ImGui.MenuItem("Delete Linked Scenery (test)")) DeleteLinkedScenery();
-        if (ImGui.MenuItem("Delete Skydome (test)")) DeleteSkydome();
     }
 
     // Amedo

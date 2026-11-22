@@ -231,30 +231,6 @@ public sealed partial class GameScene : Scene
             : $"Added new link -> '{targetBasePath}' (target doesn't link back here -- plain trigger at camera, no preview). Save Chunk to persist.");
     }
 
-    private void DeleteLinkedScenery()
-    {
-        var chunkRoot   = Roots.FirstOrDefault(r => r.Has<ChunkSource>());
-        var chunkSource = chunkRoot?.Get<ChunkSource>();
-        var linkItem    = chunkSource?.Sm2?.GetItem<PS2AnyLink>((uint)TwinConstants.SCENERY_LINK_ITEM);
-        if (chunkRoot is null || linkItem is null)
-        { _browser.Log("Delete Linked Scenery: chunk has no scenery link section."); return; }
-
-        int count = linkItem.LinksList.Count;
-        if (count == 0) { _browser.Log("Delete Linked Scenery: this chunk has no links to begin with."); return; }
-        linkItem.LinksList.Clear();
-
-        var linksRoot = AllEntities(chunkRoot).FirstOrDefault(x => x.Name == "LinkedScenery");
-        if (linksRoot is not null)
-            foreach (var child in linksRoot.Children.ToList())
-                linksRoot.RemoveChild(child);
-        if (_loadScenesRoot is not null)
-            foreach (var child in _loadScenesRoot.Children.ToList())
-                _loadScenesRoot.RemoveChild(child);
-
-        _browser.Log($"Deleted all {count} linked-scenery entr{(count == 1 ? "y" : "ies")} (in-memory only). " +
-                      "Reload Level from Disc to undo. Save Chunk + Build ISO to persist.");
-    }
-
     private bool IsLinkTargetKeptInNewGame(string targetPath)
     {
         var project = GetGameProject();

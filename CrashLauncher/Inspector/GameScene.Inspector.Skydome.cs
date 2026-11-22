@@ -1,10 +1,6 @@
 using CrashEngine.Core;
 using CrashEngine.Importer;
-using CrashEngine.Renderer;
 using ImGuiNET;
-using BaseTwinSection = Twinsanity.TwinsanityInterchange.Implementations.Base.BaseTwinSection;
-using PS2AnyGraphicsSection = Twinsanity.TwinsanityInterchange.Implementations.PS2.Sections.PS2AnyGraphicsSection;
-using TwinConstants = Twinsanity.TwinsanityInterchange.Enumerations.Constants;
 
 namespace CrashLauncher;
 
@@ -64,34 +60,5 @@ public sealed partial class GameScene : Scene
             _browser.Log($"Swap Skydome: {log} Not undoable — Reload Level discards it. Save Chunk + Build ISO to keep it.");
         }
         catch (Exception ex) { _browser.Log($"Swap Skydome: {ex.Message}"); }
-    }
-
-    private void DeleteSkydome()
-    {
-        var chunkRoot   = Roots.FirstOrDefault(r => r.Has<ChunkSource>());
-        var chunkSource = chunkRoot?.Get<ChunkSource>();
-        var gfx     = chunkSource?.Sm2?.GetItem<PS2AnyGraphicsSection>((uint)TwinConstants.SCENERY_GRAPHICS_SECTION);
-        var skySec  = gfx?.GetItem<BaseTwinSection>((uint)TwinConstants.GRAPHICS_SKYDOMES_SECTION);
-        if (chunkRoot is null || skySec is null)
-        { _browser.Log("Delete Skydome: chunk has no skydome section."); return; }
-
-        var ids = new List<uint>();
-        for (int i = 0; i < skySec.GetItemsAmount(); i++)
-            if (skySec.GetItem(i) is { } item) ids.Add(item.GetID());
-        if (ids.Count == 0) { _browser.Log("Delete Skydome: this chunk has no skydome to begin with."); return; }
-        foreach (var id in ids)
-            skySec.RemoveItem<Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.Graphics.PS2AnySkydome>(id);
-
-        var scenery = chunkSource?.Sm2?.GetItem<Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.SM2.PS2AnyScenery>((uint)TwinConstants.SCENERY_SECENERY_ITEM);
-        if (scenery is not null) scenery.SkydomeID = 0;
-
-        RenderPipeline.SkydomeDraws.Clear();
-        var skyEnt = AllEntities(chunkRoot).FirstOrDefault(x => x.Has<CrashEngine.Importer.SkydomeMarker>());
-        if (skyEnt is not null)
-            foreach (var child in skyEnt.Children.ToList())
-                skyEnt.RemoveChild(child);
-
-        _browser.Log($"Deleted {ids.Count} skydome item(s) (in-memory only). " +
-                      "Reload Level from Disc to undo. Save Chunk + Build ISO to persist.");
     }
 }

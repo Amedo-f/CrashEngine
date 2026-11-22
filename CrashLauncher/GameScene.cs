@@ -105,7 +105,6 @@ public sealed partial class GameScene : Scene
     private bool _showGameSettings;
     private bool _showGlobalData;
     private string _editMeshIdBuf = "";
-    private System.Diagnostics.Process? _playerProcess;
     private readonly ImGuiFileBrowser _fileBrowser = new();
     private readonly WindowChrome _windowChrome = new();
     private readonly Dictionary<uint, string> _scriptTextCache = new Dictionary<uint, string>();
@@ -349,10 +348,8 @@ public sealed partial class GameScene : Scene
 		DrawUvEditorWindow();
 		DrawTexturePickerWindow();
 		DrawVertexColorPickerWindow();
-		DrawGroundColorPickerWindow();
 		DrawConditionPickerWindow();
 		DrawCrashPickerWindow();
-		DrawScriptsBrowserWindow();
 		DrawObjectTransplantLevelPickerWindow();
 		DrawObjectTransplantObjectPickerWindow();
 		DrawAddBehaviourWindows();

@@ -44,52 +44,6 @@ public sealed partial class GameScene
     // Amedo
     private string ProjectRoot() => Path.GetDirectoryName(_scriptOut) ?? _extractedRoot;
 
-    // Amedo
-    private void LaunchPlayer()
-    {
-        if (_playerProcess is { HasExited: false }) { _browser.Log("Launch Player: already running."); return; }
-        if (_buildingPc) { _browser.Log("Launch Player: a build is running, wait for it to finish."); return; }
-        var outDir = Path.Combine(ProjectRoot(), "LaunchPlayer");
-        if (!File.Exists(Path.Combine(outDir, PlatformInfo.ExeFile(PlayerPackage.PlayerExe))) || PlayerIsStale(outDir))
-        {
-            _browser.Log($"Launch Player: preparing the test copy of the game in {outDir} (the Build to PC folder is not touched)...");
-            BuildGameInto(outDir, "Launch Player", StartLaunchedGame);
-            return;
-        }
-        if (Roots.Any(r => r.Has<ChunkSource>()) && !SaveChunk(confirm: false))
-        {
-            _browser.Log("Launch Player: stopped, the open level could not be saved (the game plays the saved chunks).");
-            return;
-        }
-        try { WriteGameConfig(outDir, ProjectRoot(), Roots.FirstOrDefault(r => r.Has<ChunkSource>())?.Get<ChunkSource>()?.Rm2Path); }
-        catch (Exception ex) { _browser.Log($"Launch Player failed: {ex.Message}"); return; }
-        StartLaunchedGame(outDir);
-    }
-
-    // Amedo
-    private static bool PlayerIsStale(string outDir)
-    {
-        static bool Newer(string source, string built) =>
-            !File.Exists(built) || File.GetLastWriteTimeUtc(source) > File.GetLastWriteTimeUtc(built);
-        var csproj = PlayerPackage.FindCrashGameProject(); // Amedo 2026-11-12
-        if (csproj is null)
-        {
-            var player = PlayerPackage.ShippedFolder; // Amedo 2026-11-12
-            return Directory.Exists(player) && Directory.GetFiles(player, "*.dll")
-                .Any(f => Newer(f, Path.Combine(outDir, Path.GetFileName(f))));
-        }
-        var engine = Directory.GetFiles(AppContext.BaseDirectory, "*.dll")
-            .Where(f => Path.GetFileName(f).StartsWith("CrashEngine", StringComparison.OrdinalIgnoreCase)
-                     || Path.GetFileName(f).StartsWith("Twinsanity", StringComparison.OrdinalIgnoreCase));
-        if (engine.Select(f => (f, built: Path.Combine(outDir, Path.GetFileName(f))))
-                  .Any(p => File.Exists(p.built) && Newer(p.f, p.built))) return true;
-        var builtGame = Path.Combine(outDir, "CrashGame.dll");
-        return Directory.GetFiles(Path.GetDirectoryName(csproj)!, "*.cs").Append(csproj).Any(f => Newer(f, builtGame));
-    }
-
-    // Amedo
-    private void StartLaunchedGame(string outDir) => _playerProcess = StartGame(outDir, "CrashGame", "Launch Player");
-
     private void RunBuiltGame(string outDir) => StartGame(outDir, BuiltGameName, "Build And Run")?.Dispose();
 
     private Process? StartGame(string outDir, string exeName, string label)
@@ -215,11 +169,4 @@ public sealed partial class GameScene
     {
         _browser.Log($"{label}: done -> {Path.Combine(outDir, PlatformInfo.ExeFile(exeName))} (starts in {level ?? "the default level"}; Esc quits, F1 stats, F3 frame rate)");
     }
-
-	private void StopPlayer()
-	{
-		if (_playerProcess is not { HasExited: false }) { _browser.Log("Stop Player: not running."); return; }
-		try { _playerProcess.Kill(entireProcessTree: true); _browser.Log("Stop Player: stopped."); }
-		catch (Exception ex) { _browser.Log("Stop Player: failed to stop -- " + ex.Message); }
-	}
 }
