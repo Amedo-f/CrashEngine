@@ -184,6 +184,7 @@ public sealed partial class GameScene : Scene
 	protected override void OnUpdate()
 	{
 		if (UpdateLevelLoad()) return; // Amedo 2026-11-12
+		UpdateModernScenery(); // Amedo 2026-11-22
 		RecordSelectionChangeIfAny(); // Amedo 2026-09-20
 		if (SyncSelectionOrder()) _collisionOutlinesDirty = true; // Amedo 2026-11-19
 		UpdateSimulation(); // Amedo 2026-09-26
@@ -325,6 +326,7 @@ public sealed partial class GameScene : Scene
 		DrawRevertLevelPopup(); // Amedo 2026-11-19
 		DrawLeavePlayConfirmPopup(); // Amedo 2026-09-28
 		DrawBuildProgress();
+		DrawToast(); // Amedo 2026-11-22
 		if (PlayFullView) // Amedo 2026-09-28
 		{
 			Engine.Instance.SceneViewport = null;

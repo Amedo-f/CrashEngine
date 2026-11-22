@@ -29,6 +29,7 @@ public sealed class ModernMesh
     public required ushort[] Joints;
     public required float[] Weights;
     public required uint[] Indices;
+    public int LayerOf = -1; // Amedo 2026-11-22
 }
 
 // Amedo 2026-11-18

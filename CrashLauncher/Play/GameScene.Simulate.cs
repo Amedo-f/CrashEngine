@@ -261,6 +261,7 @@ public sealed partial class GameScene
 
     protected override void OnDestroy()
     {
+        CancelModernScenery(); // Amedo 2026-11-22
         if (!_releaseGpu) return;
         _releaseGpu = false;
         CrashEngine.Renderer.RenderPipeline.SkydomeDraws.Clear();

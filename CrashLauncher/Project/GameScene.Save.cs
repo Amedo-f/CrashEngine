@@ -47,6 +47,7 @@ public sealed partial class GameScene : Scene
             var outDir = SavedChunksDir;
             var result = ChunkExporter.SaveChunk(chunkRoot, outDir);
             SaveCollisionMarkers(chunkRoot);
+            WriteModernScenery(chunkRoot); // Amedo 2026-11-22
             var msg = $"Saved {result.InstancesSynced} instance(s), {result.SceneryTilesSynced} scenery tile(s) → {result.Rm2Path}" +
                       (result.Sm2Path is not null ? $" + {Path.GetFileName(result.Sm2Path)}" : "") +
                       (result.GlobalRm2Path is not null ? $" + Startup\\Default.rm2 (shared objects, texture edit)" : "");
