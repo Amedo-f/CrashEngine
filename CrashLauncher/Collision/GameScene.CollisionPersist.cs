@@ -32,6 +32,11 @@ public sealed partial class GameScene
         public float[]? GenVertices { get; set; }
         public int[]? GenTriangles { get; set; }
 
+        public int[]? OwnedVecRuns { get; set; } // Amedo 2026-11-22
+        public int[]? OwnedTriRuns { get; set; } // Amedo 2026-11-22
+        public byte[]? GenVertexData { get; set; } // Amedo 2026-11-22
+        public byte[]? GenTriangleData { get; set; } // Amedo 2026-11-22
+
         public string ParentKind { get; set; } = "Collision";
         public uint ParentSourceId { get; set; }
         public int ParentChildIndex { get; set; } = -1;
@@ -66,8 +71,8 @@ public sealed partial class GameScene
             {
                 Name = e.Name,
                 SurfaceIndex = shape.SurfaceIndex,
-                OwnedVecIndices = shape.OwnedVecIndices.ToArray(),
-                OwnedTriIndices = shape.OwnedTriIndices.ToArray(),
+                OwnedVecRuns = ToRuns(shape.OwnedVecIndices), // Amedo 2026-11-22
+                OwnedTriRuns = ToRuns(shape.OwnedTriIndices), // Amedo 2026-11-22
             };
 
             var t = e.Transform;
@@ -93,10 +98,12 @@ public sealed partial class GameScene
                     break;
                 case GeneratedCollisionMarker gen:
                     d.Type = "Generated";
-                    d.GenVertices = new float[gen.LocalVertices.Count * 3];
-                    for (int i = 0; i < gen.LocalVertices.Count; i++) { d.GenVertices[i * 3] = gen.LocalVertices[i].X; d.GenVertices[i * 3 + 1] = gen.LocalVertices[i].Y; d.GenVertices[i * 3 + 2] = gen.LocalVertices[i].Z; }
-                    d.GenTriangles = new int[gen.LocalTriangles.Count * 3];
-                    for (int i = 0; i < gen.LocalTriangles.Count; i++) { d.GenTriangles[i * 3] = gen.LocalTriangles[i].A; d.GenTriangles[i * 3 + 1] = gen.LocalTriangles[i].B; d.GenTriangles[i * 3 + 2] = gen.LocalTriangles[i].C; }
+                    var genVerts = new float[gen.LocalVertices.Count * 3]; // Amedo 2026-11-22
+                    for (int i = 0; i < gen.LocalVertices.Count; i++) { genVerts[i * 3] = gen.LocalVertices[i].X; genVerts[i * 3 + 1] = gen.LocalVertices[i].Y; genVerts[i * 3 + 2] = gen.LocalVertices[i].Z; }
+                    var genTris = new int[gen.LocalTriangles.Count * 3];
+                    for (int i = 0; i < gen.LocalTriangles.Count; i++) { genTris[i * 3] = gen.LocalTriangles[i].A; genTris[i * 3 + 1] = gen.LocalTriangles[i].B; genTris[i * 3 + 2] = gen.LocalTriangles[i].C; }
+                    d.GenVertexData = System.Runtime.InteropServices.MemoryMarshal.AsBytes(genVerts.AsSpan()).ToArray();
+                    d.GenTriangleData = System.Runtime.InteropServices.MemoryMarshal.AsBytes(genTris.AsSpan()).ToArray();
                     break;
                 default:
                     continue;
@@ -137,8 +144,9 @@ public sealed partial class GameScene
                 if (File.Exists(path)) File.Delete(path);
                 return;
             }
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(file, CollisionMarkerJsonOptions); // Amedo 2026-11-22
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, JsonSerializer.Serialize(file, CollisionMarkerJsonOptions));
+            File.WriteAllBytes(path, bytes); // Amedo 2026-11-22
         }
         catch (System.Exception ex) { _browser.Log($"Collision markers: save failed: {ex.Message}"); }
     }
@@ -149,7 +157,7 @@ public sealed partial class GameScene
         if (!File.Exists(path)) return;
 
         CollisionMarkersFile? file;
-        try { file = JsonSerializer.Deserialize<CollisionMarkersFile>(File.ReadAllText(path)); }
+        try { using var stream = File.OpenRead(path); file = JsonSerializer.Deserialize<CollisionMarkersFile>(stream); } // Amedo 2026-11-22
         catch (System.Exception ex) { _browser.Log($"Collision markers: load failed: {ex.Message}"); return; }
         if (file is null || file.Markers.Count == 0) return;
 
@@ -191,10 +199,14 @@ public sealed partial class GameScene
                 case "Generated":
                 {
                     var gen = new GeneratedCollisionMarker();
+                    if (d.GenVertexData is { } gvd) d.GenVertices = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, float>(gvd).ToArray(); // Amedo 2026-11-22
+                    if (d.GenTriangleData is { } gtd) d.GenTriangles = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, int>(gtd).ToArray(); // Amedo 2026-11-22
                     if (d.GenVertices is { } gv)
                         for (int i = 0; i + 2 < gv.Length; i += 3) gen.LocalVertices.Add(new Vector3(gv[i], gv[i + 1], gv[i + 2]));
                     if (d.GenTriangles is { } gt)
-                        for (int i = 0; i + 2 < gt.Length; i += 3) gen.LocalTriangles.Add((gt[i], gt[i + 1], gt[i + 2]));
+                        for (int i = 0; i + 2 < gt.Length; i += 3)
+                            if (InRange(gt[i], gen.LocalVertices.Count) && InRange(gt[i + 1], gen.LocalVertices.Count) && InRange(gt[i + 2], gen.LocalVertices.Count)) // Amedo 2026-11-22
+                                gen.LocalTriangles.Add((gt[i], gt[i + 1], gt[i + 2]));
                     mesh = BuildMeshFromTopology(gl, gen.LocalVertices, gen.LocalTriangles);
                     marker = gen;
                     break;
@@ -206,8 +218,8 @@ public sealed partial class GameScene
             marker.SurfaceIndex = d.SurfaceIndex;
             if (fromSavedEdits)
             {
-                marker.OwnedVecIndices.AddRange(d.OwnedVecIndices);
-                marker.OwnedTriIndices.AddRange(d.OwnedTriIndices);
+                marker.OwnedVecIndices.AddRange(d.OwnedVecRuns is { } vecRuns ? FromRuns(vecRuns) : d.OwnedVecIndices); // Amedo 2026-11-22
+                marker.OwnedTriIndices.AddRange(d.OwnedTriRuns is { } triRuns ? FromRuns(triRuns) : d.OwnedTriIndices); // Amedo 2026-11-22
             }
 
             var entity = new Entity(d.Name);
@@ -251,6 +263,35 @@ public sealed partial class GameScene
 
         if (restored > 0) _browser.Log($"Collision markers: restored {restored} editable collision shape(s).");
     }
+
+    // Amedo 2026-11-22
+    private static int[] ToRuns(List<int> indices)
+    {
+        var runs = new List<int>();
+        for (int i = 0; i < indices.Count;)
+        {
+            int start = indices[i], n = 1;
+            while (i + n < indices.Count && indices[i + n] == start + n) n++;
+            runs.Add(start);
+            runs.Add(n);
+            i += n;
+        }
+        return runs.ToArray();
+    }
+
+    // Amedo 2026-11-22
+    private static IEnumerable<int> FromRuns(int[] runs)
+    {
+        for (int i = 0; i + 1 < runs.Length; i += 2)
+            if (runs[i] >= 0 && runs[i + 1] > 0 && runs[i + 1] <= MaxRunLength)
+                for (int k = 0; k < runs[i + 1]; k++) yield return runs[i] + k;
+    }
+
+    // Amedo 2026-11-22
+    private const int MaxRunLength = 1 << 24;
+
+    // Amedo 2026-11-22
+    private static bool InRange(int index, int count) => index >= 0 && index < count;
 
     private static Entity? FindNearestByParentKey(List<Entity> candidates, System.Func<Entity, uint> idOf, uint wantId, float[] wantPos)
     {
