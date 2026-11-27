@@ -257,6 +257,7 @@ public static class RtlTextBox
 
     private static int CaretFromX(string line, string visual, float x, float mouseX)
     {
+        if (visual.Length == 0) return 0;
         int best = 0;
         float bestDistance = float.MaxValue;
         for (int k = 0; k <= visual.Length; k++)

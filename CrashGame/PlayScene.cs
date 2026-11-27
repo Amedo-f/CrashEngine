@@ -112,7 +112,7 @@ sealed class PlayScene : Scene
 
         var shared = src;
         var host = _host = _preloaded?.Host ?? MakeHost(gl, shared, _cfg); // Amedo 2026-11-15
-        var play = PlaySettings.Resolve(ProjectPlayValues.FromTson(_cfg.Tson), _cfg.Disc, _cfg.ProjectFolder, src?.GlobalRm2, Path.Combine(AppContext.BaseDirectory, "Saves")); // Amedo
+        var play = PlaySettings.Resolve(ProjectPlayValues.FromTson(_cfg.Tson), _cfg.Disc, _cfg.ProjectFolder, src?.GlobalRm2, Path.Combine(AppContext.BaseDirectory, "Saves"), _cfg.SavedChunks); // Amedo
         _sim = SceneSimulation.Start(chunk, Console.WriteLine, play,
             spawnHost: (parent, inst, section) => OnLevelGpu(() =>
             {

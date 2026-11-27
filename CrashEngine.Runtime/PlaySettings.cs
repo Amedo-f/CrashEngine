@@ -63,8 +63,9 @@ public sealed class PlaySettings
     public string DiscLanguage { get; init; } = AmericanLanguage; // Amedo
     public string? SavesDirectory { get; init; } // Amedo
     public bool BootStraight { get; init; } // Amedo
+    public string? SavedChunksDirectory { get; init; } // Amedo 2026-11-27
 
-    public static PlaySettings Resolve(ProjectPlayValues project, string disc, string? projectFolder, PS2AnyTwinsanityRM2? globalRm2, string? savesDirectory = null) // Amedo
+    public static PlaySettings Resolve(ProjectPlayValues project, string disc, string? projectFolder, PS2AnyTwinsanityRM2? globalRm2, string? savesDirectory = null, string? savedChunksDirectory = null) // Amedo
     {
         bool ntsc = File.Exists(GamePaths.FindOnDisk(disc, NtscExe)); // Amedo 2026-11-20
         bool patchable = ntsc || File.Exists(GamePaths.FindOnDisk(disc, PalExe)); // Amedo 2026-11-20
@@ -84,6 +85,7 @@ public sealed class PlaySettings
             DiscLanguage = ntsc ? AmericanLanguage : Region.Pal.Language.DiscLanguage(project.DiscLanguage), // Amedo 2026-11-11
             SavesDirectory = savesDirectory ?? (projectFolder is null ? null : Path.Combine(projectFolder, "Saves")), // Amedo
             BootStraight = patchable && BootStraightPatched(disc, ntsc), // Amedo
+            SavedChunksDirectory = savedChunksDirectory, // Amedo 2026-11-27
         };
     }
 

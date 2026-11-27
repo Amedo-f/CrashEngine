@@ -17,6 +17,7 @@ public sealed class ScreenItems
         public Vector2 Uv0, Uv1, Uv2, Uv3;
         public Vector4 Colour;
         public Vector4 Colour1, Colour2; // Amedo
+        public object? Owner; // Amedo 2026-11-27
     }
 
     private sealed class Cached

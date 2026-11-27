@@ -23,6 +23,7 @@ public sealed partial class GameScreen // Amedo 2026-10-01
     public string DiscLanguage { get; private init; } = PlaySettings.AmericanLanguage; // Amedo
     public int IconFileSize { get; private init; } // Amedo
     private string? _packagePath; // Amedo
+    private string? _shadowDirectory; // Amedo 2026-11-27
 
     private GameScreen(GameFont? font, GameTexts? agentLab, GameTexts? code)
     {
@@ -36,7 +37,7 @@ public sealed partial class GameScreen // Amedo 2026-10-01
     public string? LanguageDirectory { get; private init; }
 
     public static GameScreen Load(string? discDirectory, Action<string>? log = null, string? languageDirectory = null, string discLanguage = PlaySettings.AmericanLanguage,
-                                  PS2AnyTwinsanityRM2? globalRm2 = null) // Amedo
+                                  PS2AnyTwinsanityRM2? globalRm2 = null, string? shadowDirectory = null) // Amedo
     {
         GameFont? font = null;
         GameFont.Page?[] icons = new GameFont.Page?[IconSlots]; // Amedo 2026-10-01
@@ -50,6 +51,7 @@ public sealed partial class GameScreen // Amedo 2026-10-01
             try
             {
                 using var pkg = PackageReader.Open(bd);
+                pkg.ShadowDir = shadowDirectory; // Amedo 2026-11-27
                 if (pkg.OpenByPath(FontPathFor(discLanguage)) is { } fs) // Amedo
                 {
                     var psf = new PS2PSF();
@@ -72,7 +74,7 @@ public sealed partial class GameScreen // Amedo 2026-10-01
                     $"fallback {Path.GetFileName(ResolveFont(languageDirectory, styles.Default.Font)) ?? "none"}, styles {1 + styles.Objects.Count}, " +
                     $"language {languageDirectory ?? "disc"}, texts {agentLab?.Count ?? 0} script / {code?.Count ?? 0} code, " +
                     $"icons {icons.Count(i => i is not null)}, frontend sounds {frontend?.Length ?? 0}, particle page {(particles is { } page ? $"{page.Width}x{page.Height}" : "missing")}"); // Amedo
-        var screen = new GameScreen(font, agentLab, code) { LanguageDirectory = languageDirectory, Styles = styles, Log = log, Icons = icons, FrontendSounds = frontend, DiscLanguage = discLanguage, _packagePath = bd, IconFileSize = iconSize, ParticlePage_0 = particles };
+        var screen = new GameScreen(font, agentLab, code) { LanguageDirectory = languageDirectory, Styles = styles, Log = log, Icons = icons, FrontendSounds = frontend, DiscLanguage = discLanguage, _packagePath = bd, _shadowDirectory = shadowDirectory, IconFileSize = iconSize, ParticlePage_0 = particles };
         screen.OpenFallbacks(); // Amedo 2026-11-27
         return screen;
     }
@@ -84,6 +86,7 @@ public sealed partial class GameScreen // Amedo 2026-10-01
         try
         {
             using var pkg = PackageReader.Open(_packagePath);
+            pkg.ShadowDir = _shadowDirectory; // Amedo 2026-11-27
             if (pkg.OpenByPath(path) is not { } stream) return null;
             var psm = new PS2PSM();
             psm.Read(new BinaryReader(stream), (int)stream.Length);
@@ -108,6 +111,7 @@ public sealed partial class GameScreen // Amedo 2026-10-01
         try
         {
             using var pkg = PackageReader.Open(_packagePath);
+            pkg.ShadowDir = _shadowDirectory; // Amedo 2026-11-27
             var stream = pkg.OpenByPath(GameTexts.CreditsPathFor(DiscLanguage)) ?? pkg.OpenByPath(GameTexts.CreditsPath);
             return stream is null ? null : System.Text.Encoding.Latin1.GetString(stream.ToArray());
         }

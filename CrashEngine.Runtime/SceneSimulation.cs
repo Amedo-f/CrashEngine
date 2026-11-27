@@ -55,7 +55,7 @@ public sealed partial class SceneSimulation
         return Start(chunkRoot, log, traceFilter, spawnHost, jumpRules: play.JumpRules, musicDirectory: play.MusicDirectory, groupHost: groupHost,
                      chunkHost: chunkHost, languageDirectory: play.LanguageDirectory, classicAku: play.ClassicAku, goldenSeconds: play.GoldenSeconds,
                      akuTouchBreak: play.AkuTouchBreak, goldenMusic: play.GoldenMusic, goldenMusicVolume: play.GoldenMusicVolume, discLanguage: play.DiscLanguage,
-                     savesDirectory: play.SavesDirectory, continuesLoading: continuesLoading); // Amedo
+                     savesDirectory: play.SavesDirectory, continuesLoading: continuesLoading, savedChunksDirectory: play.SavedChunksDirectory); // Amedo
     }
 
     public static SceneSimulation? Start(Entity chunkRoot, Action<string>? log, string? traceFilter = null,
@@ -65,7 +65,7 @@ public sealed partial class SceneSimulation
                                          ChunkHost? chunkHost = null, string? languageDirectory = null, // Amedo 2026-10-01
                                          bool classicAku = false, float goldenSeconds = 8f, // Amedo 2026-10-04
                                          bool akuTouchBreak = false, int goldenMusic = -1, float goldenMusicVolume = 0.75f, // Amedo 2026-10-04
-                                         string? discLanguage = null, string? savesDirectory = null, bool continuesLoading = false) // Amedo
+                                         string? discLanguage = null, string? savesDirectory = null, bool continuesLoading = false, string? savedChunksDirectory = null) // Amedo
     {
         discLanguage ??= PlaySettings.DetectDiscLanguage(musicDirectory); // Amedo
         Region.RegionProfile.Current = Region.RegionProfile.For(discLanguage); // Amedo 2026-11-11
@@ -136,7 +136,7 @@ public sealed partial class SceneSimulation
             GoldenTrack = goldenMusic, GoldenVolume = goldenMusicVolume, GoldenInvincible = () => world.PlayerCharacter?.Invincible == true }; // Amedo 2026-10-04
         Mark("music"); // Amedo 2026-10-02
         world.MoviePlayer_309720 = new Video.MoviePlayer { Mixer = world.Sounds.Mixer, Log = log, Resolve = name => ResolveMovie(musicDirectory, name) }; // Amedo
-        world.Screen = Screen.GameScreen.Load(musicDirectory, log, languageDirectory, discLanguage, src.GlobalRm2); // Amedo
+        world.Screen = Screen.GameScreen.Load(musicDirectory, log, languageDirectory, discLanguage, src.GlobalRm2, savedChunksDirectory); // Amedo
         Mark("screen"); // Amedo 2026-10-02
         foreach (var agent in world.Agents) agent.Begin();
         Mark("begin"); // Amedo 2026-10-02

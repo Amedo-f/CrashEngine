@@ -394,15 +394,18 @@ public sealed partial class AgentLabWorld
     public void Draw_177908(OverlayQueue overlay)
     {
         if (GameMode == ModeCredits) Credits_4F50?.Draw_25C5F0(overlay);
-        else if (GameMode == ModeTitle && !BottomShown && _modeEnteredFrame + 0x32 < Frame)
-        {
-            overlay.Font_28 = Oleg.Font_394;
-            overlay.Colour_10 = Colour.GetColor_11BF10(15);
-            float size = CyclingScale.Global_30BB90.Value_10 * 0.75f;
-            overlay.Scale_2C = new System.Numerics.Vector2(size, size);
-            overlay.Flags_34 = 0x22;
-            overlay.QueueText_1A03A0(Oleg.CodeTexts_309770?[PressStartText] ?? "", new System.Numerics.Vector2(0.5f, BitConverter.Int32BitsToSingle(0x3F666666)));
-        }
+        else if (GameMode == ModeTitle && !BottomShown && _modeEnteredFrame + 0x32 < Frame) QueuePressStart(overlay, Oleg.Font_394, Oleg.CodeTexts_309770);
         Oleg.Draw_17A0B8(overlay);
+    }
+
+    // Amedo 2026-11-27
+    public static void QueuePressStart(OverlayQueue overlay, Screen.GameFont? font, Screen.GameTexts? texts)
+    {
+        overlay.Font_28 = font;
+        overlay.Colour_10 = Colour.GetColor_11BF10(15);
+        float size = CyclingScale.Global_30BB90.Value_10 * 0.75f;
+        overlay.Scale_2C = new System.Numerics.Vector2(size, size);
+        overlay.Flags_34 = 0x22;
+        overlay.QueueText_1A03A0(texts?[PressStartText] ?? "", new System.Numerics.Vector2(0.5f, BitConverter.Int32BitsToSingle(0x3F666666)));
     }
 }

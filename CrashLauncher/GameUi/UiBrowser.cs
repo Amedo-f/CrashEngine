@@ -1,5 +1,3 @@
-using CrashEngine.Core;
-using CrashEngine.Renderer;
 using ImGuiNET;
 using System.Numerics;
 
@@ -7,27 +5,20 @@ namespace CrashLauncher;
 
 public sealed partial class GameScene
 {
+    private static readonly string[] UiCategories = { "Start Menu", "Boot Sequence", "Legal / Copyright", "Loading Screens", "Level Titles", "Icons", "Decal", "Fonts", "FMV / Cutscenes", "Effects" };
     private string _uiCategory = "Loading Screens";
-    private string _uiLanguage = "English";
-    private readonly Dictionary<string, List<Texture2D>> _uiTextureCache = new();
-    private readonly Dictionary<string, List<string>>    _uiLangFileCache = new();
 
     private void DrawUiBrowser()
     {
         DrawUiZoomOverlay();
+        if (!_showUiBrowser || _uiCategory != "Start Menu") ForgetUiMenu();
         if (!_showUiBrowser) return;
 
         ImGui.SetNextWindowSize(new Vector2(720f, 520f), ImGuiCond.FirstUseEver);
-        if (!_windowChrome.Begin("UI Browser##uibrowser", ref _showUiBrowser)) return;
-
-        ImGui.TextDisabled("Real assets decoded straight from the disc — same pieces the game");
-        ImGui.TextDisabled("itself shows. No on-screen layout data exists in these files (see");
-        ImGui.TextDisabled("tooltip below), so this is the individual art, not a live mockup.");
-        ImGui.Separator();
+        if (!_windowChrome.Begin("UI Browser##uibrowser", ref _showUiBrowser)) { ForgetUiMenu(); return; }
 
         ImGui.BeginChild("##uiCatList", new Vector2(170f, -1f), ImGuiChildFlags.Border);
-        string[] categories = { "Boot Sequence", "Legal / Copyright", "Loading Screens", "Level Titles", "Icons", "Decal", "Fonts", "FMV / Cutscenes", "Effects" };
-        foreach (var cat in categories)
+        foreach (var cat in UiCategories)
             if (ImGui.Selectable(cat, _uiCategory == cat))
                 _uiCategory = cat;
         ImGui.EndChild();
@@ -36,6 +27,9 @@ public sealed partial class GameScene
         ImGui.BeginChild("##uiContent", Vector2.Zero, ImGuiChildFlags.Border);
         switch (_uiCategory)
         {
+            case "Start Menu":
+                DrawUiStartMenu();
+                break;
             case "Boot Sequence":
                 DrawUiBootSequence();
                 break;
@@ -43,24 +37,24 @@ public sealed partial class GameScene
                 DrawUiLegal();
                 break;
             case "Loading Screens":
-                DrawUiPsmGroup(new[]
+                DrawUiAssets(new[]
                 {
                     @"Language\Loading\Loading1.psm",
                     @"Language\Loading\Loading2.psm",
                     @"Language\Loading\Loading3.psm",
-                }, kind: UiAssetKind.SplitFrames, flipV: true);
+                }, UiAssetKind.TiledPicture);
                 break;
             case "Level Titles":
                 DrawUiLevelTitles();
                 break;
             case "Icons":
-                DrawUiPsmGroup(new[] { @"Startup\Icons.psm" }, flipV: true);
+                DrawUiAssets(new[] { @"Startup\Icons.psm" }, flipV: true);
                 break;
             case "Decal":
-                DrawUiPtc(@"Startup\Decal.ptc", flipV: true);
+                DrawUiAssets(new[] { @"Startup\Decal.ptc" }, UiAssetKind.Ptc, flipV: true);
                 break;
             case "Fonts":
-                DrawUiPsfGroup(new[] { @"Startup\Fonts\Arial.psf", System.IO.File.Exists(System.IO.Path.Combine(_extractedRoot, CrashEngine.Runtime.PlaySettings.PalExe)) ? CrashEngine.Runtime.Screen.GameScreen.PalFontPath : CrashEngine.Runtime.Screen.GameScreen.FontPath }); // Amedo
+                DrawUiAssets(new[] { @"Startup\Fonts\Arial.psf", System.IO.File.Exists(System.IO.Path.Combine(_extractedRoot, CrashEngine.Runtime.PlaySettings.PalExe)) ? CrashEngine.Runtime.Screen.GameScreen.PalFontPath : CrashEngine.Runtime.Screen.GameScreen.FontPath }, UiAssetKind.Psf, flipV: true); // Amedo
                 break;
             case "FMV / Cutscenes":
                 DrawUiFmvList();
@@ -72,47 +66,5 @@ public sealed partial class GameScene
         ImGui.EndChild();
 
         ImGui.End();
-    }
-
-    private void DrawUiBootSequence()
-    {
-        ImGui.TextWrapped("Real boot order, reconstructed from what's actually on disc:");
-        ImGui.Separator();
-
-        DrawUiBootPatch();
-        ImGui.Separator();
-        DrawUiLegalBlackout();
-        ImGui.Separator();
-
-        ImGui.Text("1. Legal / Copyright screen");
-        DrawUiPsmGroup(GetLegalPsmPaths(), kind: UiAssetKind.SplitFrames, flip180: true); // Amedo 2026-09-24
-
-        ImGui.Spacing();
-        ImGui.Text("2. Vivendi Universal splash (video)");
-        DrawUiVideoPlaceholder(@"FMV\VIVENDI.PSS");
-
-        ImGui.Spacing();
-        ImGui.Text("3. Traveller's Tales logo (video)");
-        DrawUiVideoPlaceholder(@"FMV\TTIDENT.PSS");
-
-        ImGui.Spacing();
-        ImGui.Text("4. Loading screen");
-        DrawUiPsmGroup(new[] { @"Language\Loading\Loading1.psm" }, kind: UiAssetKind.SplitFrames);
-    }
-
-    private void DrawUiVideoPlaceholder(string relativePath)
-    {
-        var full = GamePaths.OnDisk(_extractedRoot, relativePath);
-        if (System.IO.File.Exists(full))
-        {
-            var info = new System.IO.FileInfo(full);
-            ImGui.TextDisabled($"  {relativePath}  ({info.Length / 1024.0 / 1024.0:F1} MB) — real .PSS video file on disc.");
-            if (ImGui.Button($"Play (external player)##bootplay_{relativePath}"))
-                PlayFmvExternal(full);
-        }
-        else
-        {
-            ImGui.TextDisabled($"  {relativePath} — not found at this disc path.");
-        }
     }
 }

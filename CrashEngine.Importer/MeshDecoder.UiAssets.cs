@@ -19,65 +19,31 @@ public static partial class MeshDecoder
     public static List<Texture2D> DecodePsm(GL gl, Twinsanity.TwinsanityInterchange.Implementations.PS2.PS2PSM psm) =>
         psm.PTCs.Select(p => DecodeUiTexture(gl, p)).Where(t => t is not null).Select(t => t!).ToList();
 
-    public static List<Texture2D> DecodeSplitFrames(GL gl, Twinsanity.TwinsanityInterchange.Implementations.PS2.PS2PSM psm)
+    public const int TiledPictureColumns = 4, TiledPictureRows = 2;
+
+    public static Texture2D? DecodeTiledPicture(GL gl, Twinsanity.TwinsanityInterchange.Implementations.PS2.PS2PSM psm)
     {
         var raw = psm.PTCs
             .Select(p => p.Texture as Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.Graphics.PS2AnyTexture)
-            .Where(t => t is not null)
-            .Select(t => DecodeRaw(t!))
+            .Select(t => t is null ? null : DecodeRaw(t))
             .ToList();
 
-        if (raw.Count < 2 || raw.Count % 2 != 0 || raw.Any(r => r is null) ||
+        const int tileCount = TiledPictureColumns * TiledPictureRows;
+        if (raw.Count != tileCount || raw.Any(r => r is null) ||
             raw.Any(r => r!.Value.w != raw[0]!.Value.w || r.Value.h != raw[0]!.Value.h))
-            return DecodePsm(gl, psm);
+            return null;
 
-        int tw = raw[0]!.Value.w, th = raw[0]!.Value.h, half = th / 2;
-        if (half == 0) return DecodePsm(gl, psm);
-
-        var topGroup = new List<byte[]>();
-        var bottomGroup = new List<byte[]>();
-        foreach (var r in raw)
+        int tw = raw[0]!.Value.w, th = raw[0]!.Value.h;
+        int W = tw * TiledPictureColumns, H = th * TiledPictureRows;
+        var picture = new byte[W * H * 4];
+        for (int tile = 0; tile < tileCount; tile++)
         {
-            var (w, h, rgba) = r!.Value;
-            bool isTop = LuminanceVariance(rgba, w, 0, half) >= LuminanceVariance(rgba, w, half, half);
-            var cropped = new byte[w * half * 4];
-            int srcRowStart = isTop ? 0 : half;
-            for (int y = 0; y < half; y++)
-                Array.Copy(rgba, ((srcRowStart + y) * w) * 4, cropped, (y * w) * 4, w * 4);
-            (isTop ? topGroup : bottomGroup).Add(cropped);
+            var rgba = raw[tile]!.Value.rgba;
+            int ox = (tile % TiledPictureColumns) * tw, oy = (tile / TiledPictureColumns) * th;
+            for (int y = 0; y < th; y++)
+                Array.Copy(rgba, (th - 1 - y) * tw * 4, picture, ((oy + y) * W + ox) * 4, tw * 4);
         }
-
-        List<Texture2D> frames = new();
-        foreach (var group in new[] { topGroup, bottomGroup })
-        {
-            if (group.Count == 0) continue;
-            int W = tw * group.Count;
-            var frame = new byte[W * half * 4];
-            for (int c = 0; c < group.Count; c++)
-            for (int y = 0; y < half; y++)
-                Array.Copy(group[c], (y * tw) * 4, frame, (y * W + c * tw) * 4, tw * 4);
-            frames.Add(new Texture2D(gl, frame, (uint)W, (uint)half));
-        }
-        return frames;
-    }
-
-    private static double LuminanceVariance(byte[] rgba, int width, int rowStart, int rowCount)
-    {
-        int n = width * rowCount;
-        if (n == 0) return 0;
-        var lum = new double[n];
-        double sum = 0;
-        for (int y = 0; y < rowCount; y++)
-        for (int x = 0; x < width; x++)
-        {
-            int i = ((rowStart + y) * width + x) * 4;
-            double l = 0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2];
-            lum[y * width + x] = l;
-            sum += l;
-        }
-        double mean = sum / n, varSum = 0;
-        foreach (var l in lum) varSum += (l - mean) * (l - mean);
-        return varSum / n;
+        return new Texture2D(gl, picture, (uint)W, (uint)H);
     }
 
     private static (int w, int h, byte[] rgba)? DecodeRaw(Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.Graphics.PS2AnyTexture tex)

@@ -125,7 +125,7 @@ public sealed class OverlayQueue
             float u0 = q.U / page.Width, u1 = (q.U + q.UW) / page.Width, v0 = q.V0 / page.Height, v1 = q.V1 / page.Height;
             Items.Add(new ScreenItems.Item
             {
-                Kind = ScreenItems.ItemKind.Glyph, Page = q.Page, Fallback = t.Fallback, Colour = colour,
+                Kind = ScreenItems.ItemKind.Glyph, Page = q.Page, Fallback = t.Fallback, Colour = colour, Owner = t.Owner, // Amedo 2026-11-27
                 P0 = new(q.X, q.Y), P1 = new(q.X + q.W, q.Y), P2 = new(q.X + q.W, q.Y + q.H), P3 = new(q.X, q.Y + q.H),
                 Uv0 = new(u0, v0), Uv1 = new(u1, v0), Uv2 = new(u1, v1), Uv3 = new(u0, v1),
             });

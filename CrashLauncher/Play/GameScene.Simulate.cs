@@ -86,7 +86,7 @@ public sealed partial class GameScene
 
     // Amedo 2026-10-04
     private PlaySettings CurrentPlaySettings(ChunkSource? source) =>
-        PlaySettings.Resolve(ProjectPlayValues.From(GetGameProject()), _extractedRoot, Path.GetDirectoryName(_scriptOut) ?? _extractedRoot, source?.GlobalRm2);
+        PlaySettings.Resolve(ProjectPlayValues.From(GetGameProject()), _extractedRoot, Path.GetDirectoryName(_scriptOut) ?? _extractedRoot, source?.GlobalRm2, savedChunksDirectory: SavedChunksDir);
 
     private static bool _playFromStart; // Amedo
     private static bool _recordInput; // Amedo
