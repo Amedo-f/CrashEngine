@@ -415,8 +415,13 @@ public sealed class ScreenDraw : IDisposable
     {
         if (fallback is null) return null;
         if (_dynamic.TryGetValue(fallback, out var known) && known.Version == fallback.Version) return known.Pages;
-        if (known.Pages is not null) foreach (var t in known.Pages) t.Dispose();
-        var pages = fallback.Pages.Select(p => new Texture2D(Engine.Instance.GL, p.Rgba, (uint)p.Width, (uint)p.Height)).ToList();
+        var pages = known.Pages ?? new List<Texture2D>(); // Amedo 2026-11-27: new text only lands on the last page or new pages
+        for (int i = Math.Max(0, pages.Count - 1); i < fallback.Pages.Count; i++)
+        {
+            var p = fallback.Pages[i];
+            if (i < pages.Count) pages[i].UpdateData(p.Rgba, (uint)p.Width, (uint)p.Height);
+            else pages.Add(new Texture2D(Engine.Instance.GL, p.Rgba, (uint)p.Width, (uint)p.Height));
+        }
         _dynamic[fallback] = (fallback.Version, pages);
         return pages;
     }

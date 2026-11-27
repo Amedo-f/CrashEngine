@@ -72,7 +72,9 @@ public sealed partial class GameScreen // Amedo 2026-10-01
                     $"fallback {Path.GetFileName(ResolveFont(languageDirectory, styles.Default.Font)) ?? "none"}, styles {1 + styles.Objects.Count}, " +
                     $"language {languageDirectory ?? "disc"}, texts {agentLab?.Count ?? 0} script / {code?.Count ?? 0} code, " +
                     $"icons {icons.Count(i => i is not null)}, frontend sounds {frontend?.Length ?? 0}, particle page {(particles is { } page ? $"{page.Width}x{page.Height}" : "missing")}"); // Amedo
-        return new GameScreen(font, agentLab, code) { LanguageDirectory = languageDirectory, Styles = styles, Log = log, Icons = icons, FrontendSounds = frontend, DiscLanguage = discLanguage, _packagePath = bd, IconFileSize = iconSize, ParticlePage_0 = particles };
+        var screen = new GameScreen(font, agentLab, code) { LanguageDirectory = languageDirectory, Styles = styles, Log = log, Icons = icons, FrontendSounds = frontend, DiscLanguage = discLanguage, _packagePath = bd, IconFileSize = iconSize, ParticlePage_0 = particles };
+        screen.OpenFallbacks(); // Amedo 2026-11-27
+        return screen;
     }
 
     // Amedo
@@ -141,9 +143,21 @@ public sealed partial class GameScreen // Amedo 2026-10-01
         if (!_fallbacks.TryGetValue(key, out var cached))
         {
             var path = ResolveFont(LanguageDirectory, style.Font);
-            _fallbacks[key] = cached = path is null ? null : TtfGlyphs.Load(path, style, Log);
+            _fallbacks[key] = cached = path is null ? null : TtfGlyphs.Load(path, style, Log, FontCacheDirectory(LanguageDirectory)); // Amedo 2026-11-27
         }
         return _byObject[objectKey ?? ""] = cached;
+    }
+
+    // Amedo 2026-11-27
+    public static string? FontCacheDirectory(string? languageDirectory) =>
+        languageDirectory is null ? null : Path.Combine(languageDirectory, TtfGlyphs.CacheFolder);
+
+    // Amedo 2026-11-27: open the language fonts while the screen loads, not on the first frame a text shows
+    private void OpenFallbacks()
+    {
+        if (LanguageDirectory is null) return;
+        FallbackFor(null);
+        foreach (var objectKey in Styles.Objects.Keys) FallbackFor(objectKey);
     }
 
     // Amedo 2026-10-01

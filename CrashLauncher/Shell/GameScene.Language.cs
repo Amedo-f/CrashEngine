@@ -13,6 +13,43 @@ public sealed partial class GameScene
     private string? LanguageDirectory(string? name) =>
         string.IsNullOrWhiteSpace(name) || !Directory.Exists(Path.Combine(LanguagesRoot, name)) ? null : Path.Combine(LanguagesRoot, name);
 
+    private int CreateLanguageFromOriginal(CrashProject proj, string name) // Amedo 2026-11-27
+    {
+        int written = GameScreen.ExportOriginalTexts(Path.Combine(_extractedRoot, "Crash6"), Path.Combine(LanguagesRoot, name));
+        proj.Language = name;
+        proj.Save();
+        BakeLanguageFonts();
+        return written;
+    }
+
+    private Task? _fontBake; // Amedo 2026-11-27
+    private volatile bool _fontBakeAgain;
+
+    // Amedo 2026-11-27: draw every language text into the font cache now, so the game never draws them while playing
+    private void BakeLanguageFonts()
+    {
+        if (LanguageDirectory(GetGameProject()?.Language) is not { } language) return;
+        if (_fontBake is { IsCompleted: false }) { _fontBakeAgain = true; return; }
+        string crash6 = Path.Combine(_extractedRoot, "Crash6"), discLanguage = CurrentPlaySettings(CodeSource).DiscLanguage;
+        _fontBake = Task.Run(() =>
+        {
+            do
+            {
+                _fontBakeAgain = false;
+                try
+                {
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    var (styles, texts, files) = LanguageFontBake.Run(crash6, language, discLanguage, null);
+                    _browser.Log($"Language: font cache ready ({files} of {styles} style(s), {texts} texts checked, {clock.ElapsedMilliseconds} ms).");
+                }
+                catch (Exception ex)
+                {
+                    _browser.Log($"Language: font cache failed: {ex.Message}");
+                }
+            } while (_fontBakeAgain);
+        });
+    }
+
     private void DrawLanguage()
     {
         if (!ImGui.CollapsingHeader("Language##gamelanguage")) return;
@@ -27,7 +64,7 @@ public sealed partial class GameScene
         {
             if (ImGui.Selectable(original, proj.Language is null)) { proj.Language = null; proj.Save(); }
             foreach (var n in names)
-                if (ImGui.Selectable(n, string.Equals(proj.Language, n, StringComparison.OrdinalIgnoreCase))) { proj.Language = n; proj.Save(); }
+                if (ImGui.Selectable(n, string.Equals(proj.Language, n, StringComparison.OrdinalIgnoreCase))) { proj.Language = n; proj.Save(); BakeLanguageFonts(); }
             ImGui.EndCombo();
         }
 
@@ -40,9 +77,7 @@ public sealed partial class GameScene
             try
             {
                 var dir = Path.Combine(LanguagesRoot, name);
-                int written = GameScreen.ExportOriginalTexts(Path.Combine(_extractedRoot, "Crash6"), dir);
-                proj.Language = name;
-                proj.Save();
+                int written = CreateLanguageFromOriginal(proj, name);
                 _newLanguage = "";
                 _browser.Log($"Language: {dir} ready ({written} original text file(s) copied; existing files kept). Translate line by line, then Play Scene.");
             }
@@ -55,6 +90,8 @@ public sealed partial class GameScene
         {
             ImGui.SameLine();
             if (ImGui.Button("Open folder##langopen")) ShowInFileBrowser(current); // Amedo 2026-11-18
+            ImGui.SameLine();
+            if (ImGui.Button("Rebuild font cache##langfontcache")) BakeLanguageFonts(); // Amedo 2026-11-27
             var font = GameScreen.FallbackFontPath(current);
             ImGui.TextDisabled($"Font for missing letters: {(font is null ? "none" : Path.GetFileName(font))}");
         }

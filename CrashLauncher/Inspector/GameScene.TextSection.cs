@@ -122,9 +122,7 @@ public sealed partial class GameScene
             {
                 try
                 {
-                    GameScreen.ExportOriginalTexts(DiscCrash6, Path.Combine(LanguagesRoot, "English"));
-                    proj.Language = "English";
-                    proj.Save();
+                    CreateLanguageFromOriginal(proj, "English");
                     _browser.Log($"Text: {Path.Combine(LanguagesRoot, "English")} created from the disc and selected.");
                 }
                 catch (Exception ex)
@@ -157,6 +155,7 @@ public sealed partial class GameScene
                     {
                         GameTexts.SetLine(Path.Combine(language, GameTexts.AgentLabFile), line, edited);
                         _textEdits.Remove(editKey);
+                        BakeLanguageFonts();
                         _textPreviewLanguage = null;
                         _browser.Log($"Text: line {line} saved to {Path.Combine(language, GameTexts.AgentLabFile)}.");
                     }
@@ -234,6 +233,7 @@ public sealed partial class GameScene
         try
         {
             styles.Save(language);
+            BakeLanguageFonts();
         }
         catch (Exception ex)
         {

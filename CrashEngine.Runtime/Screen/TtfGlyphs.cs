@@ -11,13 +11,15 @@ public sealed unsafe class TtfGlyphs : GameFont.IFallback, IDisposable
     public const int Oversample = 2, PageSize = 1024;
     public const float Baseline = 33f, CapHeight = 29f;
 
-    private readonly StbTrueType.stbtt_fontinfo _stb;
-    private readonly Blob _blob;
-    private readonly Face _face;
-    private readonly Font _font;
+    private StbTrueType.stbtt_fontinfo? _stb; // Amedo 2026-11-27: opened only when a text is missing from the cache file
+    private Blob? _blob;
+    private Face? _face;
+    private Font? _font;
+    private readonly string _path;
     private readonly HbBuffer _buffer = new();
     private readonly TextStyle _style;
-    private readonly float _pixelScale;
+    private float _pixelScale;
+    private float _bodySpan; // Amedo 2026-11-27
     private readonly List<GameFont.Page> _pages = new();
     private readonly Dictionary<(string Text, bool Rtl), GameFont.Item> _cache = new();
     private int _shelfX, _shelfY, _shelfHeight;
@@ -26,15 +28,24 @@ public sealed unsafe class TtfGlyphs : GameFont.IFallback, IDisposable
     public IReadOnlyList<GameFont.Page> Pages => _pages;
     public int Version { get; private set; }
     public bool LatinFromAtlas => _style.GameFontForLatin;
-    public float SpaceAdvance { get; }
+    public float SpaceAdvance { get; private set; }
     public float LetterSpacing => _style.LetterSpacing * 16f;
 
-    private TtfGlyphs(string path, TextStyle style)
+    private TtfGlyphs(string path, TextStyle style, string? cacheDirectory)
     {
         Name = Path.GetFileName(path);
+        _path = path;
         _style = style.Clone();
-        _stb = StbTrueType.CreateFont(File.ReadAllBytes(path), 0) ?? throw new InvalidDataException("not a TrueType font");
-        _blob = Blob.FromFile(path);
+        if (cacheDirectory is not null && TryLoadCache(Path.Combine(cacheDirectory, CacheName(path, _style)))) return; // Amedo 2026-11-27
+        OpenFont();
+    }
+
+    // Amedo 2026-11-27
+    private void OpenFont()
+    {
+        if (_stb is not null) return;
+        _stb = StbTrueType.CreateFont(File.ReadAllBytes(_path), 0) ?? throw new InvalidDataException("not a TrueType font");
+        _blob = Blob.FromFile(_path);
         _face = new Face(_blob, 0);
         _font = new Font(_face);
         _font.SetScale(_face.UnitsPerEm, _face.UnitsPerEm);
@@ -50,17 +61,30 @@ public sealed unsafe class TtfGlyphs : GameFont.IFallback, IDisposable
             top = ascent * 0.7f;
         }
         _pixelScale = CapHeight * Math.Clamp(_style.Size, 0.1f, 8f) / top * Oversample;
+        _bodySpan = BodyTop(top) * _pixelScale; // Amedo 2026-11-27
         int space = StbTrueType.stbtt_FindGlyphIndex(_stb, ' ');
         int advance = 0, bearing = 0;
         if (space != 0) StbTrueType.stbtt_GetGlyphHMetrics(_stb, space, &advance, &bearing);
         SpaceAdvance = (space != 0 ? advance : top * 0.3f) * _pixelScale / Oversample * 16f * _style.WordSpacing;
     }
 
-    public static TtfGlyphs? Load(string path, TextStyle? style, Action<string>? log)
+    // Amedo 2026-11-27
+    private float BodyTop(float capTop)
+    {
+        foreach (int codepoint in (ReadOnlySpan<int>)[0x0647, 'x'])
+        {
+            int glyph = StbTrueType.stbtt_FindGlyphIndex(_stb, codepoint);
+            int x0, y0, x1, y1;
+            if (glyph != 0 && StbTrueType.stbtt_GetGlyphBox(_stb, glyph, &x0, &y0, &x1, &y1) != 0 && y1 > 0) return y1;
+        }
+        return capTop;
+    }
+
+    public static TtfGlyphs? Load(string path, TextStyle? style, Action<string>? log, string? cacheDirectory = null)
     {
         try
         {
-            return new TtfGlyphs(path, style ?? new TextStyle());
+            return new TtfGlyphs(path, style ?? new TextStyle(), cacheDirectory);
         }
         catch (Exception ex)
         {
@@ -83,6 +107,7 @@ public sealed unsafe class TtfGlyphs : GameFont.IFallback, IDisposable
 
     private GameFont.Item? Build(string text, bool rightToLeft)
     {
+        OpenFont(); // Amedo 2026-11-27
         _buffer.ClearContents();
         _buffer.AddUtf16(text);
         _buffer.GuessSegmentProperties();
@@ -207,9 +232,8 @@ public sealed unsafe class TtfGlyphs : GameFont.IFallback, IDisposable
             : null;
         Vector3 top = TextStyle.Colour(s.FillTop), bottom = TextStyle.Colour(s.FillBottom);
         Vector3 rimColour = TextStyle.Colour(s.OutlineColour), shadowColour = TextStyle.Colour(s.ShadowColour);
-        float size = Math.Clamp(s.Size, 0.1f, 8f);
-        float capSpan = CapHeight * size * Oversample, capTop = baseline - capSpan;
-        float g0 = capTop + Math.Clamp(s.GradientStart, 0f, 1f) * capSpan, g1 = capTop + Math.Clamp(s.GradientEnd, 0f, 1f) * capSpan;
+        float bodyTop = baseline - _bodySpan;
+        float g0 = bodyTop + Math.Clamp(s.GradientStart, 0f, 1f) * _bodySpan, g1 = bodyTop + Math.Clamp(s.GradientEnd, 0f, 1f) * _bodySpan;
         var rgba = new byte[w * h * 4];
         for (int y = 0; y < h; y++)
         {
@@ -262,9 +286,89 @@ public sealed unsafe class TtfGlyphs : GameFont.IFallback, IDisposable
     public void Dispose()
     {
         _buffer.Dispose();
-        _font.Dispose();
-        _face.Dispose();
-        _blob.Dispose();
-        _stb.Dispose();
+        _font?.Dispose();
+        _face?.Dispose();
+        _blob?.Dispose();
+        _stb?.Dispose();
+    }
+
+    // Amedo 2026-11-27: the texts the editor already drew, saved next to the language so the game never draws them while playing
+    public const string CacheFolder = "FontCache";
+    private const uint CacheMagic = 0x43464543u;
+    private const int CacheFormat = 1;
+
+    public static string CacheName(string fontPath, TextStyle style)
+    {
+        var info = new FileInfo(fontPath);
+        ulong hash = 14695981039346656037ul;
+        foreach (char c in $"{info.Name}|{info.Length}|{style.Key}")
+        {
+            hash ^= c;
+            hash *= 1099511628211ul;
+        }
+        return hash.ToString("X16") + ".bin";
+    }
+
+    private bool TryLoadCache(string file)
+    {
+        if (!File.Exists(file)) return false;
+        try
+        {
+            using var reader = new BinaryReader(File.OpenRead(file));
+            if (reader.ReadUInt32() != CacheMagic || reader.ReadInt32() != CacheFormat) return false;
+            SpaceAdvance = reader.ReadSingle();
+            (_shelfX, _shelfY, _shelfHeight) = (reader.ReadInt32(), reader.ReadInt32(), reader.ReadInt32());
+            int pages = reader.ReadInt32();
+            for (int i = 0; i < pages; i++)
+            {
+                var rgba = new byte[PageSize * PageSize * 4];
+                using (var inflate = new System.IO.Compression.DeflateStream(new MemoryStream(reader.ReadBytes(reader.ReadInt32())), System.IO.Compression.CompressionMode.Decompress))
+                    inflate.ReadExactly(rgba);
+                _pages.Add(new GameFont.Page(PageSize, PageSize, rgba));
+            }
+            int entries = reader.ReadInt32();
+            for (int i = 0; i < entries; i++)
+            {
+                var key = (reader.ReadString(), reader.ReadBoolean());
+                _cache[key] = new GameFont.Item(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(),
+                    reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadInt32());
+            }
+            Version = 1;
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or EndOfStreamException)
+        {
+            _pages.Clear();
+            _cache.Clear();
+            (_shelfX, _shelfY, _shelfHeight) = (0, 0, 0);
+            return false;
+        }
+    }
+
+    public string SaveCache(string directory)
+    {
+        Directory.CreateDirectory(directory);
+        var file = Path.Combine(directory, CacheName(_path, _style));
+        using var writer = new BinaryWriter(File.Create(file));
+        writer.Write(CacheMagic);
+        writer.Write(CacheFormat);
+        writer.Write(SpaceAdvance);
+        writer.Write(_shelfX); writer.Write(_shelfY); writer.Write(_shelfHeight);
+        writer.Write(_pages.Count);
+        foreach (var page in _pages)
+        {
+            var packed = new MemoryStream();
+            using (var deflate = new System.IO.Compression.DeflateStream(packed, System.IO.Compression.CompressionLevel.Fastest, true)) deflate.Write(page.Rgba);
+            writer.Write((int)packed.Length);
+            writer.Write(packed.GetBuffer(), 0, (int)packed.Length);
+        }
+        writer.Write(_cache.Count);
+        foreach (var ((text, rtl), item) in _cache)
+        {
+            writer.Write(text); writer.Write(rtl);
+            writer.Write(item.Advance); writer.Write(item.DrawX); writer.Write(item.DrawW); writer.Write(item.Height); writer.Write(item.Baseline);
+            writer.Write(item.U); writer.Write(item.V0); writer.Write(item.UW); writer.Write(item.V1); writer.Write(item.Page);
+        }
+        return file;
     }
 }
