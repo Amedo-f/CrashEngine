@@ -465,7 +465,11 @@ public sealed partial class AgentLabAgent
         if (solid)
         {
             _groundSurface = surface;
-            if (surface != 0xFFFF && world.SurfaceAt(surface).Event) ctrl.State |= PhysicsController.StateSurfaceEvent; // Amedo 2026-09-27
+            if (surface != 0xFFFF && world.SurfaceAt(surface) is { Event: true } hitSurface) // Amedo 2026-11-27
+            {
+                ctrl.State |= PhysicsController.StateSurfaceEvent;
+                SurfaceContact_vt4C(hitSurface, this);
+            }
             var move = (cur - start) * 0.99f;
             if (!(MathF.Abs(move.X) <= 5e-5f && MathF.Abs(move.Y) <= 5e-5f && MathF.Abs(move.Z) <= 5e-5f))
                 SetLocalPosition(LocalMatrix.Translation + move);
