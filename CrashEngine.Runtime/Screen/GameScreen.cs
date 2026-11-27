@@ -67,7 +67,7 @@ public sealed partial class GameScreen // Amedo 2026-10-01
                 log?.Invoke($"[Screen] font/texts load failed: {ex.Message}");
             }
         }
-        var styles = TextStyles.Load(languageDirectory, log); // Amedo 2026-10-01
+        var styles = TextStyles.Load(languageDirectory, log, Region.RegionProfile.For(discLanguage)); // Amedo 2026-10-01
         log?.Invoke($"[Screen] font {(font is null ? "missing" : $"{font.Glyphs.Length} glyphs, {font.Pages.Length} pages")}, " +
                     $"fallback {Path.GetFileName(ResolveFont(languageDirectory, styles.Default.Font)) ?? "none"}, styles {1 + styles.Objects.Count}, " +
                     $"language {languageDirectory ?? "disc"}, texts {agentLab?.Count ?? 0} script / {code?.Count ?? 0} code, " +

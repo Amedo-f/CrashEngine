@@ -73,15 +73,15 @@ public sealed partial class GameScene
         return lines.Distinct().ToList();
     }
 
-    private GameScreen OriginalTexts() => _textOriginal ??= GameScreen.Load(DiscCrash6);
+    private GameScreen OriginalTexts() => _textOriginal ??= GameScreen.Load(DiscCrash6, null, null, CurrentPlaySettings(CodeSource).DiscLanguage);
 
     private GameScreen PreviewScreen(string? languageDirectory)
     {
         if (_textPreview is not null && _textPreviewLanguage == languageDirectory) return _textPreview;
         _textPreview?.Dispose();
-        _textPreview = GameScreen.Load(DiscCrash6, null, languageDirectory);
+        _textPreview = GameScreen.Load(DiscCrash6, null, languageDirectory, CurrentPlaySettings(CodeSource).DiscLanguage);
         _textPreviewLanguage = languageDirectory;
-        _textStyles = TextStyles.Load(languageDirectory);
+        _textStyles = TextStyles.Load(languageDirectory, null, CrashEngine.Runtime.Region.RegionProfile.ForDisc(_extractedRoot));
         _textEdits.Clear();
         return _textPreview;
     }
@@ -110,7 +110,7 @@ public sealed partial class GameScene
         var original = OriginalTexts().AgentLabTexts;
         var screen = PreviewScreen(language);
         var texts = screen.AgentLabTexts;
-        var styles = _textStyles ??= new TextStyles();
+        var styles = _textStyles ??= TextStyles.Load(null, null, CrashEngine.Runtime.Region.RegionProfile.ForDisc(_extractedRoot));
         var chunk = SourceOf(e) is { Rm2Path: { } rm2 } ? Path.ChangeExtension(rm2, null) : "";
         string objectKey = TextStyles.ObjectKey(chunk, inst.Source.GetID());
 
@@ -311,7 +311,7 @@ public sealed partial class GameScene
 
         if (ImGui.Button("Reset to the game style##stylereset"))
         {
-            var fresh = new TextStyle();
+            var fresh = TextStyle.ForRegion(CrashEngine.Runtime.Region.RegionProfile.ForDisc(_extractedRoot));
             foreach (var p in typeof(TextStyle).GetProperties().Where(p => p.CanWrite)) p.SetValue(s, p.GetValue(fresh));
             commit = true;
         }

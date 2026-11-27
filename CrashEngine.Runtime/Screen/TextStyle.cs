@@ -30,6 +30,21 @@ public sealed class TextStyle
 
     public TextStyle Clone() => (TextStyle)MemberwiseClone();
 
+    // Amedo 2026-11-27
+    public static TextStyle ForRegion(Region.RegionProfile region) =>
+        new() { FillTop = region.TextFillTop, FillBottom = region.TextFillBottom, OutlineColour = region.TextOutline };
+
+    // Amedo 2026-11-27
+    public void UseRegionColours(Region.RegionProfile region)
+    {
+        foreach (var other in new[] { Region.RegionProfile.Ntsc, Region.RegionProfile.Pal })
+        {
+            if (FillTop != other.TextFillTop || FillBottom != other.TextFillBottom || OutlineColour != other.TextOutline) continue;
+            (FillTop, FillBottom, OutlineColour) = (region.TextFillTop, region.TextFillBottom, region.TextOutline);
+            return;
+        }
+    }
+
     [JsonIgnore]
     public string Key => JsonSerializer.Serialize(this);
 
@@ -63,18 +78,23 @@ public sealed class TextStyles
 
     public static string ObjectKey(string chunk, uint instanceId) => $"{Streaming.StreamLink.Normalize(chunk)}#{instanceId}";
 
-    public static TextStyles Load(string? directory, Action<string>? log = null)
+    public static TextStyles Load(string? directory, Action<string>? log = null, Region.RegionProfile? region = null)
     {
+        region ??= Region.RegionProfile.Ntsc; // Amedo 2026-11-27
+        var fresh = new TextStyles { Default = TextStyle.ForRegion(region) };
         var file = directory is null ? null : Path.Combine(directory, FileName);
-        if (file is null || !File.Exists(file)) return new TextStyles();
+        if (file is null || !File.Exists(file)) return fresh;
         try
         {
-            return JsonSerializer.Deserialize<TextStyles>(File.ReadAllText(file)) ?? new TextStyles();
+            var styles = JsonSerializer.Deserialize<TextStyles>(File.ReadAllText(file)) ?? fresh;
+            styles.Default.UseRegionColours(region);
+            foreach (var style in styles.Objects.Values) style.UseRegionColours(region);
+            return styles;
         }
         catch (Exception ex)
         {
             log?.Invoke($"[Screen] {file} unreadable ({ex.Message}); using the game style");
-            return new TextStyles();
+            return fresh;
         }
     }
 
