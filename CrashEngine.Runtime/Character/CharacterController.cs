@@ -839,7 +839,7 @@ public sealed partial class CharacterController
         else
         {
             float r = mLen / dLen;
-            Efficiency = r < 0.705f ? r * 1.41443f : 1f;
+            Efficiency = r < 0.707f ? r * 1.4144272f : 1f; // Amedo 2026-11-28
         }
         if (Crouch.Phase is 5 or 6 && 0f < Circle)
         {
