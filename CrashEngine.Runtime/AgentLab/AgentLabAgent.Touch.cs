@@ -137,7 +137,8 @@ public sealed partial class AgentLabAgent
                 TriggerEventSlot(slot, sender);
             }
         }
-        if ((Motion10 & 0x100) == 0) return;
+        uint harm = OwnCharacter is { } harmOwner ? (uint)harmOwner.MotionWord : Motion10; // Amedo 2026-11-28
+        if ((harm & 0x100) == 0) return;
         if (!shielded) // Amedo 2026-10-06
         {
             LastHitType = type;
