@@ -296,6 +296,7 @@ public sealed partial class AgentLabWorld
             return -1;
         }
         if (PreviousMode is not (ModeCutscene or ModeMovie)) ApplyPlayerMode_1745D0();
+        Sounds?.ResumeAll_1E5E70(); // Amedo 2026-11-28
         CutsceneCamera?.Prepare_27DEC0();
         Oleg.Hide_259BC0(ulong.MaxValue, Seconds(0.25f), 0); // Amedo
         BottomHideTicks = Seconds(0.25f);
