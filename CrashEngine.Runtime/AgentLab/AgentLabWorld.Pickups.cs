@@ -85,7 +85,7 @@ public sealed partial class AgentLabWorld
                 }
             if (found is not null) break;
         }
-        _pickupSequences[global] = found;
+        if (found is not null) _pickupSequences[global] = found; // Amedo 2026-11-28
         return found;
     }
 
@@ -102,7 +102,7 @@ public sealed partial class AgentLabWorld
                             BitConverter.UInt32BitsToSingle(cmd.Arguments[2]), cmd.Arguments[3]);
                     break;
                 }
-        _pickupSettings[global] = s;
+        if (_pickupSequences.ContainsKey(global)) _pickupSettings[global] = s; // Amedo 2026-11-28
         return s;
     }
 

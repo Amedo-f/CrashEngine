@@ -29,7 +29,7 @@ public sealed partial class AgentLabWorld
                 }
             if (found is not null) break;
         }
-        _projectileSequences[global] = found;
+        if (found is not null) _projectileSequences[global] = found; // Amedo 2026-11-28
         return found;
     }
 
@@ -67,7 +67,7 @@ public sealed partial class AgentLabWorld
                 if ((f & 0x80) != 0) flags |= ProjectileAgent.CharacterGun;
             }
         s = new(10f, speed, time, turnH, turnV, gravity, flags);
-        _projectileSettings[global] = s;
+        if (_projectileSequences.ContainsKey(global)) _projectileSettings[global] = s; // Amedo 2026-11-28
         return s;
     }
 
