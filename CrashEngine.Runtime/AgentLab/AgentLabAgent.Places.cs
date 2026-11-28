@@ -58,6 +58,7 @@ public sealed partial class AgentLabAgent
     internal void LeaveGlobal()
     {
         Global = false;
+        ChunkAddInstance_1F1940(); // Amedo 2026-11-28
         if (Asleep) Wake_1974C8();
     }
 

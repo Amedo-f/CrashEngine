@@ -29,6 +29,7 @@ public sealed partial class AgentLabWorld
     // Amedo
     internal void AddGlobal_198EA0(AgentLabAgent agent)
     {
+        agent.InChunk_A0 = false; // Amedo 2026-11-28
         if (!_global.Contains(agent)) _global.Add(agent);
     }
 
