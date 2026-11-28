@@ -378,7 +378,7 @@ public sealed class GameShadowCasters : Component
             if (!p.Active) return false;
 
         var anim = e.Get<AnimatedObject>();
-        var ogi = anim?.CurrentGroup?.Ogi ?? anim?.DefaultGroup?.Ogi ?? ResolveOgi(src, data.ObjectId);
+        var ogi = anim?.ModelGroup?.Ogi ?? anim?.CurrentGroup?.Ogi ?? anim?.DefaultGroup?.Ogi ?? ResolveOgi(src, data.ObjectId); // Amedo 2026-11-28
         var shape = data.RuntimeShadowSlots is { } runtimeSlots ? runtimeSlots[data.RuntimeShadowActive] : ResolveShape(src, data.ObjectId, ogi); // Amedo
         if (shape is null) return false;
 
@@ -401,7 +401,7 @@ public sealed class GameShadowCasters : Component
         {
             var sk = Skeleton(ogi);
             react = sk.React;
-            pose = anim?.CurrentGroup is not null && anim.ShownJointWorlds is { } live ? live : sk.Bind; // Amedo 2026-10-01
+            pose = (anim?.ModelGroup ?? anim?.CurrentGroup) is not null && anim!.ShownJointWorlds is { } live ? live : sk.Bind; // Amedo 2026-11-28
             int objectSlots = anim?.ReactSlots ?? (src.MeshTables is { } tables && MeshDecoder.GetRawObject(tables, data.ObjectId) is { } o ? o.ReactJointAmount : 0); // Amedo
             slots = Math.Min((int)ogi.HeaderReactJointAmount, objectSlots); // Amedo
         }

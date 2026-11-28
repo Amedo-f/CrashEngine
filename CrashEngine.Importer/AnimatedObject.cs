@@ -176,6 +176,11 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
     // Amedo 2026-09-28
     public void ShowModel(SlotGroup group, float blendSeconds)
     {
+        if ((ModelGroup ?? CurrentGroup ?? DefaultGroup)?.Ogi is { } shownOgi && group.Ogi is { } nextOgi && shownOgi.GetID() != nextOgi.GetID()) // Amedo 2026-11-28
+        {
+            _body.Clear();
+            _face.Clear();
+        }
         var visible = VisibleRoot;
         if (visible is not null && visible != group.MeshRoot) visible.Active = false;
         group.MeshRoot.Active = true;
@@ -256,10 +261,13 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
         Cleanup(_body, true);
         foreach (var l in _face) Advance(l, false);
         Cleanup(_face, false);
-        if (CurrentGroup is not { } g) return;
+        if (PoseGroup is not { } g) return; // Amedo 2026-11-28
         ComposeBody(g);
         UpdateFace(g);
     }
+
+    // Amedo 2026-11-28
+    private SlotGroup? PoseGroup => ModelGroup ?? CurrentGroup;
 
     // Amedo 2026-10-01
     public void AdvanceTo_294980(int ticks)
@@ -312,7 +320,7 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
     // Amedo 2026-10-01
     public void Compose_294B18()
     {
-        if (CurrentGroup is not { } g) return;
+        if (PoseGroup is not { } g) return; // Amedo 2026-11-28
         if (_body.Count == 0 && Controllers is null) // Amedo
         {
             JointWorlds = null;
@@ -339,7 +347,7 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
     // Amedo 2026-10-01
     private void ShowLogicPose()
     {
-        if (CurrentGroup is not { } g) return;
+        if (PoseGroup is not { } g) return; // Amedo 2026-11-28
         if (_rebase && LogicStepTicks > 0) // Amedo 2026-10-02
         {
             Rebase(LogicNowTicks - _now);

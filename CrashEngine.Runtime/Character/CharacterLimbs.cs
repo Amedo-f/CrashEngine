@@ -215,7 +215,7 @@ public sealed class CharacterLimbs
     private Matrix4x4? ExitWorld(int index, Matrix4x4 game)
     {
         if (ExitPoint_293B70 is { } kept) return kept(index); // Amedo
-        if (Anim is not { } anim || (anim.CurrentGroup ?? anim.DefaultGroup) is not { Ogi: { } ogi }) return null;
+        if (Anim is not { } anim || (anim.ModelGroup ?? anim.CurrentGroup ?? anim.DefaultGroup) is not { Ogi: { } ogi }) return null; // Amedo 2026-11-28
         if (index < 0 || ogi.ExitPoints.Count <= index) return null;
         var exit = ogi.ExitPoints[index];
         var joints = anim.JointWorlds ?? BindCache.GetValue(ogi, MeshDecoder.ComputeJointWorlds);

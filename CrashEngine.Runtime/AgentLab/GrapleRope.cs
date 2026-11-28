@@ -179,7 +179,7 @@ public sealed class GrapleRope : MeshDecoder.IJointControllers, MeshDecoder.IJoi
         flags |= 2;
     }
 
-    private PS2AnyOGI? Ogi => _anim?.CurrentGroup?.Ogi;
+    private PS2AnyOGI? Ogi => (_anim?.ModelGroup ?? _anim?.CurrentGroup)?.Ogi; // Amedo 2026-11-28
 
     private static Twinsanity.TwinsanityInterchange.Common.TwinJoint? ChildByReact_297FA0(PS2AnyOGI ogi, int joint, int react)
     {
