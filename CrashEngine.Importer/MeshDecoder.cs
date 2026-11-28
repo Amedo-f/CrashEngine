@@ -92,7 +92,7 @@ public static partial class MeshDecoder // Amedo 2026-10-05
         foreach (var e in AllEntities(instancesRoot))
         {
             var data = e.Get<InstanceData>();
-            if (data is null) continue;
+            if (data is null || e.Has<DeletedInstance>()) continue; // Amedo 2026-11-28
             var (hadMesh, hadAnim, hadAlt) = BuildOneInstanceMesh(gl, tables, e, data);
             if (hadMesh) instWithMesh++;
             if (hadAnim) instWithAnim++;

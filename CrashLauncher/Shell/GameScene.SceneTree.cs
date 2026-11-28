@@ -14,6 +14,7 @@ public sealed partial class GameScene : Scene
     private void DrawEntityNode(Entity e)
     {
         if (e.Name is "__Gizmo" or "Meter" or "Player" or "__AiPathLines") return; // Amedo
+        if (e.Has<DeletedInstance>()) return; // Amedo 2026-11-28
 
         bool isSel    = _selectedSet.Contains(e);
         bool isSystem = e.Name is "RenderPipeline" or "Camera" or "Grid";
@@ -134,7 +135,7 @@ public sealed partial class GameScene : Scene
 					flag = false;
 					break;
 				}
-				if (!flag && item.Name.Contains(_sceneFilter, StringComparison.OrdinalIgnoreCase))
+				if (!flag && !item.Has<DeletedInstance>() && item.Name.Contains(_sceneFilter, StringComparison.OrdinalIgnoreCase)) // Amedo 2026-11-28
 				{
 					ImGui.PushID(RuntimeHelpers.GetHashCode(item));
 					if (ImGui.Selectable(item.Name, _selectedSet.Contains(item)))

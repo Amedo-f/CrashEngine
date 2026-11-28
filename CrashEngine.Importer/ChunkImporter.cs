@@ -514,9 +514,8 @@ public static class ChunkImporter
             {
                 if (instSec.GetItem(i) is not PS2AnyInstance inst) continue;
 
-                if (IsNeutered(inst)) continue; // Amedo
-
-                ImportInstance(inst, instRoot, pathMap, instSec);
+                var e = ImportInstance(inst, instRoot, pathMap, instSec);
+                if (IsNeutered(inst)) e.Add(new DeletedInstance()); // Amedo 2026-11-28
             }
         }
     }
@@ -579,6 +578,11 @@ public static class ChunkImporter
 }
 
 public sealed class CollisionMesh : CrashEngine.Core.Component
+{
+}
+
+// Amedo 2026-11-28
+public sealed class DeletedInstance : CrashEngine.Core.Component
 {
 }
 

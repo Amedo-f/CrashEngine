@@ -248,7 +248,13 @@ public sealed class InstanceNeuterAction : IEditAction
         Item.Positions.Clear();
         Item.Paths.Clear();
 
+        int index = IndexIn(Parent, Entity); // Amedo 2026-11-28
         Parent.RemoveChild(Entity);
+        if (Entity.Get<CrashEngine.Importer.InstanceData>()?.Section is { } section)
+        {
+            _deleted ??= DeletedEntity(section);
+            Parent.InsertChild(index, _deleted);
+        }
     }
 
     public void Undo()
@@ -264,7 +270,29 @@ public sealed class InstanceNeuterAction : IEditAction
         Item.Positions.Clear();  Item.Positions.AddRange(_positions);
         Item.Paths.Clear();      Item.Paths.AddRange(_paths);
 
-        Parent.AddChild(Entity);
+        int index = _deleted is null ? -1 : IndexIn(Parent, _deleted); // Amedo 2026-11-28
+        if (_deleted is not null) Parent.RemoveChild(_deleted);
+        if (index >= 0) Parent.InsertChild(index, Entity);
+        else Parent.AddChild(Entity);
+    }
+
+    // Amedo 2026-11-28
+    private Entity? _deleted;
+
+    private Entity DeletedEntity(BaseTwinSection section)
+    {
+        var holder = new Entity();
+        var e = CrashEngine.Importer.ChunkImporter.ImportInstance(Item, holder, new Dictionary<uint, CrashEngine.Stealth.PatrolPath>(), section);
+        holder.RemoveChild(e);
+        e.Add(new CrashEngine.Importer.DeletedInstance());
+        return e;
+    }
+
+    private static int IndexIn(Entity parent, Entity child)
+    {
+        for (int i = 0; i < parent.Children.Count; i++)
+            if (ReferenceEquals(parent.Children[i], child)) return i;
+        return parent.Children.Count;
     }
 
     public IEnumerable<Entity> AffectedEntities { get { yield return Entity; } }
