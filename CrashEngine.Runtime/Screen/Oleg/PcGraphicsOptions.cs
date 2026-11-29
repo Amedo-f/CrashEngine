@@ -43,7 +43,7 @@ public sealed class PcGraphicsOptions
         };
     }
 
-    private static string Shown(string text) => text.ToLowerInvariant(); // Amedo 2026-11-14
+    internal static string Shown(string text) => text.ToLowerInvariant(); // Amedo 2026-11-14
 
     private static ChoiceItem Choice(string name, int id, string[] values) => new(0, id, values.Length, false, 0, 1)
     {

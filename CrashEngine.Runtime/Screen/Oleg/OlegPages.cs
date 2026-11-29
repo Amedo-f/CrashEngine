@@ -96,6 +96,22 @@ public sealed class ActionItem : LinkItem
     }
 }
 
+// Amedo 2026-11-29
+public sealed class HostItem : LinkItem
+{
+    private readonly Action _open;
+
+    // Amedo 2026-11-29
+    public HostItem(string name, int id, Action open) : base(PcGraphicsOptions.Shown(name), id, null, 1) => _open = open;
+
+    // Amedo 2026-11-29
+    public override MenuPage? Activate(int col, MenuPage page)
+    {
+        _open();
+        return base.Activate(col, page);
+    }
+}
+
 // Amedo
 public sealed class PausePage : OlegPage
 {
@@ -278,6 +294,8 @@ public sealed class OptionsPage : OlegPage
     public readonly GameOptionsPage Game_50;
     public readonly GraphicsOptionsPage Graphics_A0;
     public readonly SoundOptionsPage Sound_F4;
+    public const int HostItemsId = 0x50; // Amedo 2026-11-29
+    public static readonly List<(string Name, Action Open)> HostItems = new(); // Amedo 2026-11-29
 
     // Amedo
     public OptionsPage(Oleg oleg, MenuPage? parent, GameTexts? texts) : base(oleg, 0xB, parent, texts)
@@ -288,6 +306,7 @@ public sealed class OptionsPage : OlegPage
         Add_25B710(new LinkItem(0xD, 6, Graphics_A0, 1));
         Add_25B710(new LinkItem(0xE, 7, Sound_F4, 1));
         Add_25B710(new LinkItem(0xF, 8, Game_50, 1));
+        for (int i = 0; i < HostItems.Count; i++) Add_25B710(new HostItem(HostItems[i].Name, HostItemsId + i, HostItems[i].Open)); // Amedo 2026-11-29
         Add_25B710(new BackItem(4, 0x1F, parent, 1));
     }
 

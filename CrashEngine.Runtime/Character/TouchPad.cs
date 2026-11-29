@@ -118,7 +118,7 @@ public sealed class TouchOverlay(string folder)
         }
     }
 
-    private Texture2D? Image(string name)
+    public Texture2D? Image(string name) // Amedo 2026-11-29
     {
         if (!_images.TryGetValue(name, out var texture))
         {
