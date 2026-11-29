@@ -191,6 +191,7 @@ sealed class PlayScene : Scene
     // Amedo 2026-11-20
     private void CollectWhenHeld(SceneSimulation sim)
     {
+        if (!CoreClrGc) return; // Amedo 2026-11-29
         int runState = sim.World.RunState_309718;
         var finished = GC.GetGCMemoryInfo(GCKind.Background); // Amedo 2026-11-21
         if (_backgroundIndex >= 0 && finished.Index > _backgroundIndex)
@@ -221,16 +222,19 @@ sealed class PlayScene : Scene
         Console.WriteLine($"[CrashGame] world held: background collect started in {watch.Elapsed.TotalMilliseconds:0.0} ms (C# {heap / 1048576} MB, alive after the last own / full collect {live / 1048576} MB)");
     }
 
+    // Amedo 2026-11-29
+    private static bool CoreClrGc => !OperatingSystem.IsAndroid() && !OperatingSystem.IsIOS();
+
     // Amedo 2026-11-20
     private void Collect(string why)
     {
         long heap = GC.GetTotalMemory(false), before, setBefore;
         using (var self = System.Diagnostics.Process.GetCurrentProcess()) { before = self.PrivateMemorySize64; setBefore = self.WorkingSet64; } // Amedo 2026-11-20
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+        if (CoreClrGc) System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce; // Amedo 2026-11-29
         GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
         GC.WaitForPendingFinalizers(); // Amedo 2026-11-20
-        GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true); // Amedo 2026-11-20
+        GC.Collect(2, CoreClrGc ? GCCollectionMode.Aggressive : GCCollectionMode.Forced, blocking: true, compacting: true); // Amedo 2026-11-29
         _liveAfterCollect = GC.GetTotalMemory(false);
         using var after = System.Diagnostics.Process.GetCurrentProcess(); // Amedo 2026-11-20
         Console.WriteLine($"[CrashGame] {why} collected in {watch.ElapsedMilliseconds} ms: C# {heap / 1048576} -> {_liveAfterCollect / 1048576} MB, process memory {before / 1048576} -> {after.PrivateMemorySize64 / 1048576} MB, in use {setBefore / 1048576} -> {after.WorkingSet64 / 1048576} MB");

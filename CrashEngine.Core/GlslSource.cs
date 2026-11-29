@@ -33,6 +33,7 @@ public static partial class GlslSource
     {
         foreach (var name in Defines) src = WithDefine(src, name);
         if (GlCaps.ModernSkin) src = WithDefine(src, "MODERN_SKIN"); // Amedo 2026-11-18
+        if (GlCaps.VertexStorageBlocks == 0) src = WithDefine(src, "NO_VERTEX_STORAGE"); // Amedo 2026-11-29
         return Engine.Instance is { Gles: true } ? ToEs(src, defaults) : src;
     }
 

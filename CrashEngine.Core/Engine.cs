@@ -139,7 +139,15 @@ public sealed partial class Engine
 
     public int ScreenWidth => ScreenMode.Resolution is { X: > 0 } r ? r.X : Width; // Amedo
     public int ScreenHeight => ScreenMode.Resolution is { Y: > 0 } r ? r.Y : Height; // Amedo
-    private VideoMode ScreenMode => Desktop is { } win ? win.Monitor?.VideoMode ?? default : _win.VideoMode; // Amedo 2026-10-26
+    private VideoMode ScreenMode => Desktop is { } win ? win.Monitor?.VideoMode ?? default : ViewMode(); // Amedo 2026-10-26
+
+    // Amedo 2026-11-28
+    private VideoMode ViewMode()
+    {
+        var mode = _win.VideoMode;
+        ClearScreenSizeError?.Invoke();
+        return mode;
+    }
 
     public uint SceneFramebuffer { get; set; } // Amedo
     public int SceneWidth { get; set; }

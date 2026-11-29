@@ -59,7 +59,11 @@ vec3 GameClothDeform(vec3 p)
 // Amedo 2026-10-01
 uniform int UseInstances;
 uniform int InstanceBase;
+#ifndef NO_VERTEX_STORAGE
 layout (std430, binding = 3) readonly buffer InstanceBlock { vec4 InstanceData[]; };
+#else
+const vec4 InstanceData[1] = vec4[1](vec4(0.0)); // Amedo 2026-11-29
+#endif
 
 void main()
 {
