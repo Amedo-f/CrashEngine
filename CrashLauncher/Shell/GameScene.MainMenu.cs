@@ -190,6 +190,8 @@ public sealed partial class GameScene
             if (MenuToggle("Game Shadows", ref shadows)) GameShadowPass.ShowShadows = shadows;
             DrawSunShadowsMenu(); // Amedo
         }
+        ImGui.Separator();
+        DrawIdleFrameRateMenu(); // Amedo 2026-11-29
     }
 
     // Amedo

@@ -317,8 +317,8 @@ public sealed partial class GameScene : Scene
 
 	public override void OnImGuiRender()
 	{
-		if (DrawLevelLoading()) return; // Amedo 2026-11-12
-		KeepHeldPictureFresh();
+		if (DrawLevelLoading()) { TickIdleFrameRate(true); return; } // Amedo 2026-11-12
+		TickIdleFrameRate(KeepHeldPictureFresh()); // Amedo 2026-11-29
 		ApplyPendingWorkspaceLayout(); // Amedo 2026-10-04
 		DrawSaveConfirmPopup();
 		DrawResetAllConfirmPopup();

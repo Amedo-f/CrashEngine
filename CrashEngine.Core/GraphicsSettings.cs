@@ -44,6 +44,8 @@ public sealed record GraphicsSettings
     public int PointLightStrength { get; init; } = PointLightStrengthDefault; // Amedo
     public int ShapeSoftness { get; init; } = ShapeSoftnessDefault; // Amedo
     public int Quality { get; init; } // Amedo 2026-10-27: index into QualityPresets
+    public int EditorIdleFps { get; init; } // Amedo 2026-11-29
+    public static readonly int[] EditorIdleFpsChoices = { 0, 30, 15 }; // Amedo 2026-11-29
 
     // Amedo 2026-10-27
     public sealed record QualityPreset(string Name, int PixelLimit, int Msaa, TextureFiltering Filtering);
@@ -140,6 +142,7 @@ public sealed record GraphicsSettings
         SunSoftness = Math.Clamp(SunSoftness, SunSoftnessMin, SunSoftnessMax), // Amedo
         PointLightStrength = Math.Clamp(PointLightStrength, PointLightStrengthMin, PointLightStrengthMax), // Amedo
         ShapeSoftness = Math.Clamp(ShapeSoftness, ShapeSoftnessMin, ShapeSoftnessMax), // Amedo
+        EditorIdleFps = Allowed(EditorIdleFpsChoices, EditorIdleFps, 0), // Amedo 2026-11-29
     };
 
     private static int Allowed(int[] allowed, int value, int fallback) => Array.IndexOf(allowed, value) >= 0 ? value : fallback;

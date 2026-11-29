@@ -130,7 +130,33 @@ public sealed partial class Engine
     }
 
     // Amedo 2026-11-14
-    private int LimiterFps => _win.VSync && FrameCap > 0 && ScreenMode.RefreshRate is > 0 and var hz && FrameCap >= hz - 2 ? 0 : FrameCap;
+    private int LimiterFps
+    {
+        get
+        {
+            int cap = EffectiveCap; // Amedo 2026-11-29
+            if (MinimizedNow) return cap; // Amedo 2026-11-29
+            return _win.VSync && cap > 0 && ScreenMode.RefreshRate is > 0 and var hz && cap >= hz - 2 ? 0 : cap;
+        }
+    }
+
+    // Amedo 2026-11-29
+    public static int MinimizedFrameCap { get; set; }
+    public static int TemporaryFrameCap { get; set; }
+
+    private bool MinimizedNow => MinimizedFrameCap > 0 && Desktop?.WindowState == WindowState.Minimized;
+
+    private int EffectiveCap
+    {
+        get
+        {
+            int extra = TemporaryFrameCap;
+            if (MinimizedNow)
+                extra = extra > 0 ? Math.Min(extra, MinimizedFrameCap) : MinimizedFrameCap;
+            if (extra <= 0) return FrameCap;
+            return FrameCap <= 0 ? extra : Math.Min(FrameCap, extra);
+        }
+    }
 
     // Amedo 2026-11-14
     private bool CapIsScreenRate(int cap) => cap > 0 && ScreenMode.RefreshRate is > 0 and var hz && Math.Abs(cap - hz) <= 2;
@@ -311,6 +337,7 @@ public sealed partial class Engine
             _activeScene?.Destroy();
             _activeScene  = _pendingScene;
             _pendingScene = null;
+            TemporaryFrameCap = 0; // Amedo 2026-11-29
             SceneViewport = null; // Amedo
             _viewSize = default;
             SetTitleDetail("");

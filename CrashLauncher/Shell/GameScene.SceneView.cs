@@ -89,7 +89,7 @@ public sealed partial class GameScene
 
 	private int _undoCountSeen = -1;
 
-	private void KeepHeldPictureFresh()
+	private bool KeepHeldPictureFresh()
 	{
 		var io = ImGui.GetIO();
 		bool touched = ImGui.IsAnyItemActive() || io.WantTextInput || _undoStack.Count != _undoCountSeen
@@ -99,5 +99,6 @@ public sealed partial class GameScene
 			touched = ImGui.IsKeyDown(key);
 		_undoCountSeen = _undoStack.Count;
 		if (touched) SceneTarget.DrawFresh(3);
+		return touched; // Amedo 2026-11-29
 	}
 }
