@@ -15,6 +15,7 @@ public sealed partial class GameScene
     private Entity? _switchHidden;
     private string? _switchTo;
     private (System.Numerics.Vector3 Color, int? Index)? _switchFog;
+    private List<(GpuMesh Mesh, Material Mat)>? _switchSky; // Amedo 2026-11-29
 
     // Amedo
     private SceneSimulation? StartSimOn(Entity root, PlaySettings settings, ChunkSource? source, bool continuesLoading = false) // Amedo 2026-11-16
@@ -117,6 +118,7 @@ public sealed partial class GameScene
             var gl = Engine.Instance.GL;
             string disc = _extractedRoot, saved = SavedChunksDir;
             _browser.Log($"Play Scene: loading {next} in the background (the loading screen keeps running)");
+            _switchSky ??= [.. RenderPipeline.SkydomeDraws]; // Amedo 2026-11-29
             _simulation?.UnloadForLevelSwitch(); // Amedo 2026-11-09
             _switchBuild = SceneSimulation.OnBuildLane<SwitchBuild>(() =>
             {
@@ -196,6 +198,12 @@ public sealed partial class GameScene
         _switchBuild = null;
         if (_switchHost is { } unusedHost) SceneSimulation.DropPrepared(unusedHost); // Amedo 2026-11-09
         _switchHost = null;
+        if (_switchSky is { } sky) // Amedo 2026-11-29
+        {
+            RenderPipeline.SkydomeDraws.Clear();
+            RenderPipeline.SkydomeDraws.AddRange(sky);
+            _switchSky = null;
+        }
         if (_switchRoot is null && _switchHidden is null) return;
         DropSwitchRoot();
         if (_switchHidden is { } hidden) hidden.Active = true;
