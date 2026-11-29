@@ -31,7 +31,7 @@ public sealed partial class GameScene : Scene
                 }
                 foreach (var sid in soundIds)
                 {
-                    var (snd, sectionId, label) = FindSoundAnySection(codeSecLive, sid);
+                    var (snd, sectionId, label) = SoundShown(codeSecLive, sid); // Amedo 2026-11-29
                     ImGui.PushID((int)sid);
                     if (snd is null)
                     {

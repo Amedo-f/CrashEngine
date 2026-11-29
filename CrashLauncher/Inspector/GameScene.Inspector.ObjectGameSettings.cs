@@ -12,7 +12,7 @@ public sealed partial class GameScene : Scene
     private void DrawInspectorObjectGameSettings(Entity e, InstanceData inst, PS2AnyObject? thisObj, ChunkSource? scriptChunkSrc, BaseTwinSection? behSecForInsp)
     {
         // Amedo
-        if (thisObj is not null && ChunkSourceFor(e) is { } tntChunkSrc && ObjectRunsBehaviour(tntChunkSrc, thisObj, TntCountdownBehaviourId))
+        if (thisObj is not null && ChunkSourceFor(e) is { } tntChunkSrc && ObjectRunsBehaviourShown(tntChunkSrc, thisObj, TntCountdownBehaviourId)) // Amedo 2026-11-29
         {
             if (ImGui.CollapsingHeader("TNT Countdown##tntcountdown", ImGuiTreeNodeFlags.DefaultOpen))
             {
@@ -22,7 +22,7 @@ public sealed partial class GameScene : Scene
 
         // Amedo
         var objChunkSrc = ChunkSourceFor(e);
-        if (thisObj is not null && objChunkSrc is not null && ObjectRunsBehaviour(objChunkSrc, thisObj, NitroCrateBehaviourId))
+        if (thisObj is not null && objChunkSrc is not null && ObjectRunsBehaviourShown(objChunkSrc, thisObj, NitroCrateBehaviourId)) // Amedo 2026-11-29
         {
             if (ImGui.CollapsingHeader("Nitro Hop Noise Radius##nitroblastradius"))
             {
@@ -32,7 +32,7 @@ public sealed partial class GameScene : Scene
 
         // Amedo
         if (thisObj is not null && objChunkSrc is not null &&
-            (ObjectRunsBehaviour(objChunkSrc, thisObj, NitroCrateBehaviourId) || ObjectRunsBehaviour(objChunkSrc, thisObj, TntCountdownBehaviourId)))
+            (ObjectRunsBehaviourShown(objChunkSrc, thisObj, NitroCrateBehaviourId) || ObjectRunsBehaviourShown(objChunkSrc, thisObj, TntCountdownBehaviourId))) // Amedo 2026-11-29
         {
             if (ImGui.CollapsingHeader("Crate Explosion Radius##crateexplode", ImGuiTreeNodeFlags.DefaultOpen))
             {

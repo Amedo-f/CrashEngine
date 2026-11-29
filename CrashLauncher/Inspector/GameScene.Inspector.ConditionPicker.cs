@@ -17,16 +17,22 @@ public sealed partial class GameScene : Scene
         var chunkRoot = Roots.FirstOrDefault(r => r.Has<ChunkSource>());
         if (chunkRoot is null) return result;
         ushort target = (ushort)targetInstanceId;
-        foreach (var cand in AllEntities(chunkRoot))
-        {
-            if (cand == excludeSelf) continue;
-            if (cand.Get<InstanceData>() is { } candInst && candInst.Source.Instances.Contains(target))
-                result.Add((cand, "Instance", candInst.Source.GetID()));
-            else if (cand.Get<CrashEngine.Importer.TriggerMarker>() is { } candTrig &&
-                     candTrig.Source.Trigger.Instances.Contains(target))
-                result.Add((cand, "Trigger", candTrig.Source.GetID()));
-        }
+        Visit(chunkRoot); // Amedo 2026-11-29
         return result;
+
+        void Visit(Entity cand)
+        {
+            if (cand != excludeSelf)
+            {
+                if (cand.Get<InstanceData>() is { } candInst && candInst.Source.Instances.Contains(target))
+                    result.Add((cand, "Instance", candInst.Source.GetID()));
+                else if (cand.Get<CrashEngine.Importer.TriggerMarker>() is { } candTrig &&
+                         candTrig.Source.Trigger.Instances.Contains(target))
+                    result.Add((cand, "Trigger", candTrig.Source.GetID()));
+            }
+            var children = cand.Children;
+            for (int i = 0; i < children.Count; i++) Visit(children[i]);
+        }
     }
 
     private void DrawConditionPickerWindow()

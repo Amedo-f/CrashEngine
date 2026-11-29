@@ -36,6 +36,7 @@ public sealed partial class GameScene
     private void ApplyLevelSwitch()
     {
         if (_switchTo is not { } next || _simulation is not { } old) return;
+        ForgetInspectorMemo(); // Amedo 2026-11-29
         _switchTo = null;
         _browser.Log($"Play Scene: the game loads {next}: opening it for play (the level you are editing is kept as it is).");
         InputTape.Current?.Note('w', next); // Amedo
@@ -189,6 +190,7 @@ public sealed partial class GameScene
     // Amedo
     private void EndLevelSwitch()
     {
+        ForgetInspectorMemo(); // Amedo 2026-11-29
         _switchTo = null;
         _switchBuild?.ContinueWith(t => { if (t.IsCompletedSuccessfully && t.Result is { } unused) unused.Uploads.DisposeAll(); }); // Amedo 2026-11-09
         _switchBuild = null;

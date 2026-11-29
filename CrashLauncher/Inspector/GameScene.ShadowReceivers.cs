@@ -47,13 +47,22 @@ public sealed partial class GameScene
     private static List<TwinShader> EntityShaders(Entity e)
     {
         var shaders = new List<TwinShader>();
+        void Add(CrashEngine.Renderer.Material layer) // Amedo 2026-11-29
+        {
+            if (layer.SourceShader is TwinShader sh && !shaders.Contains(sh)) shaders.Add(sh);
+        }
         void Walk(Entity x)
         {
-            foreach (var c in x.Components)
-                if (c is CrashEngine.Importer.MeshRenderer { Material: { } mat })
-                    foreach (var layer in new[] { mat }.Concat(mat.Layers ?? []))
-                        if (layer.SourceShader is TwinShader sh && !shaders.Contains(sh)) shaders.Add(sh);
-            foreach (var child in x.Children) Walk(child);
+            var components = x.Components;
+            for (int i = 0; i < components.Count; i++)
+                if (components[i] is CrashEngine.Importer.MeshRenderer { Material: { } mat })
+                {
+                    Add(mat);
+                    if (mat.Layers is { } layers)
+                        foreach (var layer in layers) Add(layer);
+                }
+            var children = x.Children;
+            for (int i = 0; i < children.Count; i++) Walk(children[i]);
         }
         Walk(e);
         return shaders;
@@ -62,7 +71,7 @@ public sealed partial class GameScene
     // Amedo
     private void DrawReceiveShadows(Entity e)
     {
-        var shaders = EntityShaders(e);
+        var shaders = ShadersShown(e); // Amedo 2026-11-29
         if (shaders.Count == 0) return;
         bool all = shaders.All(s => s.AlphaCorrectionValue);
         if (ImGui.Checkbox("Receive Shadows##receiveshadows", ref all))

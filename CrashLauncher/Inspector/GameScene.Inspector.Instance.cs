@@ -152,9 +152,7 @@ public sealed partial class GameScene : Scene
             if (ImGui.CollapsingHeader("Referenced Instances/Paths##instrefs", ImGuiTreeNodeFlags.DefaultOpen))
             {
                 var chunkRootForRefs = Roots.FirstOrDefault(r => r.Has<ChunkSource>());
-                Entity? FindInstanceEntity(ushort iid) => chunkRootForRefs is null ? null :   // Amedo 2026-09-23
-                    AllEntities(chunkRootForRefs).FirstOrDefault(x =>
-                        x.Get<InstanceData>()?.Source.GetID() == iid);
+                Entity? FindInstanceEntity(ushort iid) => InstanceEntityShown(chunkRootForRefs, iid); // Amedo 2026-11-29
 
                 // Amedo 2026-09-23
                 if (inst.Source.Instances.Count > 0)
@@ -236,21 +234,35 @@ public sealed partial class GameScene : Scene
         }
     }
 
-    private void DrawInspectorInstanceMeshes(Entity e)
+    // Amedo 2026-11-29
+    private static (List<CrashEngine.Importer.MeshRenderer> Renderers, int Vertices, int Triangles) MeshTotalsOf(Entity e)
     {
-        int totalV = 0, totalF = 0, subCount = 0;
+        int totalV = 0, totalF = 0;
         var childRenderers = new List<CrashEngine.Importer.MeshRenderer>();
-        foreach (var child in AllEntities(e).Skip(1))
+        var top = e.Children;
+        for (int i = 0; i < top.Count; i++) Visit(top[i]);
+        return (childRenderers, totalV, totalF);
+
+        void Visit(Entity child)
         {
             var cmr = child.Get<CrashEngine.Importer.MeshRenderer>();
-            if (cmr?.Mesh is null) continue;
-            totalV += cmr.Mesh.VertexCount;
-            totalF += cmr.Mesh.IndexCount > 0
-                      ? cmr.Mesh.IndexCount / 3
-                      : cmr.Mesh.VertexCount / 3;
-            childRenderers.Add(cmr);
-            subCount++;
+            if (cmr?.Mesh is not null)
+            {
+                totalV += cmr.Mesh.VertexCount;
+                totalF += cmr.Mesh.IndexCount > 0
+                          ? cmr.Mesh.IndexCount / 3
+                          : cmr.Mesh.VertexCount / 3;
+                childRenderers.Add(cmr);
+            }
+            var children = child.Children;
+            for (int i = 0; i < children.Count; i++) Visit(children[i]);
         }
+    }
+
+    private void DrawInspectorInstanceMeshes(Entity e)
+    {
+        var (childRenderers, totalV, totalF) = MeshTotalsShown(e); // Amedo 2026-11-29
+        int subCount = childRenderers.Count;
 
         var firstMat = childRenderers.FirstOrDefault()?.Material;
 

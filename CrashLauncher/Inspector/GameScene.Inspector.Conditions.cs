@@ -13,7 +13,7 @@ public sealed partial class GameScene : Scene
         if (ImGui.CollapsingHeader("Conditions##cond", ImGuiTreeNodeFlags.DefaultOpen))
         {
             uint selfInstId = inst.Source.GetID();
-            var condSources = GetConditionSources(selfInstId, e);
+            var condSources = ConditionSourcesShown(selfInstId, e); // Amedo 2026-11-29
             if (condSources.Count == 0)
             {
                 ImGui.TextColored(new Vector4(1f, 0.85f, 0.2f, 1f),

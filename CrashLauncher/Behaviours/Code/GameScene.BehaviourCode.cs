@@ -140,6 +140,7 @@ public sealed partial class GameScene
 
     private bool FinishBehaviourCode(BehaviourCodeBuild build, bool fromWatch)
     {
+        ForgetInspectorMemo(); // Amedo 2026-11-29
         string? tabFile = _inspectedBehaviourId is uint tabId ? BehaviourCodeFiles(_inspectedBehaviourIsGlobal, log: false).GetValueOrDefault(tabId) : null;
         if (build.Errors.Count > 0)
         {

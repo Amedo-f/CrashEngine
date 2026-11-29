@@ -119,6 +119,7 @@ public sealed partial class GameScene : Scene
 
 	private void FinishLevelLoad(GL gl, RenderPipeline pipeline, bool useShadowDir, LevelParts parts, CollisionTileMatch? tiles)
 	{
+		ForgetInspectorMemo(); // Amedo 2026-11-29
 		Entity entity = parts.Root;
 		AttachModernLooks(entity); // Amedo 2026-11-18
 		AttachModernScenery(entity); // Amedo 2026-11-22

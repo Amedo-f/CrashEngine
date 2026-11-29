@@ -186,18 +186,16 @@ public sealed partial class GameScene : Scene
                 foreach (var ogiId in thisObj.RefOGIs)
                 {
                     ImGui.PushID((int)ogiId);
-                    var meshParts = ogiChunkSrc?.MeshTables is not null
-                        ? MeshDecoder.GetObjectMeshPartsByOgi(ogiChunkSrc.MeshTables, ogiId)
-                        : null;
+                    int partCount = ogiChunkSrc?.MeshTables is not null ? OgiPartCountShown(ogiChunkSrc.MeshTables, ogiId) : 0; // Amedo 2026-11-29
                     string tag = ogiId == defaultOgiId ? " (currently shown)" : "";
-                    if (meshParts is null || meshParts.Count == 0)
+                    if (partCount == 0)
                     {
                         ImGui.TextDisabled($"OGI 0x{ogiId:X4}{tag} — no renderable parts (script-only / manager OGI).");
                     }
                     else
                     {
                         bool thisOneActive = previewingThisInst && _ogiPreviewOgiId == ogiId;
-                        ImGui.Text($"OGI 0x{ogiId:X4}{tag} — {meshParts.Count} part(s){(thisOneActive ? "  [PREVIEWING]" : "")}");
+                        ImGui.Text($"OGI 0x{ogiId:X4}{tag} — {partCount} part(s){(thisOneActive ? "  [PREVIEWING]" : "")}");
                         ImGui.SameLine();
                         if (ImGui.SmallButton("Preview##ogiprev") && ogiChunkSrc?.MeshTables is not null &&
                             MeshDecoder.PreviewOgiOnInstance(Engine.Instance.GL, ogiChunkSrc.MeshTables, e, ogiId))

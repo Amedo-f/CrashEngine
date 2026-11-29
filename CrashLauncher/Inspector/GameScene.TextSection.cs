@@ -102,7 +102,7 @@ public sealed partial class GameScene
 
     private void DrawTextSection(Entity e, InstanceData inst, PS2AnyObject? obj, BaseTwinSection? localBehaviours, BaseTwinSection? globalBehaviours)
     {
-        var lines = TextLinesOf(inst, obj, localBehaviours, globalBehaviours, out bool textMaster);
+        var lines = TextLinesShown(inst, obj, localBehaviours, globalBehaviours, out bool textMaster); // Amedo 2026-11-29
         if (lines.Count == 0) return;
         if (!ImGui.CollapsingHeader("Text##objtext", ImGuiTreeNodeFlags.DefaultOpen)) return;
         var proj = GetGameProject();

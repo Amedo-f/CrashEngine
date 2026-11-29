@@ -9,6 +9,7 @@ public sealed partial class GameScene : Scene
 
 	private void DrawInspectorPanel(int width, float y)
 	{
+		TickInspectorMemo(); // Amedo 2026-11-29
 		if (!_showInspector) { CommitInspectorEdit(); return; }
 		ImGui.SetNextWindowPos(new System.Numerics.Vector2((float)width - 280f, 32f), ImGuiCond.FirstUseEver);
 		ImGui.SetNextWindowSize(new System.Numerics.Vector2(280f, y), ImGuiCond.FirstUseEver);
