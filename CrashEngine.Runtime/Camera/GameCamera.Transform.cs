@@ -67,7 +67,7 @@ public sealed partial class GameCamera
         var flat = GameMath.Rotate3_18E4B8(GameMath.RotY_18BBC0(-yaw), v);
         M.I(y + 0x68, GameMath.Wrap16(GameMath.Pitch_18C898(flat)));
         M.I(y + 0x108, GameMath.Wrap16(yaw));
-        if (MathF.Abs(m.M22 - 1f) < 1e-4f) // Amedo 2026-11-14
+        if (((M.U(y + 0x54) | M.U(y + 0xF4)) & 0x10) != 0 && MathF.Abs(m.M22 - 1f) < 1e-4f) // Amedo 2026-11-29
         {
             M.I(y + 0x68, keptPitch);
             M.I(y + 0x108, GameMath.Wrap16(keptYaw + GameMath.Yaw_18C830(new Vector4(m.M31, m.M32, m.M33, 1f))));
