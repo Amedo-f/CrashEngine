@@ -93,8 +93,7 @@ public sealed class RuntimeParticles
         foreach (var sim in list)
         {
             sim.Origin = Vector3.Transform(sim.Origin, delta);
-            sim.EmitRotation *= rot;
-            sim.RenderRotation *= rot;
+            sim.RenderRotation *= rot; // Amedo 2026-11-29
         }
     }
 
@@ -112,8 +111,7 @@ public sealed class RuntimeParticles
             if (index < 0 || System(index) is not { } sys) continue;
             var sim = new ParticleEmitterSim(ParticleFx.DefFor(sys), _fx.World, em.UnkInt1);
             sim.ApplyEmitter(em);
-            sim.EmitRotation *= rot;
-            sim.RenderRotation *= rot;
+            sim.RenderRotation *= rot; // Amedo 2026-11-29
             sim.Origin = Vector3.Transform(new Vector3(em.Position.X, em.Position.Y, em.Position.Z), toAnchor);
             sim.SceneDrawn = sceneDrawn; // Amedo
             _fx.World.Emitters.Add(sim);
