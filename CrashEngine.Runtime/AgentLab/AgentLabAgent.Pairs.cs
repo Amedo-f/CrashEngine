@@ -58,6 +58,7 @@ public sealed partial class AgentLabAgent
                     continue;
                 }
                 var other = (AgentLabAgent)hit;
+                if (ReferenceEquals(other._ref28, this) || ReferenceEquals(other, _attachedTo)) continue; // Amedo 2026-11-29
                 if (HasParent_1979E8(other) || other.HasParent_1979E8(this)) continue; // Amedo
                 var rigid = other.Component5; // Amedo
                 if (rigid is { IsBox: false })
