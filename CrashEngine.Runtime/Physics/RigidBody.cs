@@ -476,6 +476,7 @@ public sealed class RigidBody
                     SurfaceContact_28B7E8(Vector3.Transform(contact, Inverse), normal, surface);
                     Decelerate(Decel, 1f);
                     Flags |= TouchA;
+                    Contact?.Invoke(tri); // Amedo 2026-11-30
                     continue;
                 }
                 wet = true;
@@ -486,6 +487,7 @@ public sealed class RigidBody
                     deepest = contact.Y - ownerMin.Y; // Amedo
                 }
                 Flags |= TouchA;
+                Contact?.Invoke(tri); // Amedo 2026-11-30
             }
         }
         if (0f < Buoyancy && (wet ? 0f < deepest : ownerMax.Y < WaterLevel)) BoxFloat?.Invoke(); // Amedo

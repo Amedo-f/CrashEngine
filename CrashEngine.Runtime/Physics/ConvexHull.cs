@@ -246,16 +246,8 @@ public sealed class ConvexHull
         switch (axes[bestIndex].Type)
         {
             case 0:
-            {
-                float deepest = -Far;
-                foreach (var point in Points)
-                {
-                    var p = Vector3.Transform(point, moved);
-                    float d = GameMath.Dot(p, plane);
-                    if (deepest < d) { deepest = d; contact = p; }
-                }
+                contact = Support_200648(moved, -bestDir); // Amedo 2026-11-30
                 break;
-            }
             case 1:
                 if (Faces.Length > 0)
                 {
