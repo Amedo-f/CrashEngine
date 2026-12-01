@@ -474,6 +474,11 @@ public sealed partial class Engine
     // Amedo 2026-10-26
     private void BeginImGuiFrame(float dt)
     {
+        if (Desktop?.Size is { X: > 0, Y: > 0 } size) // Amedo 2026-11-29
+        {
+            UiWidth(_imgui!) = size.X;
+            UiHeight(_imgui!) = size.Y;
+        }
         _imgui!.Update(dt);
 
         // Amedo 2026-09-22
@@ -500,6 +505,12 @@ public sealed partial class Engine
 
     [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "_frameBegun")]
     private static extern ref bool FrameBegun(ImGuiController controller); // Amedo
+
+    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "_windowWidth")]
+    private static extern ref int UiWidth(ImGuiController controller); // Amedo 2026-11-29
+
+    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "_windowHeight")]
+    private static extern ref int UiHeight(ImGuiController controller); // Amedo 2026-11-29
 
     // Amedo
     private void RenderImGui()
