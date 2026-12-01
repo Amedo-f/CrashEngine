@@ -133,7 +133,7 @@ public sealed class DynamicSceneryInstance
 
     public void Show(float alpha)
     {
-        Entity.Transform.LocalMatrix = alpha >= 1f ? _matrix : Matrix4x4.Lerp(_shownFrom, _matrix, alpha);
+        Entity.Transform.LocalMatrix = alpha >= 1f ? _matrix : GameMath.BlendTransform(_shownFrom, _matrix, alpha); // Amedo 2026-11-30
     }
 
     public void Release()

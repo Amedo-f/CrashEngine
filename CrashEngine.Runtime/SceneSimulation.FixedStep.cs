@@ -112,7 +112,7 @@ public sealed partial class SceneSimulation
             s.Seen = _smoothFrame;
             if (s.Fresh || _snapAll || agent.WarpedThisStep || Jumped(s.Prev, m)) s.Prev = m; // Amedo 2026-11-11
             s.Fresh = false;
-            var shown = a >= 1f ? m : Matrix4x4.Lerp(s.Prev, m, a);
+            var shown = a >= 1f ? m : GameMath.BlendTransform(s.Prev, m, a); // Amedo 2026-11-30
             s.Shown = shown;
             if (shown != m) e.Transform.LocalMatrix = shown;
         }

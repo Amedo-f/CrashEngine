@@ -608,4 +608,29 @@ public static partial class GameMath
         plane = new Vector4(nx, ny, nz, -Ps2Add(Ps2Add(Ps2Mul(nx, a.X), Ps2Mul(ny, a.Y)), Ps2Mul(nz, a.Z)));
         return true;
     }
+
+    // Amedo 2026-11-30
+    public static Matrix4x4 BlendTransform(in Matrix4x4 a, in Matrix4x4 b, float t)
+    {
+        if (a == b) return b;
+        float a1 = Length(new Vector3(a.M11, a.M12, a.M13)), a2 = Length(new Vector3(a.M21, a.M22, a.M23)), a3 = Length(new Vector3(a.M31, a.M32, a.M33));
+        float b1 = Length(new Vector3(b.M11, b.M12, b.M13)), b2 = Length(new Vector3(b.M21, b.M22, b.M23)), b3 = Length(new Vector3(b.M31, b.M32, b.M33));
+        if (!(1e-6f < a1 && 1e-6f < a2 && 1e-6f < a3 && 1e-6f < b1 && 1e-6f < b2 && 1e-6f < b3)) return Matrix4x4.Lerp(a, b, t);
+        var ra = new Matrix4x4(a.M11 / a1, a.M12 / a1, a.M13 / a1, 0f, a.M21 / a2, a.M22 / a2, a.M23 / a2, 0f, a.M31 / a3, a.M32 / a3, a.M33 / a3, 0f, 0f, 0f, 0f, 1f);
+        var rb = new Matrix4x4(b.M11 / b1, b.M12 / b1, b.M13 / b1, 0f, b.M21 / b2, b.M22 / b2, b.M23 / b2, 0f, b.M31 / b3, b.M32 / b3, b.M33 / b3, 0f, 0f, 0f, 0f, 1f);
+        if (!(0f < ra.GetDeterminant() && 0f < rb.GetDeterminant())) return Matrix4x4.Lerp(a, b, t);
+        var qa = Quaternion.CreateFromRotationMatrix(ra);
+        var qb = Quaternion.CreateFromRotationMatrix(rb);
+        float u = 1f - t, s = qa.X * qb.X + qa.Y * qb.Y + qa.Z * qb.Z + qa.W * qb.W < 0f ? -t : t;
+        float qx = qa.X * u + qb.X * s, qy = qa.Y * u + qb.Y * s, qz = qa.Z * u + qb.Z * s, qw = qa.W * u + qb.W * s;
+        float n = MathF.Sqrt(qx * qx + qy * qy + qz * qz + qw * qw);
+        if (!(1e-6f < n)) return Matrix4x4.Lerp(a, b, t);
+        var r = Matrix4x4.CreateFromQuaternion(new Quaternion(qx / n, qy / n, qz / n, qw / n));
+        float s1 = a1 + (b1 - a1) * t, s2 = a2 + (b2 - a2) * t, s3 = a3 + (b3 - a3) * t;
+        return new Matrix4x4(
+            r.M11 * s1, r.M12 * s1, r.M13 * s1, a.M14 + (b.M14 - a.M14) * t,
+            r.M21 * s2, r.M22 * s2, r.M23 * s2, a.M24 + (b.M24 - a.M24) * t,
+            r.M31 * s3, r.M32 * s3, r.M33 * s3, a.M34 + (b.M34 - a.M34) * t,
+            a.M41 + (b.M41 - a.M41) * t, a.M42 + (b.M42 - a.M42) * t, a.M43 + (b.M43 - a.M43) * t, a.M44 + (b.M44 - a.M44) * t);
+    }
 }
