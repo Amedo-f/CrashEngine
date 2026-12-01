@@ -23,10 +23,10 @@ internal sealed class PlayerCameraStart
     public uint Eyes => Director + 0x2F0;
     public uint Aim => Director + 0xE0;
 
-    public void Settle(Matrix4x4 crash, CollisionWorld? collision)
+    public void Settle(Matrix4x4 crash, CollisionWorld? collision, PlayerCameraValues? values = null)
     {
         var mem = new CamMemory();
-        var cam = new GameCamera(mem) { Collision = collision };
+        var cam = new GameCamera(mem, values) { Collision = collision }; // Amedo 2026-11-29
         uint inst = cam.Alloc(0x160, "crash instance");
         uint node = cam.Alloc(0x70, "crash node");
         uint c = cam.Alloc(0x310, "crash controller");

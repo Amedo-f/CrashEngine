@@ -17,10 +17,56 @@ public sealed partial class GameCamera
 
     private SubCamera? Sub(uint a) => a != 0 && SubCameras.TryGetValue(a, out var s) ? s : null;
 
-    public GameCamera(CamMemory memory)
+    public PlayerCameraValues PlayerValues { get; private set; } // Amedo 2026-11-29
+
+    public GameCamera(CamMemory memory, PlayerCameraValues? playerValues = null)
     {
         M = memory;
         MapConstants();
+        PlayerValues = playerValues ?? new PlayerCameraValues(); // Amedo 2026-11-29
+        PlayerValues.ApplyConstants(M);
+    }
+
+    private int PlayerFov => PlayerValues.FieldOfView ?? M.I(PlayerCameraValues.FieldOfViewAddress); // Amedo 2026-11-29
+
+    public void UpdatePlayerValues(PlayerCameraValues next, IEnumerable<uint> directors) // Amedo 2026-11-30
+    {
+        var old = PlayerValues;
+        var game = PlayerCameraValues.GameConstants;
+        int A(int? v, uint a) => v ?? game.I(a);
+        float N(float? v, uint a) => v ?? game.F(a);
+        void SwapI(int was, int now, params uint[] at) { foreach (uint a in at) if (M.I(a) == was) M.I(a, now); }
+        void SwapF(float was, float now, params uint[] at) { foreach (uint a in at) if (BitConverter.SingleToUInt32Bits(M.F(a)) == BitConverter.SingleToUInt32Bits(was)) M.F(a, now); }
+
+        M.F(PlayerCameraValues.LookAtLowAddress, N(next.LookAtLow, PlayerCameraValues.LookAtLowAddress));
+        M.F(PlayerCameraValues.LookAtHighAddress, N(next.LookAtHigh, PlayerCameraValues.LookAtHighAddress));
+        M.I(PlayerCameraValues.RestPitchAddress, A(next.RestPitch, PlayerCameraValues.RestPitchAddress));
+        M.I(PlayerCameraValues.PitchLowestAddress, A(next.PitchLowest, PlayerCameraValues.PitchLowestAddress));
+        M.I(PlayerCameraValues.PitchHighestAddress, A(next.PitchHighest, PlayerCameraValues.PitchHighestAddress));
+        M.I(PlayerCameraValues.PitchStickSpeedAddress, A(next.PitchStickSpeed, PlayerCameraValues.PitchStickSpeedAddress));
+        M.I(PlayerCameraValues.DirectionStickSpeedAddress, A(next.DirectionStickSpeed, PlayerCameraValues.DirectionStickSpeedAddress));
+        M.I(PlayerCameraValues.DodgeSpeedPitchAddress, A(next.DodgeSpeedPitch, PlayerCameraValues.DodgeSpeedPitchAddress));
+        M.I(PlayerCameraValues.DodgeSpeedDirectionAddress, A(next.DodgeSpeedDirection, PlayerCameraValues.DodgeSpeedDirectionAddress));
+
+        foreach (uint d in directors)
+        {
+            uint y = d + 0x2F0, x = d + 0xE0;
+            SwapI(A(old.FieldOfView, PlayerCameraValues.FieldOfViewAddress), A(next.FieldOfView, PlayerCameraValues.FieldOfViewAddress),
+                  y + 4, y + 0xB0, y + 0xB8, y + 0xD8, y + 0xDC, y + 0xE0, y + 0xE4, y + 0xE8);
+            SwapF(old.Closest ?? PlayerCameraValues.GameClosest, next.Closest ?? PlayerCameraValues.GameClosest, d + 0x468);
+            SwapF(old.Farthest ?? PlayerCameraValues.GameFarthest, next.Farthest ?? PlayerCameraValues.GameFarthest, d + 0x46C);
+            SwapI(A(old.PitchLowest, PlayerCameraValues.PitchLowestAddress), A(next.PitchLowest, PlayerCameraValues.PitchLowestAddress), d + 0x378);
+            SwapI(A(old.PitchHighest, PlayerCameraValues.PitchHighestAddress), A(next.PitchHighest, PlayerCameraValues.PitchHighestAddress), d + 0x37C);
+            SwapI(A(old.PitchStickSpeed, PlayerCameraValues.PitchStickSpeedAddress), A(next.PitchStickSpeed, PlayerCameraValues.PitchStickSpeedAddress), d + 0x36C);
+            SwapI(A(old.DirectionStickSpeed, PlayerCameraValues.DirectionStickSpeedAddress), A(next.DirectionStickSpeed, PlayerCameraValues.DirectionStickSpeedAddress), d + 0x40C);
+            SwapI(A(old.DodgeSpeedPitch, PlayerCameraValues.DodgeSpeedPitchAddress), A(next.DodgeSpeedPitch, PlayerCameraValues.DodgeSpeedPitchAddress), d + 0x4BC);
+            SwapI(A(old.DodgeSpeedDirection, PlayerCameraValues.DodgeSpeedDirectionAddress), A(next.DodgeSpeedDirection, PlayerCameraValues.DodgeSpeedDirectionAddress), d + 0x4C0);
+            SwapF(N(old.LookAtLow, PlayerCameraValues.LookAtLowAddress), N(next.LookAtLow, PlayerCameraValues.LookAtLowAddress), d + 0x1D4, x + 0x134, x + 0x154);
+            SwapF(N(old.LookAtHigh, PlayerCameraValues.LookAtHighAddress), N(next.LookAtHigh, PlayerCameraValues.LookAtHighAddress), d + 0x1E4, x + 0x144, x + 0x164);
+            SwapF(old.EyeFollowRate ?? PlayerCameraValues.GameEyeFollowRate, next.EyeFollowRate ?? PlayerCameraValues.GameEyeFollowRate, y + 0x390);
+            SwapF(old.TurnFollowRate ?? PlayerCameraValues.GameTurnFollowRate, next.TurnFollowRate ?? PlayerCameraValues.GameTurnFollowRate, y + 0x394);
+        }
+        PlayerValues = next;
     }
 
     public void Missing(string what)

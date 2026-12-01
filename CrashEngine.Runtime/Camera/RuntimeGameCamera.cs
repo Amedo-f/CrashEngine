@@ -13,7 +13,9 @@ namespace CrashEngine.Runtime.Camera;
 // Amedo 2026-09-28
 public sealed class RuntimeGameCamera : ICutsceneCamera
 {
-    private sealed record Zone(uint Address, ConvexHull Hull, Matrix4x4 Matrix, (Vector3 Min, Vector3 Max) Bounds, uint Priority, uint Id = 0);
+    private sealed record Zone(uint Address, ConvexHull Hull, Matrix4x4 Matrix, (Vector3 Min, Vector3 Max) Bounds, uint Priority, uint Id,
+                               Vector4 Position, Vector4 Rotation, Vector4 Scale); // Amedo 2026-11-30
+    private readonly Dictionary<PS2AnyCamera, int> _zoneIndex = new(ReferenceEqualityComparer.Instance); // Amedo 2026-11-30
 
     private static readonly int[][] AxisSources = [[2], [3], [], [1, 5], [0, 4]];
     private static readonly int[] ButtonSources = [19, 20, 16, 17];
@@ -183,10 +185,10 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
     public Vector4 ShakeOffset => Memory.V(GameCamera.Shake);
     public Action<float, float>? Rumble { get; set; }
 
-    private RuntimeGameCamera(AgentLabWorld world, CharacterController c, Matrix4x4 crash)
+    private RuntimeGameCamera(AgentLabWorld world, CharacterController c, Matrix4x4 crash, PlayerCameraValues? playerValues)
     {
         _world = world;
-        Camera = new GameCamera(Memory) { Collision = world.Collision };
+        Camera = new GameCamera(Memory, playerValues) { Collision = world.Collision }; // Amedo 2026-11-29
         Camera.CharacterVelocity = _ => new Vector4((_bound ?? c).Velocity, 1f); // Amedo
         Camera.CharacterKind = _ => _world.PlayerCharacter?.Kind ?? c.Kind; // Amedo
         Camera.LinkedSecond_15FE98 = () => _world.PlayerCharacter?.Link?.Follower_15FE98() is { } fc && _world.Agents.FirstOrDefault(a => ReferenceEquals(a.OwnCharacter, fc)) is { } fa ? Proxy(fa) : 0u; // Amedo
@@ -234,10 +236,12 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
         Far = Memory.F(_c9 + 0x28);
     }
 
-    public static RuntimeGameCamera? Create(AgentLabWorld world)
+    public void UpdatePlayerValues(PlayerCameraValues values) => Camera.UpdatePlayerValues(values, _cameras.Values.Select(v => v.Comp + 0x50)); // Amedo 2026-11-30
+
+    public static RuntimeGameCamera? Create(AgentLabWorld world, PlayerCameraValues? playerValues = null)
     {
         if (world.PlayerCharacter is not { } c || world.Player is not { } player) return null;
-        return new RuntimeGameCamera(world, c, player.GameMatrix);
+        return new RuntimeGameCamera(world, c, player.GameMatrix, playerValues); // Amedo 2026-11-29
     }
 
     private void LoadZones(AgentLabWorld world)
@@ -256,6 +260,73 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
     private void AddZone(PS2AnyCamera cam, BaseTwinSection? instances)
     {
         uint zd = Camera.Alloc(0x90, "zone data");
+        var m = Memory;
+        WriteZoneData(zd, cam); // Amedo 2026-11-30
+        m.U(zd + 8, AddSub(cam.MainCamera1)); // Amedo 2026-09-29
+        m.U(zd + 0xC, AddSub(cam.MainCamera2));
+        uint obj = Camera.Alloc(0x180, "zone object");
+        var t = cam.CamTrigger;
+        m.U(obj + 0x18, (uint)LayoutTrigger.BaseFlags_1F5898(t.Header, (uint)t.ObjectActivatorMask) | 0x40000); // Amedo 2026-10-06
+        m.U(obj + 0x170, zd);
+        m.V(obj + 0x40, new Vector4(t.Position.X, t.Position.Y, t.Position.Z, 1f));
+        int count = 0; // Amedo 2026-09-29
+        if (instances is not null)
+            foreach (var id in t.Instances)
+            {
+                if (count >= 32 || _world.Find(instances, id) is not { } agent) continue;
+                uint inst = Camera.Alloc(0x160, "zone target instance");
+                uint node = Camera.Alloc(0x70, "zone target node");
+                m.U(inst + 8, node);
+                _zoneTargets.Add((agent, node));
+                m.U(obj + 0xE4 + (uint)count * 4, inst);
+                count++;
+            }
+        m.B(obj + 0x19, (byte)count);
+        var position = new Vector4(t.Position.X, t.Position.Y, t.Position.Z, t.Position.W); // Amedo 2026-11-30
+        var rotation = new Vector4(t.Rotation.X, t.Rotation.Y, t.Rotation.Z, t.Rotation.W);
+        var scale = new Vector4(t.Scale.X, t.Scale.Y, t.Scale.Z, t.Scale.W);
+        var (hull, matrix) = ZoneBox(position, rotation, scale);
+        _zoneIndex[cam] = _zones.Count;
+        _zones.Add(new Zone(obj, hull, matrix, hull.Bounds(matrix), m.U(obj + 0x18) & 0xFF, cam.GetID(), position, rotation, scale)); // Amedo 2026-09-29
+    }
+
+    // Amedo 2026-11-30
+    private static (ConvexHull Hull, Matrix4x4 Matrix) ZoneBox(Vector4 position, Vector4 rotation, Vector4 scale)
+    {
+        var half = new Vector3(scale.X, scale.Y, scale.Z);
+        var hull = ConvexHull.Box(-half, half);
+        var matrix = Matrix4x4.CreateFromQuaternion(new Quaternion(rotation.X, rotation.Y, rotation.Z, rotation.W))
+                   * Matrix4x4.CreateTranslation(position.X, position.Y, position.Z);
+        return (hull, matrix);
+    }
+
+    // Amedo 2026-11-30
+    public void RefreshZone(PS2AnyCamera cam, Vector4 position, Vector4 rotation, Vector4 scale, bool subs)
+    {
+        if (!_zoneIndex.TryGetValue(cam, out int i)) return;
+        var z = _zones[i];
+        uint zd = Memory.U(z.Address + 0x170);
+        WriteZoneData(zd, cam);
+        if (subs)
+        {
+            RefreshSub(Memory.U(zd + 8), cam.MainCamera1);
+            RefreshSub(Memory.U(zd + 0xC), cam.MainCamera2);
+        }
+        uint priority = cam.CamTrigger.Header & 0xFF;
+        if (priority != z.Priority)
+        {
+            Memory.B(z.Address + 0x18, (byte)priority);
+            _zones[i] = z = z with { Priority = priority };
+        }
+        if (position == z.Position && rotation == z.Rotation && scale == z.Scale) return;
+        var (hull, matrix) = ZoneBox(position, rotation, scale);
+        Memory.V(z.Address + 0x40, new Vector4(position.X, position.Y, position.Z, 1f));
+        _zones[i] = z with { Hull = hull, Matrix = matrix, Bounds = hull.Bounds(matrix), Position = position, Rotation = rotation, Scale = scale };
+    }
+
+    // Amedo 2026-11-30
+    private void WriteZoneData(uint zd, PS2AnyCamera cam)
+    {
         var m = Memory;
         m.U(zd, cam.CameraHeader);
         m.U(zd + 4, cam.UnkShort); // Amedo 2026-10-06
@@ -279,31 +350,16 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
         m.U(zd + 0x78, cam.UnkInt9);
         m.F(zd + 0x7C, cam.UnkFloat8);
         m.B(zd + 0x80, cam.UnkByte);
-        m.U(zd + 8, AddSub(cam.MainCamera1)); // Amedo 2026-09-29
-        m.U(zd + 0xC, AddSub(cam.MainCamera2));
-        uint obj = Camera.Alloc(0x180, "zone object");
-        var t = cam.CamTrigger;
-        m.U(obj + 0x18, (uint)LayoutTrigger.BaseFlags_1F5898(t.Header, (uint)t.ObjectActivatorMask) | 0x40000); // Amedo 2026-10-06
-        m.U(obj + 0x170, zd);
-        m.V(obj + 0x40, new Vector4(t.Position.X, t.Position.Y, t.Position.Z, 1f));
-        int count = 0; // Amedo 2026-09-29
-        if (instances is not null)
-            foreach (var id in t.Instances)
-            {
-                if (count >= 32 || _world.Find(instances, id) is not { } agent) continue;
-                uint inst = Camera.Alloc(0x160, "zone target instance");
-                uint node = Camera.Alloc(0x70, "zone target node");
-                m.U(inst + 8, node);
-                _zoneTargets.Add((agent, node));
-                m.U(obj + 0xE4 + (uint)count * 4, inst);
-                count++;
-            }
-        m.B(obj + 0x19, (byte)count);
-        var scale = new Vector3(t.Scale.X, t.Scale.Y, t.Scale.Z);
-        var hull = ConvexHull.Box(-scale, scale);
-        var matrix = Matrix4x4.CreateFromQuaternion(new Quaternion(t.Rotation.X, t.Rotation.Y, t.Rotation.Z, t.Rotation.W))
-                   * Matrix4x4.CreateTranslation(t.Position.X, t.Position.Y, t.Position.Z);
-        _zones.Add(new Zone(obj, hull, matrix, hull.Bounds(matrix), m.U(obj + 0x18) & 0xFF, cam.GetID())); // Amedo 2026-09-29
+    }
+
+    // Amedo 2026-11-30
+    private void RefreshSub(uint a, CameraSubBase? sub)
+    {
+        if (a == 0 || sub is null) return;
+        Memory.U(a, sub.UnkInt);
+        Memory.F(a + 4, sub.UnkFloat1);
+        Memory.F(a + 8, sub.UnkFloat2);
+        Camera.SubCameras[a] = SubCamera.Create(sub);
     }
 
     // Amedo 2026-09-29
@@ -698,6 +754,7 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
     public void ReloadZones()
     {
         _zones.Clear();
+        _zoneIndex.Clear(); // Amedo 2026-11-30
         _zoneTargets.Clear(); // Amedo 2026-09-29
         LoadZones(_world);
     }

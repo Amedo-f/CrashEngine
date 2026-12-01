@@ -224,14 +224,14 @@ public sealed partial class GameCamera
         M.B(y + 0x30, 1);
         M.U(y + 0x34, VtEyeBase);
         M.U(y, 0);
-        M.U(y + 4, M.U(0x30A450));
+        M.I(y + 4, PlayerFov); // Amedo 2026-11-29
         M.V(y + 0x10, new Vector4(0f, 0f, 0f, 1f));
         Zero4(y + 0x20);
         M.U(y + 0x4C, 0);
         M.U(y + 0x34, VtEyeRig);
         M.U(y + 0x50, 0);
         ChannelCtor_2706D8(y + 0x54, pitch);
-        ChannelCtor_2706D8(y + 0xA4, M.I(0x30A450));
+        ChannelCtor_2706D8(y + 0xA4, PlayerFov);
         ChannelCtor_2706D8(y + 0xF4, GameMath.FromValue_11BFA0(0f, 0));
         M.F(y + 0x150, dist);
         M.F(y + 0x16C, 5f);
@@ -247,10 +247,10 @@ public sealed partial class GameCamera
         M.I(y + 0x1D0, GameMath.FromValue_11BFA0(180f, 1));
         ZoneLocalCtor_278C30(y + 0x2F0);
         M.U(y + 0x388, 0);
-        M.F(y + 0x394, 1f);
+        M.F(y + 0x394, PlayerValues.TurnFollowRate ?? PlayerCameraValues.GameTurnFollowRate); // Amedo 2026-11-29
         M.F(y + 0x398, 1f);
         M.U(y + 0x380, 0);
-        M.F(y + 0x390, 6f);
+        M.F(y + 0x390, PlayerValues.EyeFollowRate ?? PlayerCameraValues.GameEyeFollowRate);
         M.B(y + 0x384, 0x3C);
         M.I(y + 0x3C8, GameMath.FromValue_11BFA0(M.F(y + 0x388), 0));
         M.B(y + 0x3CC, 0);
@@ -508,8 +508,8 @@ public sealed partial class GameCamera
         M.I(d + 0x400, GameMath.Trunc(tps));
         M.U(d + 0x408, M.U(0x30A200));
         M.F(d + 0x458, 10f);
-        M.F(d + 0x468, 2f);
-        M.F(d + 0x46C, 13f);
+        M.F(d + 0x468, PlayerValues.Closest ?? PlayerCameraValues.GameClosest); // Amedo 2026-11-29
+        M.F(d + 0x46C, PlayerValues.Farthest ?? PlayerCameraValues.GameFarthest);
         M.I(d + 0x450, tenth);
         M.F(d + 0x45C, 10f);
         M.U(d + 0x3B0, 0);
@@ -520,9 +520,9 @@ public sealed partial class GameCamera
     public void PlayerBind_1422F0(uint d, uint c)
     {
         if ((CharacterKind?.Invoke(c) ?? 0) == 5) { SetMechaView_142B18(d); return; } // Amedo
-        M.F(d + 0x46C, 13f);
+        M.F(d + 0x46C, PlayerValues.Farthest ?? PlayerCameraValues.GameFarthest); // Amedo 2026-11-29
         M.F(d + 0x440, 7.5f);
-        M.F(d + 0x468, 2f);
+        M.F(d + 0x468, PlayerValues.Closest ?? PlayerCameraValues.GameClosest);
         ulong f50 = M.Q(d + 0x50);
         M.U(d + 0x434, (M.U(d + 0x434) & 0xFFFFFFFE) | (uint)((f50 >> 2) & 1));
         M.U(d + 0x350, M.U(0x30A1F8));

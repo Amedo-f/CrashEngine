@@ -133,6 +133,7 @@ public sealed partial class GameScene
             _browser.Log($"Play Scene: recording input -> {InputTape.Current.Path} (Save Chunk first, so the replay loads the same level)");
         }
         RememberStartupChunks(); // Amedo 2026-10-02
+        BeginPlayEdits(); // Amedo 2026-11-30
         _playPanels = !_playMaximized; // Amedo 2026-10-26
         _simulation.Volume = _simVolume; // Amedo 2026-09-28
         _simulation.Muted = !_simSound;
@@ -174,6 +175,7 @@ public sealed partial class GameScene
         if (sim.World.Unhandled.Count > 0)
             _browser.Log("Play Scene: unimplemented opcodes hit (most used first): " + sim.UnhandledSummary());
         EndLevelSwitch(); // Amedo
+        EndPlayEdits(); // Amedo 2026-11-30
         _browser.Log("Play Scene: stopped, scene restored.");
         CollectLeftovers();
         PrepareForPlay(); // Amedo 2026-10-02
@@ -341,6 +343,7 @@ public sealed partial class GameScene
         }
         ReadPad(sim.Pad);
         ApplySimulatorTouch(sim.Pad); // Amedo 2026-10-26
+        RefreshPlayEdits(sim); // Amedo 2026-11-30
         sim.Tick(EngineTime.Delta);
         if (_switchTo is { } next && SwitchReady(next)) // Amedo 2026-11-09
         {

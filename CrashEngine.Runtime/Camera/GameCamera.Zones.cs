@@ -303,7 +303,7 @@ public sealed partial class GameCamera
         bool idle() => (M.Q(y + 0x48) & 0x600) == 0;
         if (((zf >> 7) & 1) != 0 && active && idle())
         {
-            int fov = M.I(0x30A450);
+            int fov = PlayerFov; // Amedo 2026-11-29
             ZoneRate_270BD8(y + 0xA4, y + 0x1C4, fov, fov);
         }
         if (((zf >> 2) & 1) != 0 || sub2 != 0)

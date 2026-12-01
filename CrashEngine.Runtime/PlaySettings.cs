@@ -20,6 +20,7 @@ public sealed class ProjectPlayValues
     public string? Language { get; set; }
     public string? DiscLanguage { get; set; } // Amedo
     public bool CratesReceiveShadows { get; set; } // Amedo
+    public Camera.PlayerCameraValues? PlayerCamera { get; set; } // Amedo 2026-11-29
 
     public static ProjectPlayValues From(object? project) =>
         project is null ? new() : JsonSerializer.Deserialize<ProjectPlayValues>(JsonSerializer.Serialize(project, project.GetType())) ?? new();
@@ -64,6 +65,7 @@ public sealed class PlaySettings
     public string? SavesDirectory { get; init; } // Amedo
     public bool BootStraight { get; init; } // Amedo
     public string? SavedChunksDirectory { get; init; } // Amedo 2026-11-27
+    public Camera.PlayerCameraValues? PlayerCamera { get; init; } // Amedo 2026-11-29
 
     public static PlaySettings Resolve(ProjectPlayValues project, string disc, string? projectFolder, PS2AnyTwinsanityRM2? globalRm2, string? savesDirectory = null, string? savedChunksDirectory = null) // Amedo
     {
@@ -86,6 +88,7 @@ public sealed class PlaySettings
             SavesDirectory = savesDirectory ?? (projectFolder is null ? null : Path.Combine(projectFolder, "Saves")), // Amedo
             BootStraight = patchable && BootStraightPatched(disc, ntsc), // Amedo
             SavedChunksDirectory = savedChunksDirectory, // Amedo 2026-11-27
+            PlayerCamera = project.PlayerCamera is { IsEmpty: false } camera ? camera : null, // Amedo 2026-11-29
         };
     }
 

@@ -29,6 +29,7 @@ public sealed class CrashProject
     public string?      DiscLanguage      { get; set; } // Amedo 2026-11-11
     public bool         CratesReceiveShadows { get; set; } // Amedo
     public string?      LastScene         { get; set; } // Amedo 2026-11-12
+    public CrashEngine.Runtime.Camera.PlayerCameraValues? PlayerCamera { get; set; } // Amedo 2026-11-29
 
     [JsonIgnore]
     public string ProjectPath => System.IO.Path.Combine(Path, Name);

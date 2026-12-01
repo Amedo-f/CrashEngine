@@ -82,7 +82,7 @@ public sealed partial class GameScene : Scene
         if (!_playerCameraSettled || (local != _playerCameraCrashLocal && !_gizmoDragging && !ImGui.IsAnyItemActive()))
         {
             var collision = Roots.FirstOrDefault(r => r.Has<ChunkSource>())?.Get<ChunkSource>() is { } src ? LevelCollision(src) : null;
-            _playerCameraStart.Settle(local, collision);
+            _playerCameraStart.Settle(local, collision, GetGameProject()?.PlayerCamera); // Amedo 2026-11-29
             _playerCameraCrashLocal = local;
             _playerCameraSettled = true;
         }

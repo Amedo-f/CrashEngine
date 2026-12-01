@@ -26,6 +26,7 @@ public sealed partial class SceneSimulation
     public AgentLabWorld World { get; }
     public Character.CharacterPad Pad { get; } = new(); // Amedo 2026-09-27
     public Camera.RuntimeGameCamera? GameCamera { get; private set; } // Amedo 2026-09-28
+    public Camera.PlayerCameraValues? PlayerCameraValues { get; private set; } // Amedo 2026-11-29
 
     private readonly bool _playerPhysics; // Amedo 2026-09-28
     private readonly uint _jumpRules;
@@ -51,11 +52,13 @@ public sealed partial class SceneSimulation
                                          ChunkHost? chunkHost = null, string? traceFilter = null, bool continuesLoading = false) // Amedo 2026-11-16
     {
         log?.Invoke($"[play] settings: jump rules 0x{play.JumpRules:X}, classic Aku Aku {play.ClassicAku}, golden {play.GoldenSeconds:0.##} s, " +
-                    $"touch breaks {play.AkuTouchBreak}, golden music {play.GoldenMusic} at {play.GoldenMusicVolume:0.##}, language {play.LanguageDirectory ?? "disc"}, disc language {play.DiscLanguage}"); // Amedo
+                    $"touch breaks {play.AkuTouchBreak}, golden music {play.GoldenMusic} at {play.GoldenMusicVolume:0.##}, language {play.LanguageDirectory ?? "disc"}, disc language {play.DiscLanguage}, " +
+                    $"player camera {(play.PlayerCamera is null ? "game" : "custom")}"); // Amedo 2026-11-29
         return Start(chunkRoot, log, traceFilter, spawnHost, jumpRules: play.JumpRules, musicDirectory: play.MusicDirectory, groupHost: groupHost,
                      chunkHost: chunkHost, languageDirectory: play.LanguageDirectory, classicAku: play.ClassicAku, goldenSeconds: play.GoldenSeconds,
                      akuTouchBreak: play.AkuTouchBreak, goldenMusic: play.GoldenMusic, goldenMusicVolume: play.GoldenMusicVolume, discLanguage: play.DiscLanguage,
-                     savesDirectory: play.SavesDirectory, continuesLoading: continuesLoading, savedChunksDirectory: play.SavedChunksDirectory); // Amedo
+                     savesDirectory: play.SavesDirectory, continuesLoading: continuesLoading, savedChunksDirectory: play.SavedChunksDirectory, // Amedo
+                     playerCamera: play.PlayerCamera); // Amedo 2026-11-29
     }
 
     public static SceneSimulation? Start(Entity chunkRoot, Action<string>? log, string? traceFilter = null,
@@ -65,7 +68,8 @@ public sealed partial class SceneSimulation
                                          ChunkHost? chunkHost = null, string? languageDirectory = null, // Amedo 2026-10-01
                                          bool classicAku = false, float goldenSeconds = 8f, // Amedo 2026-10-04
                                          bool akuTouchBreak = false, int goldenMusic = -1, float goldenMusicVolume = 0.75f, // Amedo 2026-10-04
-                                         string? discLanguage = null, string? savesDirectory = null, bool continuesLoading = false, string? savedChunksDirectory = null) // Amedo
+                                         string? discLanguage = null, string? savesDirectory = null, bool continuesLoading = false, string? savedChunksDirectory = null, // Amedo
+                                         Camera.PlayerCameraValues? playerCamera = null) // Amedo 2026-11-29
     {
         discLanguage ??= PlaySettings.DetectDiscLanguage(musicDirectory); // Amedo
         Region.RegionProfile.Current = Region.RegionProfile.For(discLanguage); // Amedo 2026-11-11
@@ -96,7 +100,7 @@ public sealed partial class SceneSimulation
             SavesDirectory = savesDirectory, // Amedo
         };
         Mark("world");
-        var sim   = new SceneSimulation(world, playerPhysics, jumpRules, log); // Amedo 2026-09-28
+        var sim   = new SceneSimulation(world, playerPhysics, jumpRules, log) { PlayerCameraValues = playerCamera }; // Amedo 2026-11-29
 
         foreach (var e in All(chunkRoot))
         {
@@ -151,7 +155,7 @@ public sealed partial class SceneSimulation
                 chunkHost.StartupChunks.Clear();
                 chunkHost.StartupChunks.AddRange(streamer.Resources.Where(r => (r.ObjectsLoaded || r.SceneryLoaded) && !ReferenceEquals(r, streamRoot)).Select(r => r.Name)); // Amedo 2026-10-06
             }
-            sim.GameCamera = Camera.RuntimeGameCamera.Create(world);
+            sim.GameCamera = Camera.RuntimeGameCamera.Create(world, sim.PlayerCameraValues); // Amedo 2026-11-29
             Mark("camera"); // Amedo 2026-10-02
             sim.UpdateChunkDraw_1ECB58(); // Amedo 2026-10-06
         }
@@ -744,7 +748,7 @@ public sealed partial class SceneSimulation
             PlaceSecond_171E90(respawnChunk);
         }
         World.FinishReset();
-        GameCamera = Camera.RuntimeGameCamera.Create(World);
+        GameCamera = Camera.RuntimeGameCamera.Create(World, PlayerCameraValues); // Amedo 2026-11-29
         _lookInstant = true; // Amedo 2026-09-29
         GameLightingDraw.SkipFades(); // Amedo 2026-09-30
         UpdateLook_19B280();
@@ -752,7 +756,18 @@ public sealed partial class SceneSimulation
     }
 
     // Amedo 2026-09-28
-    public void ResetGameCamera() => GameCamera = Camera.RuntimeGameCamera.Create(World);
+    public void ResetGameCamera() => GameCamera = Camera.RuntimeGameCamera.Create(World, PlayerCameraValues); // Amedo 2026-11-29
+
+    // Amedo 2026-11-30
+    public void RefreshCameraZone(PS2AnyCamera zone, Vector4 position, Vector4 rotation, Vector4 scale, bool subCameras = false) =>
+        GameCamera?.RefreshZone(zone, position, rotation, scale, subCameras);
+
+    // Amedo 2026-11-30
+    public void SetPlayerCameraValues(Camera.PlayerCameraValues? values)
+    {
+        PlayerCameraValues = values;
+        GameCamera?.UpdatePlayerValues(values ?? new Camera.PlayerCameraValues());
+    }
 
     // Amedo 2026-09-28
     // Amedo

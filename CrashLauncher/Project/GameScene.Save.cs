@@ -17,6 +17,7 @@ public sealed partial class GameScene : Scene
 
     private bool SaveChunk(bool confirm = true) // Amedo 2026-10-04
     {
+        KeepPlayEdits(); // Amedo 2026-11-30
         StopSimulation(); // Amedo 2026-09-26
         var chunkRoot = Roots.FirstOrDefault(r => r.Has<ChunkSource>());
         if (chunkRoot is null) { _browser.Log("Save: no loaded chunk has a ChunkSource (unexpected)."); return false; }

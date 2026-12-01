@@ -424,13 +424,13 @@ public sealed partial class GameCamera
         }
         if (quick)
         {
-            M.F(y + 0x394, 1f);
-            M.F(y + 0x390, 6f);
+            M.F(y + 0x394, PlayerValues.TurnFollowRate ?? PlayerCameraValues.GameTurnFollowRate); // Amedo 2026-11-29
+            M.F(y + 0x390, PlayerValues.EyeFollowRate ?? PlayerCameraValues.GameEyeFollowRate);
             M.Q(d + 0x330, M.Q(d + 0x330) & ~0x10000UL);
-            M.U(d + 0x3CC, M.U(0x30A450));
-            M.U(d + 0x3C8, M.U(0x30A450));
-            M.F(d + 0x46C, 13f);
-            M.F(d + 0x468, 2f);
+            M.I(d + 0x3CC, PlayerFov);
+            M.I(d + 0x3C8, PlayerFov);
+            M.F(d + 0x46C, PlayerValues.Farthest ?? PlayerCameraValues.GameFarthest);
+            M.F(d + 0x468, PlayerValues.Closest ?? PlayerCameraValues.GameClosest);
             M.U(d + 0x37C, M.U(0x30A1F0));
             M.U(d + 0x378, M.U(0x30A1E8));
             M.Copy16(d + 0x1D0, 0x30B7B0);

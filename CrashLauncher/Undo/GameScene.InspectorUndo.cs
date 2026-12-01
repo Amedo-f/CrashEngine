@@ -70,6 +70,7 @@ public sealed partial class GameScene
         var values = new HashSet<object>(ReferenceEqualityComparer.Instance);
         void Value(object? o) { if (o is not null && values.Add(o)) snap.Values.Add((o, InspectorUndoData.ReadMembers(o))); }
 
+        Value(PlayerCameraUndo); // Amedo 2026-11-30
         if (snap.ChunkRoot is { } chunk)
             foreach (var x in AllEntities(chunk))
             {

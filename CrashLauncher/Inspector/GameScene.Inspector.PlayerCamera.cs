@@ -14,12 +14,14 @@ public sealed partial class GameScene : Scene
         ImGui.Separator();
         if (!ImGui.CollapsingHeader("Player Camera##pcam", ImGuiTreeNodeFlags.DefaultOpen)) return;
         ImGui.TextWrapped("The camera the game builds behind Crash when the level starts, before any camera zone. " +
-                          "The values come from the game's own camera code and are the same in every level. Read only.");
+                          "Its values come from the game's own camera code and are the same in every level.");
+        DrawPlayerCameraSettings(); // Amedo 2026-11-29
         if (!_playerCameraSettled)
         {
             ImGui.TextDisabled("No Crash in this scene.");
             return;
         }
+        ImGui.SeparatorText("At the start (read only)");
         if (_playerCameraMoved)
         {
             ImGui.TextWrapped("Moved in the editor only. When Play starts, the game puts it behind Crash.");

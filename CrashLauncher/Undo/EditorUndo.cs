@@ -21,26 +21,33 @@ public sealed class EditorUndoStack
     private readonly List<IEditAction> _undo = new();
     private readonly List<IEditAction> _redo = new();
 
-    public bool CanUndo => _undo.Count > 0;
+    private int _sincePlay = -1; // Amedo 2026-11-30
+
+    public bool CanUndo => _undo.Count > 0 && _sincePlay != 0;
     public bool CanRedo => _redo.Count > 0;
     public int Count => _undo.Count; // Amedo 2026-09-20
+    public int Version { get; private set; } // Amedo 2026-11-30
 
-    public void Clear() { _undo.Clear(); _redo.Clear(); }
+    public void Clear() { _undo.Clear(); _redo.Clear(); Version++; }
 
     public void Push(IEditAction action)
     {
         _undo.Add(action);
-        if (_undo.Count > MaxDepth) _undo.RemoveAt(0);
+        if (_sincePlay >= 0) _sincePlay++; // Amedo 2026-11-30
+        else if (_undo.Count > MaxDepth) _undo.RemoveAt(0);
         _redo.Clear();
+        Version++;
     }
 
     public IEditAction? Undo()
     {
-        if (_undo.Count == 0) return null;
+        if (_undo.Count == 0 || _sincePlay == 0) return null;
         var a = _undo[^1];
         _undo.RemoveAt(_undo.Count - 1);
         a.Undo();
         _redo.Add(a);
+        if (_sincePlay > 0) _sincePlay--; // Amedo 2026-11-30
+        Version++;
         return a;
     }
 
@@ -51,7 +58,32 @@ public sealed class EditorUndoStack
         _redo.RemoveAt(_redo.Count - 1);
         a.Redo();
         _undo.Add(a);
+        if (_sincePlay >= 0) _sincePlay++; // Amedo 2026-11-30
+        Version++;
         return a;
+    }
+
+    public void MarkPlay() => _sincePlay = 0; // Amedo 2026-11-30
+
+    public void KeepPlay() { if (_sincePlay > 0) _sincePlay = 0; } // Amedo 2026-11-30
+
+    // Amedo 2026-11-30
+    public int RollBackPlay()
+    {
+        int n = 0;
+        while (_sincePlay > 0 && _undo.Count > 0)
+        {
+            var a = _undo[^1];
+            _undo.RemoveAt(_undo.Count - 1);
+            a.Undo();
+            _sincePlay--;
+            n++;
+        }
+        _sincePlay = -1;
+        if (n > 0) _redo.Clear();
+        while (_undo.Count > MaxDepth) _undo.RemoveAt(0);
+        Version++;
+        return n;
     }
 }
 
