@@ -8,7 +8,8 @@ namespace CrashGame;
 // Amedo 2026-09-30
 sealed class PerfLog
 {
-    private const double WarmSeconds = 3.0;
+    private readonly double _warmSeconds; // Amedo 2026-11-30
+    public PerfLog(bool warmUp) => _warmSeconds = warmUp ? 3.0 : 0.0; // Amedo 2026-11-30
     private readonly List<float> _frame = new(1 << 16), _work = new(1 << 16), _render = new(1 << 16), _update = new(1 << 16), _gc = new(1 << 16);
     private readonly List<int> _draws = new(1 << 16);
     private static readonly PerfSection[] Sections =
@@ -48,7 +49,7 @@ sealed class PerfLog
         long jitNew = jit - _jitCount;
         _jitCount = jit;
         GpuActivity(); // Amedo 2026-11-20
-        if (_started || _clock.Elapsed.TotalSeconds >= WarmSeconds)
+        if (_started || _clock.Elapsed.TotalSeconds >= _warmSeconds) // Amedo 2026-11-30
         {
             if (_started)
             {
@@ -98,7 +99,7 @@ sealed class PerfLog
         {
             $"CrashGame performance — {DateTime.Now:yyyy-MM-dd HH:mm:ss}",
             $"level {level}, {width}x{height}, frame mode {Engine.FrameModeName}, power throttling {(Engine.PowerThrottlingOff ? "off" : "Windows default")}",
-            string.Create(CultureInfo.InvariantCulture, $"frames {_frame.Count} over {seconds:0.0} s (after {WarmSeconds:0} s warm-up) = {_frame.Count / Math.Max(seconds, 1e-6):0.0} fps"),
+            string.Create(CultureInfo.InvariantCulture, $"frames {_frame.Count} over {seconds:0.0} s (after {_warmSeconds:0} s warm-up) = {_frame.Count / Math.Max(seconds, 1e-6):0.0} fps"),
             Stat("frame (wall)", _frame),
             Stat("work (update + render + ui)", _work),
             Stat("update", _update),

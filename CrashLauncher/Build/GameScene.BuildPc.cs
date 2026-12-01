@@ -51,7 +51,7 @@ public sealed partial class GameScene
         var exe = Path.Combine(outDir, PlatformInfo.ExeFile(exeName));
         try
         {
-            var process = Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = outDir, UseShellExecute = false });
+            var process = Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = outDir, UseShellExecute = false, ArgumentList = { "--stats" } }); // Amedo 2026-11-30
             _browser.Log($"{label}: started {exe} (pid {process?.Id}; Esc quits).");
             return process;
         }

@@ -17,6 +17,7 @@ sealed class GameConfig
     public double QuitAfter;
     public double ShotAt;
     public bool RecordInput; // Amedo
+    public bool Stats; // Amedo 2026-11-30
     public string Disc = "";
     public string SavedChunks = "";
     public string ModernDirectory = ""; // Amedo 2026-11-22
@@ -52,6 +53,7 @@ sealed class GameConfig
                     cfg.Height = int.Parse(wh[1], CultureInfo.InvariantCulture);
                     break;
                 case "--hidden": cfg.Hidden = true; cfg.Windowed = true; break;
+                case "--stats": cfg.Stats = true; break; // Amedo 2026-11-30
                 case "--quit-after": cfg.QuitAfter = double.Parse(Next(), CultureInfo.InvariantCulture); break;
                 case "--volume": cfg.Volume = float.Parse(Next(), CultureInfo.InvariantCulture); break;
                 case "--shot": cfg.ShotAt = double.Parse(Next(), CultureInfo.InvariantCulture); break;

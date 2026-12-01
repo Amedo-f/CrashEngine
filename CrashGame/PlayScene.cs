@@ -17,10 +17,10 @@ namespace CrashGame;
 sealed class PlayScene : Scene
 {
     private readonly GameConfig _cfg;
-    private readonly PerfLog _perf = new();
+    private readonly PerfLog _perf; // Amedo 2026-11-30
     private CameraComponent _cam = null!;
     private SceneSimulation? _sim;
-    private bool _showPerf = true;
+    public static bool ShowPerf; // Amedo 2026-11-30
     private SystemMonitor? _monitor;
     private string _gpuName = "GPU";
     private long _vramTotal = -1;
@@ -42,6 +42,7 @@ sealed class PlayScene : Scene
     {
         _cfg = cfg;
         _from = from;
+        _perf = new PerfLog(warmUp: from is null); // Amedo 2026-11-30
         _preloaded = preloaded; // Amedo 2026-11-09
     }
 
@@ -179,7 +180,8 @@ sealed class PlayScene : Scene
     private void CollectLastLevel()
     {
         _collectLastLevel = false;
-        Collect("last level");
+        if (CoreClrGc) CollectInBackground("last level"); // Amedo 2026-11-30
+        else Collect("last level"); // Amedo 2026-11-30
     }
 
     // Amedo 2026-11-20
@@ -199,7 +201,7 @@ sealed class PlayScene : Scene
             _liveAfterCollect = finished.HeapSizeBytes - finished.FragmentedBytes;
             _backgroundIndex = -1;
         }
-        if (runState == 3 && _lastRunState != 3 && GC.GetTotalMemory(false) - Math.Min(LiveAfterLastFullGc(), _liveAfterCollect) >= HeldGarbageBytes) CollectInBackground(); // Amedo 2026-11-21
+        if (runState == 3 && _lastRunState != 3 && _backgroundIndex < 0 && GC.GetTotalMemory(false) - Math.Min(LiveAfterLastFullGc(), _liveAfterCollect) >= HeldGarbageBytes) CollectInBackground("world held"); // Amedo 2026-11-30
         _lastRunState = runState;
     }
 
@@ -213,13 +215,13 @@ sealed class PlayScene : Scene
     }
 
     // Amedo 2026-11-21
-    private void CollectInBackground()
+    private void CollectInBackground(string why) // Amedo 2026-11-30
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
         long heap = GC.GetTotalMemory(false), live = Math.Min(LiveAfterLastFullGc(), _liveAfterCollect); // Amedo 2026-11-21
         _backgroundIndex = GC.GetGCMemoryInfo(GCKind.Background).Index;
         GC.Collect(2, GCCollectionMode.Forced, blocking: false, compacting: false);
-        Console.WriteLine($"[CrashGame] world held: background collect started in {watch.Elapsed.TotalMilliseconds:0.0} ms (C# {heap / 1048576} MB, alive after the last own / full collect {live / 1048576} MB)");
+        Console.WriteLine($"[CrashGame] {why}: background collect started in {watch.Elapsed.TotalMilliseconds:0.0} ms (C# {heap / 1048576} MB, alive after the last own / full collect {live / 1048576} MB)");
     }
 
     // Amedo 2026-11-29
@@ -404,7 +406,7 @@ sealed class PlayScene : Scene
             Engine.Instance.Quit();
             return;
         }
-        if (Input.KeyDown(Key.F1)) _showPerf = !_showPerf;
+        if (Input.KeyDown(Key.F1)) ShowPerf = !ShowPerf; // Amedo 2026-11-30
         if (Input.KeyDown(Key.F9)) MemoryReport.Check();
         if (_sim is not { } sim) return;
         sim.SetViewer(_cam.View * _cam.Projection, _cam.Transform.Position);
@@ -450,7 +452,7 @@ sealed class PlayScene : Scene
             ImGui.GetBackgroundDrawList().AddRectFilled(Vector2.Zero, ImGui.GetIO().DisplaySize,
                 ImGui.GetColorU32(new Vector4(0f, 0f, 0f, sim.World.FadeAlpha)));
         ScreenOverlay?.Invoke(ImGui.GetBackgroundDrawList(), ImGui.GetIO().DisplaySize); // Amedo 2026-10-26
-        if (!_showPerf) return;
+        if (!ShowPerf) return; // Amedo 2026-11-30
         if (EngineTime.Total - _overlayAt >= 0.25 || _overlayAt < 0) RefreshOverlay();
         ImGui.SetNextWindowPos(OverlayPosition); // Amedo 2026-10-26
         ImGui.SetNextWindowBgAlpha(0.6f);
