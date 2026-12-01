@@ -1,4 +1,5 @@
 using Twinsanity.TwinsanityInterchange.Common.AgentLab;
+using CrashEngine.Core;
 
 namespace CrashEngine.Runtime.AgentLab;
 
@@ -11,7 +12,7 @@ public sealed partial class AgentLabAgent
     private bool _packetApplied;
     private bool _packetRunning;
     private double _packetStart;
-    private double _packetDeadline = -1;
+    private long _packetDeadline; // Amedo 2026-12-01
 
     private void ApplyPacket(TwinBehaviourControlPacket packet)
     {
@@ -44,12 +45,12 @@ public sealed partial class AgentLabAgent
         var startRotation = LocalRotation; // Amedo
         _packetRunning  = true;
         _packetStart    = World.Now;
-        _packetDeadline = -1;
+        _packetDeadline = 0;
         if (PacketFloat(packet, PacketDelay, out float delay))
         {
-            _packetDeadline = _packetStart + delay;
+            _packetDeadline = World.ClockTicks + GameMath.Trunc(delay * 9000f); // Amedo 2026-12-01
             if (PacketFloat(packet, PacketRandRange, out float range))
-                _packetDeadline += World.Rng.GetRandFloat_18C0B8() * range; // Amedo
+                _packetDeadline += GameMath.Trunc(World.Rng.GetRandFloat_18C0B8() * range * 9000f); // Amedo 2026-12-01
         }
         if (!ResolvePacketSources(packet))
         {
@@ -60,14 +61,14 @@ public sealed partial class AgentLabAgent
         StartMotion(packet);
         if (packet.Rotates) SetTrajectoryRest60(startRotation); // Amedo
         if (packet.Translates) SetTrajectoryRest50(startPosition); // Amedo
-        Trace($"packet start: motion {packet.Motion}, deadline {(_packetDeadline < 0 ? "none" : $"{_packetDeadline - _packetStart:0.00}s")}" +
+        Trace($"packet start: motion {packet.Motion}, deadline {(_packetDeadline <= 0 ? "none" : $"{(_packetDeadline - World.ClockTicks) / 9000.0:0.00}s")}" +
               (_moving ? $", move {(_translationDone ? "-" : $"{_moveStart} -> {_moveTarget}")} turn {(_rotationDone ? "-" : $"{_rotStart} -> {_rotTarget}")} rate {_moveRate:0.###}/s" : ""));
     }
 
     private TwinBehaviourControlPacket? PacketFinished()
     {
         var packet = ControlPacket!;
-        bool timeUp = !packet.Stalls && _packetDeadline >= 0 && World.Now >= _packetDeadline;
+        bool timeUp = !packet.Stalls && 0 < _packetDeadline && World.ClockTicks >= _packetDeadline; // Amedo 2026-12-01
         if (!MotionComplete && !timeUp) return null;
         _moving = false;
         Trace("packet finished");
@@ -90,10 +91,5 @@ public sealed partial class AgentLabAgent
 
     public float[]? FloatParams { get; set; } // Amedo 2026-09-27
 
-    private float FloatVar(int index)
-    {
-        if (FloatParams is { } runtime) return index < runtime.Length ? runtime[index] : 0f;
-        var p = Instance.Source.ParamList2;
-        return p is not null && index < p.Count ? p[index] : 0f;
-    }
+    private float FloatVar(int index) => FloatProp_2618B8(index);
 }

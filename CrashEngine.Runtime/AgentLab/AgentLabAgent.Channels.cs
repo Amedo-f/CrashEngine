@@ -25,7 +25,8 @@ public sealed partial class AgentLabAgent
         public int LockDepth = 0xFF;
         public int Timer5C;
         public bool PacketApplied, PacketRunning;
-        public double PacketStart, PacketDeadline = -1;
+        public double PacketStart;
+        public long PacketDeadline; // Amedo 2026-12-01
         public Vector3? SrcKey, SrcRoute, SrcSpecial;
         public AgentLabAgent? SrcTarget;
         public bool Moving, TranslationDone, RotationDone, Smooth;

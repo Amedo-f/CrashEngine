@@ -396,11 +396,7 @@ public sealed partial class AgentLabAgent
         return key is { } k ? GameMath.DistanceSq(GamePosition, k) : 0f;
     }
 
-    private int Var(int index)
-    {
-        var p = Instance.Source.ParamList3;
-        return p is not null && index < p.Count ? (int)p[index] : 0;
-    }
+    private int Var(int index) => ParamInt_2619D8(index);
 
     // Amedo 2026-10-05
     private bool NonPlayerRequester_12C3C8()
