@@ -33,9 +33,12 @@ public sealed partial class GameScene : Scene
         }, PrimitiveType.Triangles);
     }
 
-    private void EnsureCubeWireMesh(GL gl)
+    private void EnsureCubeWireMesh(GL gl) => _cubeWireMesh ??= WireBoxMesh(gl, 0f, 2f);
+
+    private void EnsureBoxZoneWireMesh(GL gl) => _boxZoneWireMesh ??= WireBoxMesh(gl, -1f, 1f); // Amedo 2026-11-29
+
+    private static GpuMesh WireBoxMesh(GL gl, float y0, float y1)
     {
-        if (_cubeWireMesh is not null) return;
         var w = Vector4.One;
         GpuMesh.Vertex V(float x, float y, float z) =>
             new() { Position = new(x, y, z), Normal = Vector3.UnitY, UV = Vector2.Zero, Color = w };
@@ -45,13 +48,13 @@ public sealed partial class GameScene : Scene
             v.Add(V(b.x, b.y, b.z));
         }
         var bl = new List<GpuMesh.Vertex>();
-        Edge(bl, (-1,0,-1), ( 1,0,-1)); Edge(bl, ( 1,0,-1), ( 1,0, 1));
-        Edge(bl, ( 1,0, 1), (-1,0, 1)); Edge(bl, (-1,0, 1), (-1,0,-1));
-        Edge(bl, (-1,2,-1), ( 1,2,-1)); Edge(bl, ( 1,2,-1), ( 1,2, 1));
-        Edge(bl, ( 1,2, 1), (-1,2, 1)); Edge(bl, (-1,2, 1), (-1,2,-1));
-        Edge(bl, (-1,0,-1), (-1,2,-1)); Edge(bl, ( 1,0,-1), ( 1,2,-1));
-        Edge(bl, ( 1,0, 1), ( 1,2, 1)); Edge(bl, (-1,0, 1), (-1,2, 1));
-        _cubeWireMesh = new GpuMesh(gl, bl.ToArray(), PrimitiveType.Lines);
+        Edge(bl, (-1,y0,-1), ( 1,y0,-1)); Edge(bl, ( 1,y0,-1), ( 1,y0, 1));
+        Edge(bl, ( 1,y0, 1), (-1,y0, 1)); Edge(bl, (-1,y0, 1), (-1,y0,-1));
+        Edge(bl, (-1,y1,-1), ( 1,y1,-1)); Edge(bl, ( 1,y1,-1), ( 1,y1, 1));
+        Edge(bl, ( 1,y1, 1), (-1,y1, 1)); Edge(bl, (-1,y1, 1), (-1,y1,-1));
+        Edge(bl, (-1,y0,-1), (-1,y1,-1)); Edge(bl, ( 1,y0,-1), ( 1,y1,-1));
+        Edge(bl, ( 1,y0, 1), ( 1,y1, 1)); Edge(bl, (-1,y0, 1), (-1,y1, 1));
+        return new GpuMesh(gl, bl.ToArray(), PrimitiveType.Lines);
     }
 
     // Amedo

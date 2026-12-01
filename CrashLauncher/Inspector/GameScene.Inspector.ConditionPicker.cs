@@ -17,6 +17,7 @@ public sealed partial class GameScene : Scene
         var chunkRoot = Roots.FirstOrDefault(r => r.Has<ChunkSource>());
         if (chunkRoot is null) return result;
         ushort target = (ushort)targetInstanceId;
+        var section = excludeSelf.Get<InstanceData>()?.Section; // Amedo 2026-11-29
         Visit(chunkRoot); // Amedo 2026-11-29
         return result;
 
@@ -24,9 +25,9 @@ public sealed partial class GameScene : Scene
         {
             if (cand != excludeSelf)
             {
-                if (cand.Get<InstanceData>() is { } candInst && candInst.Source.Instances.Contains(target))
+                if (cand.Get<InstanceData>() is { } candInst && ReferenceEquals(candInst.Section, section) && candInst.Source.Instances.Contains(target)) // Amedo 2026-11-29
                     result.Add((cand, "Instance", candInst.Source.GetID()));
-                else if (cand.Get<CrashEngine.Importer.TriggerMarker>() is { } candTrig &&
+                else if (cand.Get<CrashEngine.Importer.TriggerMarker>() is { } candTrig && ReferenceEquals(candTrig.InstanceSection, section) && // Amedo 2026-11-29
                          candTrig.Source.Trigger.Instances.Contains(target))
                     result.Add((cand, "Trigger", candTrig.Source.GetID()));
             }
@@ -44,13 +45,12 @@ public sealed partial class GameScene : Scene
         uint targetId = targetInst.Source.GetID();
 
         ImGui.SetNextWindowSize(new Vector2(460f, 480f), ImGuiCond.FirstUseEver);
-        if (!_windowChrome.Begin($"Add Condition For '{targetEnt.Name}'##condpicker", ref _showConditionPicker)) return;
+        if (!_windowChrome.Begin($"Link '{targetEnt.Name}' From...##condpicker", ref _showConditionPicker)) return; // Amedo 2026-11-29
 
-        ImGui.TextDisabled($"Pick any Trigger or Instance in this level — it will message\n" +
-                            $"'{targetEnt.Name}' once its own condition fires (adds this\n" +
-                            "object's id to the PICKED one's own linked-instances list —\n" +
-                            "same direction the real dock→door link uses). Yellow [ ] = not\n" +
-                            "yet linked to this object; green [x] = already linked.");
+        ImGui.TextDisabled("Pick an instance or trigger in this layout. This object's id is\n" + // Amedo 2026-11-29
+                            "added to its link list. What the link does is up to that object's\n" +
+                            "script (a message, a cutscene actor, a spawn template...).\n" +
+                            "Yellow [ ] = not linked yet; green [x] = already linked.");
         ImGui.SetNextItemWidth(-1f);
         ImGui.InputTextWithHint("##condPickerFilter", "Search...", ref _conditionPickerFilter, 128);
 
@@ -67,11 +67,13 @@ public sealed partial class GameScene : Scene
                 string kind; uint candId; bool already;
                 if (cand.Get<InstanceData>() is { } candInst)
                 {
+                    if (!ReferenceEquals(candInst.Section, targetInst.Section)) continue; // Amedo 2026-11-29
                     kind = "Instance"; candId = candInst.Source.GetID();
                     already = candInst.Source.Instances.Contains(targetU16);
                 }
                 else if (cand.Get<CrashEngine.Importer.TriggerMarker>() is { } candTrig)
                 {
+                    if (!ReferenceEquals(candTrig.InstanceSection, targetInst.Section)) continue; // Amedo 2026-11-29
                     kind = "Trigger"; candId = candTrig.Source.GetID();
                     already = candTrig.Source.Trigger.Instances.Contains(targetU16);
                 }
@@ -91,9 +93,8 @@ public sealed partial class GameScene : Scene
                     {
                         if (cand.Get<InstanceData>() is { } ci) ci.Source.Instances.Add(targetU16);
                         else if (cand.Get<CrashEngine.Importer.TriggerMarker>() is { } ct) ct.Source.Trigger.Instances.Add(targetU16);
-                        _browser.Log($"Conditions: '{cand.Name}' will now message '{targetEnt.Name}' once its " +
-                                      "own condition fires (added to its own linked-instances list). " +
-                                      "Save Chunk to persist, then test in an emulator — not verified live yet.");
+                        _browser.Log($"Linked From: '{targetEnt.Name}' added to the link list of '{cand.Name}'. " + // Amedo 2026-11-29
+                                      $"What it does depends on '{cand.Name}' script. Save Chunk to persist.");
                     }
                     _showConditionPicker = false;
                 }

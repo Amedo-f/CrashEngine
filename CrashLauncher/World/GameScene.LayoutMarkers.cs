@@ -14,7 +14,6 @@ using PS2AnyPosition = Twinsanity.TwinsanityInterchange.Implementations.PS2.Item
 using PS2AnyAIPosition = Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Layout.PS2AnyAIPosition;
 using PS2AnyTwinsanityRM2 = Twinsanity.TwinsanityInterchange.Implementations.PS2.PS2AnyTwinsanityRM2;
 using PS2AnyParticleData = Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.PS2AnyParticleData;
-using TwinTrigger = Twinsanity.TwinsanityInterchange.Common.TwinTrigger;
 
 namespace CrashLauncher;
 
@@ -179,22 +178,17 @@ public sealed partial class GameScene : Scene
             e.Transform.Position = new Vector3(pos.X, pos.Y, pos.Z);
             var sc = new Vector3(MathF.Max(scale.X, 0.05f), MathF.Max(scale.Y, 0.05f), MathF.Max(scale.Z, 0.05f));
             e.Transform.Scale = sc;
-            if (rotation is not null)
-            {
-                TwinTrigger.DecodeAxisAngle(rotation.Value, out var axis, out var angleRad); // Amedo
-                if (angleRad != 0f)
-                    e.Transform.Rotation = Quaternion.CreateFromAxisAngle(new Vector3(axis.X, axis.Y, axis.Z), angleRad);
-            }
+            if (rotation is not null) e.Transform.Rotation = BoxMarkerRotation(rotation.Value); // Amedo 2026-11-29
 
             var fillEnt = new Entity($"{name}_fill");
-            var fillRdr = fillEnt.Add(new DirectCubeRenderer { Mesh = _cubeMesh, Color = color });
+            var fillRdr = fillEnt.Add(new DirectCubeRenderer { Mesh = _boxZoneMesh, Color = color }); // Amedo 2026-11-29
             fillRdr.Mat.AlphaBlend = true;
             fillRdr.Mat.DepthWrite = false;
             fillRdr.Mat.IgnoreDepthTest = true;
             e.AddChild(fillEnt);
 
             var edgeEnt = new Entity($"{name}_edge");
-            var edgeRdr = edgeEnt.Add(new DirectCubeRenderer { Mesh = _cubeWireMesh, Color = new Vector4(color.X, color.Y, color.Z, 1f) });
+            var edgeRdr = edgeEnt.Add(new DirectCubeRenderer { Mesh = _boxZoneWireMesh, Color = new Vector4(color.X, color.Y, color.Z, 1f) }); // Amedo 2026-11-29
             edgeRdr.Mat.DepthWrite = false;
             edgeRdr.Mat.IgnoreDepthTest = true;
             e.AddChild(edgeEnt);
@@ -226,7 +220,7 @@ public sealed partial class GameScene : Scene
             {
                 var trigEnt = MakeBoxMarker(triggersRoot, $"Trigger_{t.GetID():X4}", t.Trigger.Position, t.Trigger.Scale,
                               new Vector4(0.2f, 0.85f, 0.3f, 0.35f), rotation: t.Trigger.Rotation);
-                trigEnt.Add(new CrashEngine.Importer.TriggerMarker { Source = t });
+                trigEnt.Add(new CrashEngine.Importer.TriggerMarker { Source = t, Layout = layout }); // Amedo 2026-11-29
                 triggers++;
             }
 

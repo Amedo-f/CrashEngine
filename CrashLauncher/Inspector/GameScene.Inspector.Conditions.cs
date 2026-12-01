@@ -10,14 +10,14 @@ public sealed partial class GameScene : Scene
     private void DrawInspectorConditions(Entity e, InstanceData inst)
     {
         ImGui.Separator();
-        if (ImGui.CollapsingHeader("Conditions##cond", ImGuiTreeNodeFlags.DefaultOpen))
+        if (ImGui.CollapsingHeader("Linked From##cond")) // Amedo 2026-11-29
         {
             uint selfInstId = inst.Source.GetID();
             var condSources = ConditionSourcesShown(selfInstId, e); // Amedo 2026-11-29
             if (condSources.Count == 0)
             {
                 ImGui.TextColored(new Vector4(1f, 0.85f, 0.2f, 1f),
-                    "No condition set — activates on its own, unconditionally.");
+                    "Nothing in this layout links to this object."); // Amedo 2026-11-29
             }
             else
             {
@@ -37,27 +37,11 @@ public sealed partial class GameScene : Scene
                     ImGui.PopID();
                 }
             }
-            if (ImGui.Button("+ Add Condition...##addcond"))
+            if (ImGui.Button("+ Add Link From...##addcond")) // Amedo 2026-11-29
             {
                 _conditionPickerTargetEntity = e;
                 _conditionPickerFilter = "";
                 _showConditionPicker = true;
-            }
-
-            if (inst.Source.ParamList3.Count > 2)
-            {
-                int required = unchecked((int)inst.Source.ParamList3[2]);
-                ImGui.SetNextItemWidth(80f);
-                if (ImGui.InputInt("Required count##condRequiredCount", ref required))
-                    inst.Source.ParamList3[2] = unchecked((uint)Math.Max(0, required));
-
-                if (inst.ObjectId == 0x0000)
-                {
-                    int startingMasks = Math.Max(0, required - 1);
-                    ImGui.SetNextItemWidth(80f);
-                    if (ImGui.InputInt("Starting Aku Aku Masks##crashStartMasks", ref startingMasks))
-                        inst.Source.ParamList3[2] = unchecked((uint)Math.Max(1, startingMasks + 1));
-                }
             }
         }
     }

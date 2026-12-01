@@ -4,8 +4,9 @@ using BaseTwinSection = Twinsanity.TwinsanityInterchange.Implementations.Base.Ba
 using BaseTwinItem = Twinsanity.TwinsanityInterchange.Implementations.Base.BaseTwinItem;
 using TwinConstants = Twinsanity.TwinsanityInterchange.Enumerations.Constants;
 using PS2AnyObject = Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code.PS2AnyObject;
-using PS2AnyTrigger = Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Layout.PS2AnyTrigger;
 using PS2BehaviourGraph = Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code.AgentLab.PS2BehaviourGraph;
+using PS2BehaviourState = Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code.AgentLab.PS2BehaviourState;
+using PS2BehaviourStateBody = Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code.AgentLab.PS2BehaviourStateBody;
 using TwinBehaviourStarter = Twinsanity.TwinsanityInterchange.Common.AgentLab.TwinBehaviourStarter;
 
 namespace CrashLauncher;
@@ -74,16 +75,18 @@ public sealed partial class GameScene
         ImGui.EndTable();
     }
 
-    private void DrawTriggerMessageTargets(PS2AnyTrigger trigger, ushort message)
+    private void DrawTriggerMessageTargets(TriggerMarker marker, ushort message) // Amedo 2026-11-29
     {
         var (localBeh, globalBeh, localObjs, globalObjs) = GetCodeSections();
         var chunkRoot = Roots.FirstOrDefault(r => r.Has<ChunkSource>());
         if (chunkRoot is null) return;
         int shown = 0;
+        var trigger = marker.Source; // Amedo 2026-11-29
+        var section = marker.InstanceSection; // Amedo 2026-11-29
         var wanted = trigger.Trigger.Instances.Select(i => (uint)i).ToHashSet();
-        var targets = AllEntities(chunkRoot)
-            .Where(x => x.Get<InstanceData>() is { } d && wanted.Contains(d.Source.GetID()))
-            .ToDictionary(x => x.Get<InstanceData>()!.Source.GetID(), x => x);
+        var targets = new Dictionary<uint, CrashEngine.Core.Entity>(); // Amedo 2026-11-29
+        foreach (var x in AllEntities(chunkRoot))
+            if (x.Get<InstanceData>() is { } d && ReferenceEquals(d.Section, section) && wanted.Contains(d.Source.GetID())) targets.TryAdd(d.Source.GetID(), x);
         foreach (var instId in trigger.Trigger.Instances)
         {
             if (!targets.TryGetValue(instId, out var target)) continue;
@@ -101,8 +104,33 @@ public sealed partial class GameScene
                 ImGui.PopID();
                 shown++;
             }
+            foreach (var bid in obj.RefBehaviours) // Amedo 2026-11-29
+            {
+                bool isGlobal = false;
+                var graph = localBeh?.GetItem<BaseTwinItem>(bid) as PS2BehaviourGraph;
+                if (graph is null) { graph = globalBeh?.GetItem<BaseTwinItem>(bid) as PS2BehaviourGraph; isGlobal = true; }
+                if (graph is null || StateReadingMessage(graph, message) is not (>= 0 and var state)) continue;
+                ImGui.PushID($"{instId}_read_{bid}");
+                ImGui.TextDisabled($"   -> {target.Name}: {(string.IsNullOrEmpty(graph.Name) ? $"Script_{bid:X4}" : graph.Name)} reads it (GotUserMessageEquals, state {state})");
+                ImGui.SameLine();
+                if (ImGui.SmallButton("Select")) SelectClicked(target, false);
+                ImGui.SameLine();
+                if (ImGui.SmallButton("Open")) OpenBehaviourInTab(bid, graph, isGlobal, manual: true);
+                ImGui.PopID();
+                shown++;
+            }
         }
         if (shown == 0)
             ImGui.TextDisabled("   -> no linked instance reacts to this message");
+    }
+
+    private static int StateReadingMessage(PS2BehaviourGraph graph, ushort message) // Amedo 2026-11-29
+    {
+        for (int s = 0; s < graph.ScriptStates.Count; s++)
+            if (graph.ScriptStates[s] is PS2BehaviourState state)
+                foreach (var body in state.Bodies)
+                    if (body is PS2BehaviourStateBody { Condition: { } c } && c.ConditionIndex == (ushort)CrashEngine.Runtime.AgentLab.Compiled.ConditionId.GotUserMessageEquals && c.Parameter == message)
+                        return s;
+        return -1;
     }
 }

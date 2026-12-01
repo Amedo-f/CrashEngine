@@ -32,6 +32,7 @@ public sealed partial class GameScene : Scene
 
     private GpuMesh? _cubeMesh;
     private GpuMesh? _cubeWireMesh;
+    private GpuMesh? _boxZoneWireMesh; // Amedo 2026-11-29
     private Texture2D? _cameraIconTexture;
     private static readonly System.Numerics.Vector2 CameraIconMin = new(-14f, -17f), CameraIconMax = new(14f, 11f); // Amedo 2026-10-04
 
@@ -139,6 +140,8 @@ public sealed partial class GameScene : Scene
 			GL gL = Engine.Instance.GL;
 			EnsureCubeMesh(gL);
 			EnsureCubeWireMesh(gL);
+			EnsureBoxZoneMesh(gL); // Amedo 2026-11-29
+			EnsureBoxZoneWireMesh(gL);
 			EnsureQuadMesh(gL);
 			EnsureLightIconQuad(gL); // Amedo 2026-09-19
 			_cameraIconTexture = Texture2D.FromFile(gL, Path.Combine(AppContext.BaseDirectory, "Assets", "Icons", "camera_marker.png"));

@@ -152,7 +152,7 @@ public sealed partial class GameScene : Scene
             if (ImGui.CollapsingHeader("Referenced Instances/Paths##instrefs", ImGuiTreeNodeFlags.DefaultOpen))
             {
                 var chunkRootForRefs = Roots.FirstOrDefault(r => r.Has<ChunkSource>());
-                Entity? FindInstanceEntity(ushort iid) => InstanceEntityShown(chunkRootForRefs, iid); // Amedo 2026-11-29
+                Entity? FindInstanceEntity(ushort iid) => InstanceEntityShown(chunkRootForRefs, inst.Section, iid); // Amedo 2026-11-29
 
                 // Amedo 2026-09-23
                 if (inst.Source.Instances.Count > 0)
@@ -230,9 +230,20 @@ public sealed partial class GameScene : Scene
                     if (ImGui.InputInt($"{ilabel}##ivars_{p}", ref pval3))
                         inst.Source.ParamList3[p] = unchecked((uint)pval3);
                 }
+                if (inst.ObjectId == 0x0000 && inst.Source.ParamList3.Count > 2) // Amedo 2026-11-29
+                {
+                    int startingMasks = CrashStartingMasks(inst.Source.ParamList3[2]);
+                    ImGui.SetNextItemWidth(80f);
+                    if (ImGui.InputInt("Starting Aku Aku Masks##crashStartMasks", ref startingMasks))
+                        inst.Source.ParamList3[2] = CrashHitPoints(startingMasks);
+                }
             }
         }
     }
+
+    private static int CrashStartingMasks(uint hitPoints) => Math.Max(0, unchecked((int)hitPoints) - 1); // Amedo 2026-11-29
+
+    private static uint CrashHitPoints(int startingMasks) => unchecked((uint)Math.Max(1, startingMasks + 1)); // Amedo 2026-11-29
 
     // Amedo 2026-11-29
     private static (List<CrashEngine.Importer.MeshRenderer> Renderers, int Vertices, int Triangles) MeshTotalsOf(Entity e)

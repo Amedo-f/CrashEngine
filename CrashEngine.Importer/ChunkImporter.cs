@@ -626,6 +626,8 @@ public sealed class ParticleEmitterMarker : CrashEngine.Core.Component
 public sealed class TriggerMarker : CrashEngine.Core.Component
 {
     public PS2AnyTrigger Source { get; set; } = null!;
+    public BaseTwinSection? Layout { get; set; } // Amedo 2026-11-29
+    public BaseTwinSection? InstanceSection => Layout?.GetItem<BaseTwinSection>((uint)Constants.LAYOUT_INSTANCES_SECTION); // Amedo 2026-11-29
 }
 public sealed class CameraMarker : CrashEngine.Core.Component
 {

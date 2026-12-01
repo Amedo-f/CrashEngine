@@ -19,7 +19,7 @@ public sealed partial class GameScene
     private readonly Dictionary<(object, uint), int> _ogiPartsMemo = new();
     private readonly Dictionary<Entity, List<TwinShader>> _shadersMemo = new();
     private readonly Dictionary<Entity, (List<MeshRenderer> Renderers, int Vertices, int Triangles)> _meshTotalsMemo = new();
-    private (Entity Root, Dictionary<ushort, Entity> ById)? _instanceEntitiesMemo;
+    private (Entity Root, Dictionary<(BaseTwinSection, ushort), Entity> ById)? _instanceEntitiesMemo; // Amedo 2026-11-29
 
     private void TickInspectorMemo()
     {
@@ -89,26 +89,26 @@ public sealed partial class GameScene
     private (List<MeshRenderer> Renderers, int Vertices, int Triangles) MeshTotalsShown(Entity e) =>
         Simulating ? MeshTotalsOf(e) : Kept(_meshTotalsMemo, e, static (_, k) => MeshTotalsOf(k));
 
-    private Entity? InstanceEntityShown(Entity? chunkRoot, ushort instanceId)
+    private Entity? InstanceEntityShown(Entity? chunkRoot, BaseTwinSection section, ushort instanceId) // Amedo 2026-11-29
     {
         if (chunkRoot is null) return null;
-        if (Simulating) return FirstWithInstanceId(chunkRoot, instanceId);
+        if (Simulating) return FirstWithInstanceId(chunkRoot, section, instanceId);
         if (_instanceEntitiesMemo is not { } memo || !ReferenceEquals(memo.Root, chunkRoot))
         {
-            var byId = new Dictionary<ushort, Entity>();
+            var byId = new Dictionary<(BaseTwinSection, ushort), Entity>();
             foreach (var x in AllEntities(chunkRoot))
-                if (x.Get<InstanceData>() is { } data && data.Source.GetID() <= ushort.MaxValue) byId.TryAdd((ushort)data.Source.GetID(), x);
+                if (x.Get<InstanceData>() is { } data && data.Source.GetID() <= ushort.MaxValue) byId.TryAdd((data.Section, (ushort)data.Source.GetID()), x); // Amedo 2026-11-29
             _instanceEntitiesMemo = memo = (chunkRoot, byId);
         }
-        return memo.ById.GetValueOrDefault(instanceId);
+        return memo.ById.GetValueOrDefault((section, instanceId));
     }
 
-    private static Entity? FirstWithInstanceId(Entity x, ushort instanceId)
+    private static Entity? FirstWithInstanceId(Entity x, BaseTwinSection section, ushort instanceId) // Amedo 2026-11-29
     {
-        if (x.Get<InstanceData>()?.Source.GetID() == instanceId) return x;
+        if (x.Get<InstanceData>() is { } data && ReferenceEquals(data.Section, section) && data.Source.GetID() == instanceId) return x; // Amedo 2026-11-29
         var children = x.Children;
         for (int i = 0; i < children.Count; i++)
-            if (FirstWithInstanceId(children[i], instanceId) is { } found) return found;
+            if (FirstWithInstanceId(children[i], section, instanceId) is { } found) return found;
         return null;
     }
 }

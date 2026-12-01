@@ -32,10 +32,19 @@ public sealed partial class GameScene : Scene
     {
         var pos = e.Transform.Position;
         var scl = e.Transform.Scale;
-        trigger.Position = new TwinVec4(pos.X, pos.Y, pos.Z, 1f);
-        trigger.Scale    = new TwinVec4(scl.X, scl.Y, scl.Z, 1f);
+        trigger.Position = new TwinVec4(pos.X, pos.Y, pos.Z, trigger.Position.W); // Amedo 2026-11-29
+        trigger.Scale    = new TwinVec4(scl.X, scl.Y, scl.Z, trigger.Scale.W);
+        if (e.Transform.Rotation == BoxMarkerRotation(trigger.Rotation)) return;
         var rot = System.Numerics.Quaternion.Normalize(e.Transform.Rotation);
         trigger.Rotation = new TwinVec4(rot.X, rot.Y, rot.Z, rot.W);
+    }
+
+    private static System.Numerics.Quaternion BoxMarkerRotation(TwinVec4 rotation) // Amedo 2026-11-29
+    {
+        TwinTrigger.DecodeAxisAngle(rotation, out var axis, out var angleRad);
+        return angleRad != 0f
+            ? System.Numerics.Quaternion.CreateFromAxisAngle(new System.Numerics.Vector3(axis.X, axis.Y, axis.Z), angleRad)
+            : System.Numerics.Quaternion.Identity;
     }
 
     private static TwinVec4 MarkerPosition(Entity e, TwinVec4 old)

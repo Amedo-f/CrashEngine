@@ -125,6 +125,11 @@ public sealed partial class GameScene : Scene
                     if (RayHitsMarkerModel(m.Children[0], pin, orig, dir, out float tp) && tp < bestT) { bestT = tp; best = m; }
                     continue;
                 }
+                else if (m.Has<CrashEngine.Importer.TriggerMarker>() || m.Has<CrashEngine.Importer.CameraMarker>())
+                {
+                    mn = p - s; // Amedo 2026-11-29
+                    mx = p + s;
+                }
                 else
                 {
                     mn = p + new Vector3(-s.X, 0f, -s.Z);

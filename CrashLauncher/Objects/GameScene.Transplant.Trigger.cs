@@ -129,6 +129,7 @@ public sealed partial class GameScene : Scene
 
             BaseTwinSection? destTrigSection = null;
             BaseTwinSection? fallbackLayout = null;
+            BaseTwinSection? destLayout = null; // Amedo 2026-11-29
             for (int lid = TwinConstants.LEVEL_LAYOUT_1_SECTION; lid <= TwinConstants.LEVEL_LAYOUT_8_SECTION; lid++)
             {
                 var layout = chunkSource.Rm2.GetItem<BaseTwinSection>((uint)lid);
@@ -136,7 +137,7 @@ public sealed partial class GameScene : Scene
                 if (layout.GetItem<BaseTwinSection>((uint)TwinConstants.LAYOUT_INSTANCES_SECTION) is not null)
                     fallbackLayout = layout;
                 var trigSec = layout.GetItem<BaseTwinSection>((uint)TwinConstants.LAYOUT_TRIGGERS_SECTION);
-                if (trigSec is not null) { destTrigSection = trigSec; break; }
+                if (trigSec is not null) { destTrigSection = trigSec; destLayout = layout; break; } // Amedo 2026-11-29
             }
             if (destTrigSection is null)
             {
@@ -144,6 +145,7 @@ public sealed partial class GameScene : Scene
                 destTrigSection = new BaseTwinSection();
                 destTrigSection.SetID((uint)TwinConstants.LAYOUT_TRIGGERS_SECTION);
                 fallbackLayout.AddItem(destTrigSection);
+                destLayout = fallbackLayout; // Amedo 2026-11-29
                 _browser.Log("Add Trigger: this level had no Triggers section at all — created one.");
             }
 
@@ -172,9 +174,9 @@ public sealed partial class GameScene : Scene
                 var e = new Entity($"Trigger_{newTrig.GetID():X4}");
                 e.Transform.Position = new Vector3(newTrig.Trigger.Position.X, newTrig.Trigger.Position.Y, newTrig.Trigger.Position.Z);
                 e.Transform.Scale    = new Vector3(MathF.Max(newTrig.Trigger.Scale.X, 0.05f), MathF.Max(newTrig.Trigger.Scale.Y, 0.05f), MathF.Max(newTrig.Trigger.Scale.Z, 0.05f));
-                var rdr = e.Add(new DirectCubeRenderer { Mesh = _cubeMesh, Color = new Vector4(0.55f, 0.8f, 1f, 0.35f) });
+                var rdr = e.Add(new DirectCubeRenderer { Mesh = _boxZoneMesh, Color = new Vector4(0.55f, 0.8f, 1f, 0.35f) }); // Amedo 2026-11-29
                 rdr.Mat.AlphaBlend = true;
-                e.Add(new CrashEngine.Importer.TriggerMarker { Source = newTrig });
+                e.Add(new CrashEngine.Importer.TriggerMarker { Source = newTrig, Layout = destLayout }); // Amedo 2026-11-29
                 _triggersRoot.AddChild(e);
                 _triggersRoot.Active = _showTriggers;
                 SelectClicked(e, false);
