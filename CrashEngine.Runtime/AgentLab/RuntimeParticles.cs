@@ -193,7 +193,7 @@ public sealed class RuntimeParticles
         _fx.World.SkidToAnchor = RootToAnchor?.Invoke() ?? Matrix4x4.Identity;
     }
 
-    public int Spawn(int index, int count, bool worldSpace, Vector3 position)
+    public int Spawn(int index, int count, bool worldSpace, Vector3 position, Func<bool>? sceneDrawn = null)
     {
         if (System(index) is not { } sys)
         {
@@ -201,7 +201,7 @@ public sealed class RuntimeParticles
             return -1;
         }
         var def = ParticleFx.DefFor(sys);
-        var sim = new ParticleEmitterSim(def, _fx.World, def.Phase, count) { Origin = AnchorPoint(position), WorldSpace = worldSpace, IgnoreDistance = true, SceneDrawn = AlwaysDrawn }; // Amedo 2026-09-29
+        var sim = new ParticleEmitterSim(def, _fx.World, def.Phase, count) { Origin = AnchorPoint(position), WorldSpace = worldSpace, IgnoreDistance = true, SceneDrawn = sceneDrawn ?? AlwaysDrawn }; // Amedo 2026-09-29
         _fx.World.Emitters.Add(sim);
         int h = _next++;
         _live[h] = (sim, index); // Amedo 2026-09-29
@@ -212,6 +212,12 @@ public sealed class RuntimeParticles
     public void SetScale(int h, float scale)
     {
         if (_live.TryGetValue(h, out var live)) live.Sim.Scale = scale;
+    }
+
+    // 2026-12-03
+    public void SetEmitterChunk_1B97B0(int h, Func<bool>? sceneDrawn)
+    {
+        if (_live.TryGetValue(h, out var live)) live.Sim.SceneDrawn = sceneDrawn ?? AlwaysDrawn;
     }
 
     public void SetEmitMatrix(int h, Matrix4x4 m)
@@ -246,7 +252,7 @@ public sealed class RuntimeParticles
     public void Stop(int h)
     {
         if (!_live.Remove(h, out var live)) return;
-        live.Sim.Release_1B47E0(); // Amedo 2026-09-29
+        live.Sim.Release_1B47E0(_fx.World.Frame + 1); // 2026-12-03
         _dying.Add(live);
     }
 
@@ -267,11 +273,11 @@ public sealed class RuntimeParticles
     public void Update()
     {
         if (_fx.World.SkidMarks.Count > 0) _fx.World.SkidToAnchor = RootToAnchor?.Invoke() ?? Matrix4x4.Identity; // Amedo
-        float now = _fx.World.LogicDriven ? _fx.World.Clock : _fx.World.RenderTime; // Amedo
+        int frame = _fx.World.Frame; // 2026-12-03
         foreach (var (h, live) in _live.ToList())
-            if (live.Sim.Finished && !live.Sim.AnyAlive(now)) Kill(h); // Amedo 2026-09-29
+            if (live.Sim.Dropped(frame)) Kill(h); // 2026-12-03
         for (int i = _dying.Count - 1; i >= 0; i--) // Amedo 2026-09-29
-            if (!_dying[i].Sim.AnyAlive(now))
+            if (_dying[i].Sim.Dropped(frame)) // 2026-12-03
             {
                 _fx.World.Emitters.Remove(_dying[i].Sim);
                 _dying.RemoveAt(i);

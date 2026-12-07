@@ -49,7 +49,7 @@ public sealed partial class AgentLabAgent
         int count = (int)((w0 >> 16) & 0x7F);
         if ((w0 & 0x01800000) != 0)
         {
-            int h = fx.Spawn(sys, count, true, Vector3.Zero);
+            int h = fx.Spawn(sys, count, true, Vector3.Zero, Chunk.DrawnNow); // 2026-12-03
             if (h < 0) return;
             if (ParticleScale != 1f) fx.SetScale(h, ParticleScale); // Amedo
             var m = EmitterMatrix((w1 & 1) != 0, (int)((w1 >> 1) & 0xF), (w1 & 0x20) != 0 ? vec : null, ParticleFrame_223298((int)((w0 >> 25) & 0x3F)));
@@ -62,10 +62,10 @@ public sealed partial class AgentLabAgent
             int code = (int)((w1 >> 6) & 0xFF);
             var target = code < 0xDE ? Participant(code) : CodeObject(code);
             if (target is not null) vec = target.GamePosition;
-            else World.Unimplemented("particle", 10, "position by code (vt+0x12C)");
+            else if (CodePosition(code, out var at)) vec = at; // 2026-12-03
         }
         var pos = (w1 & 0x20) != 0 ? vec : Vector3.Zero;
-        int spawned = fx.Spawn(sys, count, true, RootPoint(pos)); // Amedo 2026-09-28
+        int spawned = fx.Spawn(sys, count, true, RootPoint(pos), Chunk.DrawnNow); // 2026-12-03
         if (spawned >= 0 && ParticleScale != 1f) fx.SetScale(spawned, ParticleScale); // Amedo
         Trace($"particle {sys} x{count} at {pos}");
     }
@@ -138,7 +138,7 @@ public sealed partial class AgentLabAgent
     {
         if (World.Particles is not { } fx) return -1;
         if (system == 0xFFFF) return StopEmitter_23EB00(handle);
-        if (handle < 0) handle = fx.Spawn(system, 0, true, on.RootPoint(on.GamePosition));
+        if (handle < 0) handle = fx.Spawn(system, 0, true, on.RootPoint(on.GamePosition), on.Chunk.DrawnNow); // 2026-12-03
         if (handle < 0) return -1;
         fx.SetEmitMatrix(handle, on.RootMatrix(EmitterMatrix(false, 0, null, on.ParticleFrame_223298(exit))));
         return handle;
@@ -175,7 +175,7 @@ public sealed partial class AgentLabAgent
 
     // Amedo 2026-11-16
     private int StartTrail_23EA48(RuntimeParticles fx, Trail t) =>
-        fx.Spawn(t.System, 0, (t.Flags & TrailFollow) == 0, RootPoint(GamePosition));
+        fx.Spawn(t.System, 0, (t.Flags & TrailFollow) == 0, RootPoint(GamePosition), Chunk.DrawnNow); // 2026-12-03
 
     internal bool HasTrails => _trails is { Count: > 0 }; // Amedo 2026-11-21
 
@@ -279,10 +279,9 @@ public sealed partial class AgentLabAgent
 
     private void DoubleFootprint_137988()
     {
-        var own = Instance.Source.ParamList1;
-        uint v = own is { Count: > 0 } ? own[0] : 0u;
+        int v = OwnCharacter?.InstanceInt_2619D8?.Invoke(0) ?? -1; // 2026-12-04
         float x = v == 0 ? 0.085f : v == 1 ? 0.06f : 0f;
-        var offset = v <= 1 ? new Vector3(x, 0f, 0.12f) : Vector3.Zero;
+        var offset = v is 0 or 1 ? new Vector3(x, 0f, 0.12f) : Vector3.Zero;
         if (!HasExitNode_2952A0(7) || !HasExitNode_2952A0(6)) return; // Amedo
         Footprint_21A788(ExitAnchor_293B70(6), offset);
         Footprint_21A788(ExitAnchor_293B70(7), offset with { X = -offset.X });
@@ -293,6 +292,8 @@ public sealed partial class AgentLabAgent
     {
         if ((_keep88 & 0x100) == 0) ClearTrails();
         else ClearTrailCategory_23FD38(1);
+        if ((_keep88 & 0x200) == 0) ReleaseTrajectory_23DD80(); // 2026-12-02
+        if ((_keep88 & 0x400000) == 0) ReleasePerception_23DAA8(); // 2026-12-02
     }
 
     // Amedo 2026-09-28
@@ -315,6 +316,22 @@ public sealed partial class AgentLabAgent
         t.Primed = true;
         t.Timer = now - (int)(World.Rng.RandomBelowFloat_18C180(t.Jitter) * 9000f); // Amedo
         return emit;
+    }
+
+    // 2026-12-02
+    private static bool PassesThreshold(float squared, float threshold) => (0f < threshold && threshold < squared) || !(squared >= -threshold);
+
+    // 2026-12-02
+    private bool FasterTrail(Trail t)
+    {
+        if (!PassesThreshold(GameMath.LengthSquared(_velocity), BitConverter.UInt32BitsToSingle(t.Words[9]))) return false;
+        if ((t.Flags & (1ul << 26)) != 0)
+        {
+            int now = World.NowTicks;
+            if (t.RateScale >= (now - t.Timer) * (1f / 9000f)) return false;
+            t.Timer = now;
+        }
+        return true;
     }
 
     // Amedo 2026-09-30
@@ -361,6 +378,8 @@ public sealed partial class AgentLabAgent
                     case 0: emit = true; break;
                     case 1: emit = TimedTrail(t); break;
                     case 2: case 6: break;
+                    case 3: emit = FasterTrail(t); break; // 2026-12-02
+                    case 4: emit = PassesThreshold(GameMath.LengthSquared(_velocity - _prevVelocity), BitConverter.UInt32BitsToSingle(t.Words[9])); break; // 2026-12-02
                     case 7: emit = AnimationTrail_235A90(t); break; // Amedo 2026-09-30
                     case 8: emit = BitConverter.UInt32BitsToSingle(t.Words.Length > 22 ? t.Words[22] : 0u) < _trailLevel64; break; // Amedo
                     default: World.Unimplemented("trail", type, $"motion trail trigger type {type} (A+0x128)"); break;
@@ -387,7 +406,7 @@ public sealed partial class AgentLabAgent
                         WaterRipples_235900(t, m); // Amedo 2026-09-30
                     }
                     else if (surfaced && surface.Id is 10 or 15) Footprint_21A788(m, (t.Flags & TrailOffset) != 0 ? t.Offset : null); // Amedo 2026-09-30
-                    if (fx is not null && fx.Spawn(system, 1, true, Vector3.Zero) is var h and >= 0) fx.SetEmitMatrix(h, RootMatrix(m));
+                    if (fx is not null && fx.Spawn(system, 1, true, Vector3.Zero, Chunk.DrawnNow) is var h and >= 0) fx.SetEmitMatrix(h, RootMatrix(m)); // 2026-12-03
                 }
                 else if (t.Handle >= 0 && fx is not null)
                 {
@@ -400,7 +419,7 @@ public sealed partial class AgentLabAgent
                 placed = true;
                 m = ParticleFrame_223298(t.Attach);
                 Footprint_21A788(m, (t.Flags & TrailOffset) != 0 ? t.Offset : null); // Amedo 2026-09-30
-                if (surface.Id == 10) fx?.Spawn(SandStepSystem, 1, true, RootPoint(m.Translation));
+                if (surface.Id == 10) fx?.Spawn(SandStepSystem, 1, true, RootPoint(m.Translation), Chunk.DrawnNow); // 2026-12-03
             }
             if (emit)
             {
@@ -427,22 +446,27 @@ public sealed partial class AgentLabAgent
                     m = TrailEmitMatrix(t);
                 }
                 if (Tracing && type == 7) Trace($"step trail: surface {(surfaced ? surface.Id : -1)}{(wet ? " (water)" : "")} particle 0x{system:X} sound 0x{id:X} vol {volume:0.##} at {m.Translation}"); // Amedo 2026-09-30
-                if (id != 0xFFFF) TrailSound(id, volume, t.Flags, t.Words, m.Translation);
+                if (id != 0xFFFF && Metric < 0x1FA4) TrailSound(id, volume, t.Flags, t.Words, m.Translation); // 2026-12-02
                 if ((t.Flags & (1ul << 32)) != 0) ShakeCamera(t.Words[13], t.Words[14], t.Words[15], t.Words[17], RootPoint(m.Translation)); // Amedo 2026-09-28
                 if (t.Spawn != 0xFFFF) Deliver(t.Spawn, this); // Amedo
             }
             if (fx is null || system == 0xFFFF || type == 7) continue; // Amedo 2026-09-30
             bool follow = (t.Flags & TrailFollow) != 0;
+            bool started = false; // 2026-12-02
             if (emit)
             {
-                if (t.Handle < 0) t.Handle = fx.Spawn(system, 0, !follow, RootPoint(GamePosition)); // Amedo 2026-09-30
+                if (t.Handle < 0)
+                {
+                    t.Handle = fx.Spawn(system, 0, !follow, RootPoint(GamePosition), Chunk.DrawnNow); // 2026-12-03
+                    started = true;
+                }
             }
             else if (t.Handle >= 0)
             {
                 fx.Stop(t.Handle);
                 t.Handle = -1;
             }
-            if (t.Handle < 0) continue;
+            if (t.Handle < 0 || started) continue; // 2026-12-02
             Matrix4x4 rm; // Amedo 2026-09-30
             int source = (int)((t.Flags >> 10) & 0xF);
             Vector3? offset = (t.Flags & TrailOffset) != 0 ? t.Offset : null;

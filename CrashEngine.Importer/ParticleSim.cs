@@ -38,6 +38,8 @@ public sealed class ParticleDef
     public readonly string Name;
     public readonly int SpawnClass, Blend, Page, Rate, Phase, OnFrames, OnRand, OffFrames, OffRand, RepeatCount, MaxAlive, RingSize;
     public readonly float EmitMinDist, EmitMaxDist, DrawMaxDist, BaseSpeedY, GravityHalf, Life, SampleRate, RepeatDelay, RadiusRamp;
+    public readonly int GenCode, StarPoints, ReleaseFrames; // 2026-12-03
+    public readonly float StarRatio; // 2026-12-03
     public readonly int SphereCount; // Amedo
     public readonly long[] SphereRadius; // Amedo
     public readonly float TowardCamera; // Amedo
@@ -72,17 +74,23 @@ public sealed class ParticleDef
         VelBase = new Vector3(s.UnkFloat17, s.UnkFloat18, s.UnkFloat19);
         GravityHalf = s.UnkFloat20;
         Life = s.UnkFloat21;
-        SampleRate = Life > 0f ? 64f / Life : 0f;
+        SampleRate = CrashEngine.Core.GameMath.Ps2Div(64f, Life); // 2026-12-02
         RepeatCount = Math.Max(0, (int)s.UnkShorts[1]);
         RepeatDelay = s.UnkFloat38;
         RadiusRamp = s.UnkFloat40;
+        GenCode = (sbyte)s.UnkByte3; // 2026-12-03
+        StarPoints = s.UnkShorts[2]; // 2026-12-03
+        StarRatio = s.UnkFloat39; // 2026-12-03
+        ReleaseFrames = (int)((Life + s.UnkShorts[1] * RepeatDelay) * 60f); // 2026-12-03
         TowardCamera = s.UnkFloat37; // Amedo
         Bounds = new Vector3(s.UnkVec3.X, s.UnkVec3.Y, s.UnkVec3.Z); // Amedo
         SphereCount = (sbyte)s.UnkByte8; // Amedo
         SphereRadius = s.UnkLongs7 ?? Array.Empty<long>(); // Amedo
         UvRect = new Vector4(Texel(s.UnkFloat33), Texel(s.UnkFloat34), Texel(s.UnkFloat35), Texel(s.UnkFloat36));
         MaxAlive = ComputeMaxAlive(s);
-        RingSize = ((MaxAlive + 31) >> 5) > 32 ? 1024 : MaxAlive;
+        RingSize = Blend == 7 // 2026-12-02
+            ? ((MaxAlive + 11) / 12 > 32 ? 0x180 : MaxAlive)
+            : ((MaxAlive + 31) >> 5) > 32 ? 0x400 : MaxAlive;
         Bake(s);
 
         var sum = Vector3.Zero;
@@ -209,7 +217,6 @@ public sealed class ParticleWorld
     public Matrix4x4 SkidToAnchor = Matrix4x4.Identity; // Amedo
 
     private uint _floatSeed = 12345u;
-    private int _intSeed = 1;
     private float _acc;
     public bool LogicDriven; // Amedo
     public float RenderCarry; // Amedo
@@ -229,15 +236,7 @@ public sealed class ParticleWorld
         return BitConverter.Int32BitsToSingle((int)(0x3F800000u | (_floatSeed & 0x7FFFFFu))) - 1f;
     }
 
-    public int RandInt()
-    {
-        int s = _intSeed ^ 0x075BD924;
-        int k = s / 127773;
-        s = 16807 * (s - k * 127773) - 2836 * k;
-        if (s < 0) s += 0x7FFFFFFF;
-        _intSeed = s ^ 0x075BD924;
-        return _intSeed;
-    }
+    public int RandInt() => CrashEngine.Core.GameRandom.Shared.RandomNext_2C67E8(); // Amedo 2026-12-06
 
     public void Advance(float realDt, Vector3? camera, bool distanceGating)
     {
@@ -270,7 +269,8 @@ public sealed class ParticleWorld
             Emitters.AddRange(_ghosts);
             _ghosts.Clear();
         }
-        Emitters.RemoveAll(em => em.GhostOf is { } of && (!em.AnyAlive(Clock) || !Emitters.Contains(of))); // Amedo 2026-11-11
+        Emitters.RemoveAll(em => em.GhostOf is { } of && (em.Dropped(Frame) || !Emitters.Contains(of))); // 2026-12-03
+        Emitters.RemoveAll(em => em.Dropped(Frame)); // 2026-12-03
     }
 
     // Amedo 2026-11-11
@@ -320,6 +320,9 @@ public sealed class ParticleEmitterSim
         public int Index;
         public int DueFrame;
         public float HitAge;
+        public byte Kind; // 2026-12-03
+        public short Angle; // 2026-12-03
+        public float Plane, Factor; // 2026-12-03
     }
 
     public readonly ParticleDef Def;
@@ -329,6 +332,7 @@ public sealed class ParticleEmitterSim
     public int Phase;
     public float Ground;
     public float Restitution = 0.9f;
+    public short WallAngle; // 2026-12-03
     public int BurstCycles;
     public bool Enabled = true;
     public object? Tag;
@@ -384,6 +388,7 @@ public sealed class ParticleEmitterSim
         RenderRotation = EmitterRenderRotation(em.UnkShort1, em.UnkShort2);
         Ground = em.UnkFloat2;
         Restitution = em.UnkFloat3;
+        WallAngle = em.UnkShort7; // 2026-12-03
     }
 
     public void Restart(ParticleWorld world)
@@ -427,15 +432,22 @@ public sealed class ParticleEmitterSim
     }
 
     // Amedo 2026-09-29
-    public void Release_1B47E0()
+    public void Release_1B47E0(int frame)
     {
+        if (_released) return; // 2026-12-03
         _stopped = true;
         _emitting = false;
         Finished = true;
         _released = true;
+        _bounces.Clear(); // 2026-12-03
+        _dropFrame = frame + Def.ReleaseFrames; // 2026-12-03
     }
 
     private bool _released; // Amedo 2026-09-29
+    private int _dropFrame; // 2026-12-03
+
+    // 2026-12-03
+    public bool Dropped(int frame) => _released && frame >= _dropFrame;
 
     // Amedo 2026-11-11
     internal ParticleEmitterSim? GhostOf { get; private set; }
@@ -450,10 +462,10 @@ public sealed class ParticleEmitterSim
         };
         ghost._ring = _ring;
         ghost._ringIdx = _ringIdx;
-        ghost._bounces.AddRange(_bounces);
         ghost._spheres = Array.Empty<CollisionSphere>();
         ghost.GhostOf = this;
-        ghost.Release_1B47E0();
+        ghost.Release_1B47E0(world.Frame); // 2026-12-03
+        ghost._bounces.AddRange(_bounces); // 2026-12-03
         return ghost;
     }
 
@@ -479,7 +491,7 @@ public sealed class ParticleEmitterSim
 
         if (_emitting)
         {
-            if (Def.SampleRate > 0f)
+            if (Def.RingSize > 0) // 2026-12-02
             {
                 if (_ring.Length != Def.RingSize)
                 {
@@ -517,7 +529,7 @@ public sealed class ParticleEmitterSim
             if (Def.OnRand != 0) _onLeft += world.RandInt() % Def.OnRand + 1;
             if (_cyclesLeft != 0 && --_cyclesLeft == 0)
             {
-                Release_1B47E0(); // Amedo
+                Release_1B47E0(world.Frame); // 2026-12-03
                 wait = 33;
             }
         }
@@ -593,14 +605,14 @@ public sealed class ParticleEmitterSim
 
     // Amedo
     private static float RandomRange(CrashEngine.Core.GameRandom rng, float scale, float baseValue) =>
-        CrashEngine.Core.GameRandom.CvtSW(rng.GetRand_2C8230()) * scale + baseValue;
+        CrashEngine.Core.GameMath.CvtSW(rng.GetRand_2C8230()) * scale + baseValue;
 
     // Amedo
     private static float RandomLifeScale_1B3190(CrashEngine.Core.GameRandom rng, float life)
     {
-        float longer = life * CrashEngine.Core.GameRandom.CvtSW(rng.GetRand_2C8230());
+        float longer = life * CrashEngine.Core.GameMath.CvtSW(rng.GetRand_2C8230());
         longer *= LifeLonger;
-        return 64f / (life + longer);
+        return CrashEngine.Core.GameMath.Ps2Div(64f, life + longer); // 2026-12-02
     }
 
     // Amedo
@@ -617,6 +629,7 @@ public sealed class ParticleEmitterSim
     private void SpawnOne(ParticleWorld world)
     {
         var d = Def;
+        if (d.Blend == 7 && d.SpawnClass is 6 or 7 or 9 or 10 or 11 or 12) return; // 2026-12-02
         int idx = NextSlot();
         float birth = world.Clock + ParticleWorld.Dt;
         float r() => world.Rand01() * 2f - 1f;
@@ -668,6 +681,23 @@ public sealed class ParticleEmitterSim
                 vel = RotY(RotZ(new Vector3(Sym(world, d.VelRange.X) + d.BaseSpeedY, 0f, 0f), theta), phi); // Amedo
                 break;
             }
+            case 12: // 2026-12-03
+            {
+                int yaw = (int)(Sym(world, d.VelRange.Y) + d.PosRange.Y);
+                int tilt = (int)(Sym(world, d.VelRange.Z) + d.PosRange.Z);
+                float radius = d.PosRange.X;
+                if (d.RadiusRamp != 0f)
+                {
+                    float e = world.Clock - _createdClock;
+                    if (e < d.RadiusRamp) radius = d.PosRange.X * (e / d.RadiusRamp);
+                }
+                int spoke = GameMath.EeDiv(0x10000, d.StarPoints);
+                float between = MathF.Sin((int)((float)GameMath.EeRem(yaw + 0x10000, spoke) / spoke * 32768f) * ParticleDef.AngleUnit);
+                radius *= d.StarRatio + (1f - d.StarRatio) * (1f - between);
+                pos = RotY(RotZ(new Vector3(0f, radius, 0f), tilt), yaw);
+                vel = RotY(RotZ(new Vector3(0f, Sym(world, d.VelRange.X) + d.BaseSpeedY, 0f), tilt), yaw);
+                break;
+            }
             case 2: // Amedo
             case 5:
                 if (d.SpawnClass == 5) rate = RandomLifeScale_1B3190(world.Rng, d.Life);
@@ -676,9 +706,9 @@ public sealed class ParticleEmitterSim
                 break;
             case 3: // Amedo
             {
-                float along = CrashEngine.Core.GameRandom.CvtSW(world.Rng.GetRand_2C8230()) * LineAlongScale - LineAlongReach;
+                float along = CrashEngine.Core.GameMath.CvtSW(world.Rng.GetRand_2C8230()) * LineAlongScale - LineAlongReach;
                 float sx = along * MathF.Sin(LineAngle * ParticleDef.AngleUnit), sz = along * MathF.Cos(LineAngle * ParticleDef.AngleUnit);
-                float spread = CrashEngine.Core.GameRandom.CvtSW(world.Rng.GetRand_2C8230()) * LineOutScale + 1f;
+                float spread = CrashEngine.Core.GameMath.CvtSW(world.Rng.GetRand_2C8230()) * LineOutScale + 1f;
                 float vx = sx * 1.5f + spread * MathF.Sin(LineOutAngle * ParticleDef.AngleUnit);
                 float vz = sz * 1.5f + spread * MathF.Cos(LineOutAngle * ParticleDef.AngleUnit);
                 float sy = RandomRange(world.Rng, d.StartScale.Y, d.StartBase.Y);
@@ -705,20 +735,25 @@ public sealed class ParticleEmitterSim
 
         var start = pos; // Amedo
         if (Scale != 1f) { pos *= Scale; vel *= Scale; } // Amedo
-        pos = Vector3.Transform(pos, EmitRotation);
-        vel = Vector3.TransformNormal(vel, EmitRotation);
-        if (WorldSpace) pos += Origin; // Amedo 2026-09-27
+        if (d.SpawnClass is not (2 or 3 or 4 or 5)) // 2026-12-03
+        {
+            pos = Vector3.Transform(pos, EmitRotation);
+            vel = Vector3.TransformNormal(vel, EmitRotation);
+            if (WorldSpace) pos += Origin; // Amedo 2026-09-27
+        }
+        if (d.SpawnClass == 9) RegisterBounce(world, idx, pos, vel); // 2026-12-03
+        else if (d.SpawnClass == 10) RegisterWallBounce_1B2700(world, idx, pos, vel); // 2026-12-03
+        VelocityRule_2E7510(world, ref pos, ref vel, ref rate); // 2026-12-03
         _ring[idx] = new Particle { Pos = pos, Vel = vel, Start = start, Birth = birth, Rate = rate, Used = true }; // Amedo
 
-        if (d.SpawnClass == 9) RegisterBounce(world, idx);
-
-        for (int k = 1; k <= d.RepeatCount; k++)
-        {
-            int copy = NextSlot();
-            var p = _ring[idx];
-            p.Birth += k * d.RepeatDelay;
-            _ring[copy] = p;
-        }
+        if (d.SpawnClass is not (2 or 3 or 4 or 5 or 9 or 10)) // 2026-12-03
+            for (int k = 1; k <= d.RepeatCount; k++)
+            {
+                int copy = NextSlot();
+                var p = _ring[idx];
+                p.Birth += k * d.RepeatDelay;
+                _ring[copy] = p;
+            }
 
         if (d.SpawnClass == 7)
         {
@@ -749,13 +784,80 @@ public sealed class ParticleEmitterSim
         return true;
     }
 
-    private void RegisterBounce(ParticleWorld world, int idx)
+    private void RegisterBounce(ParticleWorld world, int idx, in Vector3 pos, in Vector3 vel)
     {
-        ref var p = ref _ring[idx];
-        if (!SolveHit(Def.GravityHalf, p.Vel.Y, p.Pos.Y - Ground, out float t1, out float t2)) return;
+        if (!SolveHit(Def.GravityHalf, vel.Y, pos.Y - Ground, out float t1, out float t2)) return; // 2026-12-03
         float t = MathF.Max(t1, t2);
         if (!(0f < t) || !(t < Def.Life)) return;
-        _bounces.Add(new Bounce { Index = idx, DueFrame = world.Frame + (int)(t * 60f), HitAge = t });
+        _bounces.Add(new Bounce { Index = idx, DueFrame = world.Frame + (int)(t * 60f), HitAge = t, Kind = 5, Plane = Ground, Factor = Restitution }); // 2026-12-03
+    }
+
+    // 2026-12-03
+    private void RegisterWallBounce_1B2700(ParticleWorld world, int idx, in Vector3 pos, in Vector3 vel)
+    {
+        var n = RotY(new Vector3(1f, 0f, 0f), WallAngle);
+        float px = n.X * Ground, pz = n.Z * Ground;
+        float endX = pos.X + Def.Life * vel.X, endZ = pos.Z + Def.Life * vel.Z;
+        float before = (px - pos.X) * n.X + (pz - pos.Z) * n.Z;
+        float after = (px - endX) * n.X + (pz - endZ) * n.Z;
+        if (!((before < 0f && 0f < after) || (0f < before && after < 0f))) return;
+        float t = Def.Life * (-before / (after - before));
+        _bounces.Add(new Bounce { Index = idx, DueFrame = world.Frame + (int)(t * 60f), HitAge = t, Kind = 6, Angle = WallAngle, Plane = Ground, Factor = Restitution });
+    }
+
+    private static readonly float PullIn = BitConverter.Int32BitsToSingle(unchecked((int)0xBF19999A)); // 2026-12-03
+    private static readonly float PullDown = BitConverter.Int32BitsToSingle(0x3ECCCCCD); // 2026-12-03
+    private static readonly float StartToVelocity = BitConverter.Int32BitsToSingle(0x40ACCCCD); // 2026-12-03
+
+    // 2026-12-03
+    private void VelocityRule_2E7510(ParticleWorld world, ref Vector3 pos, ref Vector3 vel, ref float rate)
+    {
+        switch (Def.GenCode)
+        {
+            case 1:
+                vel.X = pos.X + pos.X;
+                vel.Z = pos.Z + pos.Z;
+                break;
+            case 2:
+                vel.X = -pos.X;
+                vel.Z = -pos.Z;
+                break;
+            case 3:
+                vel.X = pos.X * 4f;
+                vel.Z = pos.Z * 4f;
+                break;
+            case 4:
+                vel.X = pos.X * 16f;
+                vel.Z = pos.Z * 16f;
+                break;
+            case 5:
+            {
+                float down = MathF.Sqrt(pos.X * pos.X + pos.Z * pos.Z) * PullDown;
+                vel.Z += pos.Z * PullIn;
+                vel.X += pos.X * PullIn;
+                pos.Y -= down;
+                rate = RandomLifeScale_1B3190(world.Rng, Def.Life);
+                break;
+            }
+            case 6:
+                vel = new Vector3(pos.X * StartToVelocity, pos.Y * StartToVelocity, pos.Z * StartToVelocity);
+                break;
+        }
+    }
+
+    // 2026-12-03
+    private static void WallBounce_1B6008(ref Particle p, in Bounce ev)
+    {
+        var n = RotY(new Vector3(1f, 0f, 0f), ev.Angle);
+        float vx = p.Vel.X, vz = p.Vel.Z, t = ev.HitAge;
+        float tz = vz * t, tx = vx * t;
+        float push = (vx * n.X + vz * n.Z) * -(ev.Factor + 1f);
+        vx += push * n.X;
+        p.Vel.X = vx;
+        vz += push * n.Z;
+        p.Vel.Z = vz;
+        p.Pos.Z -= vz * t - tz;
+        p.Pos.X -= vx * t - tx;
     }
 
     internal void ProcessBounces(ParticleWorld world)
@@ -768,13 +870,18 @@ public sealed class ParticleEmitterSim
             if (ev.Index >= _ring.Length) continue;
 
             ref var p = ref _ring[ev.Index];
+            if (ev.Kind == 6) // 2026-12-03
+            {
+                WallBounce_1B6008(ref p, ev);
+                continue;
+            }
             float a = Def.GravityHalf, th = ev.HitAge;
             float oldVy = p.Vel.Y;
-            float newVy = -Restitution * (oldVy + 2f * a * th) - 2f * a * th;
+            float newVy = -ev.Factor * (oldVy + 2f * a * th) - 2f * a * th; // 2026-12-03
             p.Vel.Y = newVy;
             p.Pos.Y -= newVy * th - oldVy * th;
 
-            if (!SolveHit(a, newVy, p.Pos.Y - Ground, out float t1, out float t2)) continue;
+            if (!SolveHit(a, newVy, p.Pos.Y - ev.Plane, out float t1, out float t2)) continue; // 2026-12-03
             float tn = MathF.Max(t1, t2);
             if (!(tn < Def.Life)) continue;
             int frames = (int)((tn - th) * 60f);
@@ -783,11 +890,13 @@ public sealed class ParticleEmitterSim
                 if (t1 != t2)
                 {
                     p.Vel.Y = 0f;
-                    p.Pos.Y = Ground;
+                    p.Pos.Y = ev.Plane; // 2026-12-03
                 }
                 continue;
             }
-            _bounces.Add(new Bounce { Index = ev.Index, DueFrame = world.Frame + frames, HitAge = tn });
+            ev.DueFrame = world.Frame + frames; // 2026-12-03
+            ev.HitAge = tn; // 2026-12-03
+            _bounces.Add(ev); // 2026-12-03
         }
     }
 }
