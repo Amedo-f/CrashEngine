@@ -28,6 +28,18 @@ public sealed class MenuWidget : AnimatedWidget
         Progress_18 = 0f;
     }
 
+    // Amedo 2026-12-06
+    public override void CopyStateFrom(Widget old, WidgetMap map)
+    {
+        base.CopyStateFrom(old, map);
+        if (old is not MenuWidget m) return;
+        Flags_88 = m.Flags_88;
+        Home_8C = map.Of(m.Home_8C, Home_8C);
+        Start_90 = map.Of(m.Start_90, Start_90);
+        Current_A4 = map.Of(m.Current_A4, Current_A4);
+        Drawn_A8 = map.Of(m.Drawn_A8, Drawn_A8);
+    }
+
     // Amedo
     public override void BeginFrame_25A000()
     {

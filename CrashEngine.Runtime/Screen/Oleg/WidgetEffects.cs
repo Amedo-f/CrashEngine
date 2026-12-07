@@ -10,6 +10,16 @@ public abstract class WidgetEffect
     public int Count_0C;
     public WidgetEffect? Next_10;
 
+    // Amedo 2026-12-06
+    public virtual void CopyStateFrom(WidgetEffect old, WidgetMap map)
+    {
+        Duration_00 = old.Duration_00;
+        Elapsed_04 = old.Elapsed_04;
+        Progress_08 = old.Progress_08;
+        Count_0C = old.Count_0C;
+        Next_10 = map.Of(old.Next_10, Next_10);
+    }
+
     // Amedo
     public virtual void Reset_178DE0()
     {
@@ -69,7 +79,7 @@ public abstract class WidgetEffect
     public static Matrix3x2 Rotation_18BC98(int angle)
     {
         if (angle == 0) return Matrix3x2.Identity;
-        var (s, c) = CrashEngine.Core.GameMath.SinCosVu0_2E4C30(angle * BitConverter.Int32BitsToSingle(0x38C90FDB));
+        var (s, c) = CrashEngine.Core.GameMath.SinCosVu0_2E4C30(CrashEngine.Core.GameMath.Ps2Mul(angle, CrashEngine.Core.GameMath.UnitToRad)); // Amedo 2026-12-06
         return new Matrix3x2(c, s, -s, c, 0f, 0f);
     }
 

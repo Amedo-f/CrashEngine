@@ -71,6 +71,18 @@ public sealed class SliderWidget : AnimatedWidget
     {
     }
 
+    // Amedo 2026-12-06
+    public override void CopyStateFrom(Widget old, WidgetMap map)
+    {
+        base.CopyStateFrom(old, map);
+        if (old is not SliderWidget s) return;
+        Value_88 = s.Value_88;
+        Bar_8C = map.Of(s.Bar_8C, Bar_8C);
+        Knob_90 = map.Of(s.Knob_90, Knob_90);
+        Right_94 = map.Of(s.Right_94, Right_94);
+        Left_98 = map.Of(s.Left_98, Left_98);
+    }
+
     // Amedo
     public override void Draw_25A038(OverlayQueue overlay)
     {
@@ -109,6 +121,13 @@ public sealed class LevelWidget : ItemWidget
 
     // Amedo
     public LevelWidget(MenuPage page, MenuItem item, Oleg oleg) : base(page, item, 0.5f) => Oleg_90 = oleg;
+
+    // Amedo 2026-12-06
+    public override void CopyStateFrom(Widget old, WidgetMap map)
+    {
+        base.CopyStateFrom(old, map);
+        if (old is LevelWidget l) Bob_94 = l.Bob_94;
+    }
 
     // Amedo
     public static void ClearSbss()
@@ -210,6 +229,20 @@ public sealed class SaveSlotWidget : ItemWidget
     {
         Oleg_90 = oleg;
         Summary_94 = summary;
+    }
+
+    // Amedo 2026-12-06
+    public override void CopyStateFrom(Widget old, WidgetMap map)
+    {
+        base.CopyStateFrom(old, map);
+        if (old is not SaveSlotWidget s) return;
+        _word = s._word;
+        _time = s._time;
+        _crystals = s._crystals;
+        _name = s._name;
+        _lives = s._lives;
+        _clock = s._clock;
+        _percent = s._percent;
     }
 
     // Amedo

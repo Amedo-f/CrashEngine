@@ -16,6 +16,19 @@ public interface IWidgetScale
     float Scale_10 { get; }
 }
 
+// Amedo 2026-12-06
+public sealed class WidgetMap
+{
+    private readonly Dictionary<object, object> _map = new(ReferenceEqualityComparer.Instance);
+
+    public void Add(object? old, object? now)
+    {
+        if (old is not null && now is not null) _map.TryAdd(old, now);
+    }
+
+    public T? Of<T>(T? old, T? kept) where T : class => old is null ? null : _map.TryGetValue(old, out var now) ? (T)now : kept;
+}
+
 // Amedo
 public abstract class Widget
 {
@@ -53,13 +66,18 @@ public abstract class Widget
     public virtual void WhileDisappearing(int elapsed) { }
 
     // Amedo
-    public void CopyStateFrom(Widget old, int clockShift)
+    public virtual void CopyStateFrom(Widget old, WidgetMap map)
     {
         State_00 = old.State_00;
-        Start_0C = old.Start_0C + clockShift;
+        Anchor_04 = old.Anchor_04; // Amedo 2026-12-06
+        Start_0C = old.Start_0C;
         Fade_10 = old.Fade_10;
         Hold_14 = old.Hold_14;
         Progress_18 = old.Progress_18;
+        Effect_20 = map.Of(old.Effect_20, Effect_20); // Amedo 2026-12-06
+        Scale_24 = map.Of(old.Scale_24, Scale_24); // Amedo 2026-12-06
+        ShadowColour_28 = old.ShadowColour_28; // Amedo 2026-12-06
+        ShadowOffset_2C = old.ShadowOffset_2C; // Amedo 2026-12-06
     }
 
     // Amedo
@@ -263,6 +281,25 @@ public class AnimatedWidget : Widget
     {
     }
 
+    // Amedo 2026-12-06
+    public override void CopyStateFrom(Widget old, WidgetMap map)
+    {
+        base.CopyStateFrom(old, map);
+        if (old is not AnimatedWidget a) return;
+        Colour_38 = a.Colour_38;
+        FromColour_3C = a.FromColour_3C;
+        HiddenColour_40 = a.HiddenColour_40;
+        ShownColour_44 = a.ShownColour_44;
+        Position_48 = a.Position_48;
+        FromPosition_50 = a.FromPosition_50;
+        HiddenPosition_58 = a.HiddenPosition_58;
+        ShownPosition_60 = a.ShownPosition_60;
+        Vector_68 = a.Vector_68;
+        FromVector_70 = a.FromVector_70;
+        HiddenVector_78 = a.HiddenVector_78;
+        ShownVector_80 = a.ShownVector_80;
+    }
+
     protected void SetCurrent(uint colour, Vector2 position, Vector2 vector)
     {
         Colour_38 = colour;
@@ -435,14 +472,17 @@ public class WidgetController
     }
 
     // Amedo
-    public void CopyStatesFrom(WidgetController old, int clockShift)
+    public void CopyStatesFrom(WidgetController old, WidgetMap map)
     {
-        for (int i = 0; i < Slots; i++)
-        {
-            int steps = 0;
-            for (Widget? a = Widgets_208[i], b = old.Widgets_208[i]; a is not null && b is not null && a.GetType() == b.GetType() && steps < 256; a = a.Next_1C, b = b.Next_1C, steps++)
-                a.CopyStateFrom(b, clockShift);
-        }
+        Disabled_00 = old.Disabled_00; // Amedo 2026-12-06
+        for (int pass = 0; pass < 2; pass++) // Amedo 2026-12-06
+            for (int i = 0; i < Slots; i++)
+            {
+                int steps = 0;
+                for (Widget? a = Widgets_208[i], b = old.Widgets_208[i]; a is not null && b is not null && a.GetType() == b.GetType() && steps < 256; a = a.Next_1C, b = b.Next_1C, steps++)
+                    if (pass == 0) map.Add(b, a); // Amedo 2026-12-06
+                    else a.CopyStateFrom(b, map);
+            }
     }
 
     // Amedo

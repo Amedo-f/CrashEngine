@@ -19,6 +19,17 @@ public class StringLabel : AnimatedWidget
 
     protected virtual string DrawnText => Text_90;
 
+    // Amedo 2026-12-06
+    public override void CopyStateFrom(Widget old, WidgetMap map)
+    {
+        base.CopyStateFrom(old, map);
+        if (old is not StringLabel s) return;
+        Font_88 = map.Of(s.Font_88, Font_88);
+        Flags_8C = s.Flags_8C;
+        Text_90 = s.Text_90;
+        StyleKey = s.StyleKey;
+    }
+
     // Amedo
     public override void Draw_25A038(OverlayQueue overlay)
     {
@@ -59,6 +70,13 @@ public sealed class Label : StringLabel
     }
 
     protected override string DrawnText => Texts_309770?[TextIndex_90] ?? "";
+
+    // Amedo 2026-12-06
+    public override void CopyStateFrom(Widget old, WidgetMap map)
+    {
+        base.CopyStateFrom(old, map);
+        if (old is Label l) TextIndex_90 = l.TextIndex_90;
+    }
 }
 
 // Amedo
@@ -75,6 +93,21 @@ public sealed class TextLine
 
     // Amedo
     public TextLine(GameFont? font) => Font_00 = font;
+
+    // Amedo 2026-12-06
+    public void CopyStateFrom(TextLine old, WidgetMap map)
+    {
+        Font_00 = map.Of(old.Font_00, Font_00);
+        Flags_04 = old.Flags_04;
+        Text_08 = old.Text_08;
+        Colour_14 = old.Colour_14;
+        Position_18 = old.Position_18;
+        Scale_20 = old.Scale_20;
+        Start_28 = old.Start_28;
+        Duration_2C = old.Duration_2C;
+        Widget_30 = map.Of(old.Widget_30, Widget_30);
+        StyleKey = old.StyleKey;
+    }
 
     // Amedo
     public void Update_2567C0(IOlegClock clock)

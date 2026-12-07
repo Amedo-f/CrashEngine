@@ -78,6 +78,26 @@ public class SpriteWidget : RectangleWidget
         Sprite_88 = sprite;
     }
 
+    // Amedo 2026-12-06
+    public override void CopyStateFrom(Widget old, WidgetMap map)
+    {
+        base.CopyStateFrom(old, map);
+        if (old is not SpriteWidget s) return;
+        Sprite_88 = map.Of(s.Sprite_88, Sprite_88);
+        Emitter_8C = map.Of(s.Emitter_8C, Emitter_8C);
+        PulseTime_90 = s.PulseTime_90;
+        PulsePeriod_94 = s.PulsePeriod_94;
+        PulseAmount_98 = s.PulseAmount_98;
+        BobTime_9C = s.BobTime_9C;
+        BobPeriod_A0 = s.BobPeriod_A0;
+        BobOffset_A4 = s.BobOffset_A4;
+        BobAmount_A8 = s.BobAmount_A8;
+        RockTime_AC = s.RockTime_AC;
+        RockPeriod_B0 = s.RockPeriod_B0;
+        RockOffset_B4 = s.RockOffset_B4;
+        RockAmount_B8 = s.RockAmount_B8;
+    }
+
     // Amedo
     public override void Update_255188(IOlegClock clock)
     {

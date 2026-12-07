@@ -445,6 +445,13 @@ public sealed partial class Oleg : WidgetController
             _value = value;
             return _text = value.ToString(CultureInfo.InvariantCulture) + suffix;
         }
+
+        // Amedo 2026-12-06
+        public void CopyFrom(NumberText old)
+        {
+            _value = old._value;
+            _text = old._text;
+        }
     }
 
     private static void SetOff(Widget w, bool off) => w.State_00 = (w.State_00 & ~Widget.Off) | (off ? Widget.Off : 0u);
@@ -699,17 +706,59 @@ public sealed partial class Oleg : WidgetController
     }
 
     // Amedo
-    public void ContinueFrom(Oleg old, int clockShift)
+    public void ContinueFrom(Oleg old)
     {
-        Fader_13B8.HiddenColour_40 = old.Fader_13B8.HiddenColour_40;
-        Fader_13B8.ShownColour_44 = old.Fader_13B8.ShownColour_44;
         for (int kind = 0; kind < 3; kind++)
         {
             uint was = old.PictureWord(kind);
             SetPictureWord(kind, (PictureWord(kind) & 0xFFFE01FFu) | (was & 0x1FE00u));
             if (((was >> 1) & 0xFF) == ((was >> 9) & 0xFF)) LoadPicture_170ED0(kind, false);
         }
-        CopyStatesFrom(old, clockShift);
+        var map = OwnedMap(old); // Amedo 2026-12-06
+        CopyStatesFrom(old, map);
+        OneUp_4414.CopyStateFrom(old.OneUp_4414, map); // Amedo 2026-12-06
+        foreach (var (now, was) in Effects(this).Zip(Effects(old))) now.CopyStateFrom(was, map); // Amedo 2026-12-06
+        for (int i = 0; i < Emitters_85C.Length; i++) // Amedo 2026-12-06
+            if (Emitters_85C[i] is { } now && old.Emitters_85C[i] is { } was) now.CopyStateFrom(was, map);
+        TextLine_120C.CopyStateFrom(old.TextLine_120C, map); // Amedo 2026-12-06
+        _wumpa.CopyFrom(old._wumpa); // Amedo 2026-12-06
+        _crystals.CopyFrom(old._crystals);
+        _lives.CopyFrom(old._lives);
+        _ammo.CopyFrom(old._ammo);
+        _percent.CopyFrom(old._percent);
+        _wormKey = old._wormKey;
+        _timeKey = old._timeKey;
+        PickupSprite_310 = old.PickupSprite_310;
+        WumpaPending_311 = old.WumpaPending_311;
+        PickupGem_312 = old.PickupGem_312;
+        SaveStatus_320 = old.SaveStatus_320;
+        WumpaTimer_324 = old.WumpaTimer_324;
+    }
+
+    // Amedo 2026-12-06
+    private static WidgetEffect[] Effects(Oleg o) => [o.Pulse_328, o.Slide_348, o.Spin_360, o.Rock_378, o.Sparkle_AC0];
+
+    // Amedo 2026-12-06
+    private WidgetMap OwnedMap(Oleg old)
+    {
+        var map = new WidgetMap();
+        map.Add(old, this);
+        map.Add(old.Font_394, Font_394);
+        for (int i = 0; i < Sprites_B4C.Length; i++) map.Add(old.Sprites_B4C[i], Sprites_B4C[i]);
+        for (int i = 0; i < Pictures_110C.Length; i++) map.Add(old.Pictures_110C[i], Pictures_110C[i]);
+        for (int i = 0; i < Emitters_85C.Length; i++) map.Add(old.Emitters_85C[i], Emitters_85C[i]);
+        map.Add(old.ParticleSprite_81C, ParticleSprite_81C);
+        map.Add(old.ParticleColours_83C, ParticleColours_83C);
+        map.Add(old.ParticleScales_844, ParticleScales_844);
+        map.Add(old.ParticleTurn_84C, ParticleTurn_84C);
+        map.Add(old.ParticleSpin_854, ParticleSpin_854);
+        foreach (var (now, was) in Effects(this).Zip(Effects(old))) map.Add(was, now);
+        map.Add(old.TextLine_120C, TextLine_120C);
+        map.Add(old.OneUp_4414, OneUp_4414);
+        MenuPage?[] pages(Oleg o) => [o.Pause_770, o.MainMenu_768, o.DisableAutosave_774, o.Quit_778, o.ScreenPosition_760, o.Extras_764, o.GameOver_76C,
+                                      o.Notice_77C, o.Notice_780, o.Notice_784, o.SaveChoices_79C, o.SaveSlots_7A0, o.Options_798, .. o.Levels_788];
+        foreach (var (now, was) in pages(this).Zip(pages(old))) map.Add(was, now);
+        return map;
     }
 
     // Amedo

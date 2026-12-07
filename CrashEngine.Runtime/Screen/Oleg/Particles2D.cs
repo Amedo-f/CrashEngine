@@ -33,6 +33,17 @@ public sealed class SlotPool<T> where T : struct
         Used_04 = 0;
     }
 
+    // Amedo 2026-12-06
+    public void CopyStateFrom(SlotPool<T> old)
+    {
+        Capacity_00 = old.Capacity_00;
+        Step_02 = old.Step_02;
+        Used_04 = old.Used_04;
+        Free_06 = old.Free_06;
+        Links_08 = (short[])old.Links_08.Clone();
+        Data_0C = (T[])old.Data_0C.Clone();
+    }
+
     // Amedo
     public void Reserve_1ACB88(int count)
     {
@@ -157,6 +168,22 @@ public class Emitter2D : IPlacedEmitter
     // Amedo
     public Emitter2D() => Count_38 = 1;
 
+    // Amedo 2026-12-06
+    public virtual void CopyStateFrom(Emitter2D old, WidgetMap map)
+    {
+        Pool_00.CopyStateFrom(old.Pool_00);
+        Size_14 = old.Size_14;
+        Spread_1C = old.Spread_1C;
+        Centre_24 = old.Centre_24;
+        Sprite_2C = map.Of(old.Sprite_2C, Sprite_2C);
+        Life_30 = old.Life_30;
+        Chance_34 = old.Chance_34;
+        Count_38 = old.Count_38;
+        Colours_3C = map.Of(old.Colours_3C, Colours_3C);
+        Scales_40 = map.Of(old.Scales_40, Scales_40);
+        Turns_44 = map.Of(old.Turns_44, Turns_44);
+    }
+
     // Amedo
     public void SetSprite_1AB5E8(Sprite? sprite, int capacity)
     {
@@ -267,6 +294,13 @@ public sealed class RadialEmitter2D : Emitter2D
 
     public Vector4 Colour_50;
 
+    // Amedo 2026-12-06
+    public override void CopyStateFrom(Emitter2D old, WidgetMap map)
+    {
+        base.CopyStateFrom(old, map);
+        if (old is RadialEmitter2D r) Colour_50 = r.Colour_50;
+    }
+
     protected override void Spawn(Vector2 p0, Vector2 p1) => Spawn_1A72F8(p0, p1);
 
     protected override void Update(float dt) => Update_1A7490(dt);
@@ -344,6 +378,13 @@ public sealed class RadialEmitter2D : Emitter2D
 public sealed class SparkleEffect : WidgetEffect
 {
     public readonly RadialEmitter2D Emitter_20 = new();
+
+    // Amedo 2026-12-06
+    public override void CopyStateFrom(WidgetEffect old, WidgetMap map)
+    {
+        base.CopyStateFrom(old, map);
+        if (old is SparkleEffect s) Emitter_20.CopyStateFrom(s.Emitter_20, map);
+    }
 
     public override WidgetEffect? Step(Vector2 p0, Vector2 p1, float dt, bool shown) => Step_178F68(dt, p0, p1);
 

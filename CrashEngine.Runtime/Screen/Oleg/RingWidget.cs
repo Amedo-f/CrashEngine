@@ -23,6 +23,18 @@ public sealed class RingWidget : AnimatedWidget
         Rings_90 = new Ring?[count];
     }
 
+    // Amedo 2026-12-06
+    public override void CopyStateFrom(Widget old, WidgetMap map)
+    {
+        base.CopyStateFrom(old, map);
+        if (old is not RingWidget r) return;
+        Count_88 = r.Count_88;
+        Segments_89 = r.Segments_89;
+        Sub_8A = r.Sub_8A;
+        Independent_8B = r.Independent_8B;
+        Link_8C = map.Of(r.Link_8C, Link_8C);
+    }
+
     // Amedo
     public Ring AddRing_25AAA0(int index, object? material)
     {
