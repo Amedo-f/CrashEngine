@@ -8,32 +8,40 @@ public sealed class WallHull
 {
     public Vector3[] Corners { get; } = new Vector3[4];
     public Vector4 Plane { get; private set; }
-    public Vector4[] Sides { get; } = new Vector4[4];
+    public Matrix4x4 Edges { get; private set; } // 2026-12-06
 
     public static WallHull Build_1EBCE0(in Vector3 c0, in Vector3 c1, in Vector3 c2, in Vector3 c3)
     {
         var w = new WallHull();
         w.Corners[0] = c0; w.Corners[1] = c1; w.Corners[2] = c2; w.Corners[3] = c3;
         w.Plane = GameMath.PlaneFromTriangle_185DC0(c0, c2, c1);
-        var center = (c0 + c1 + c2 + c3) * 0.25f;
-        var up = new Vector4(w.Plane.X, w.Plane.Y, w.Plane.Z, 0f);
+        float x = 0f, y = 0f, z = 0f; // 2026-12-06
+        foreach (var c in w.Corners) // 2026-12-06
+        {
+            x = GameMath.Ps2Add(x, c.X);
+            y = GameMath.Ps2Add(y, c.Y);
+            z = GameMath.Ps2Add(z, c.Z);
+        }
+        var middle = new Vector3(GameMath.Ps2Mul(x, 0.25f), GameMath.Ps2Mul(y, 0.25f), GameMath.Ps2Mul(z, 0.25f)); // 2026-12-06
+        var along = new Vector4(w.Plane.X, w.Plane.Y, w.Plane.Z, 1f); // 2026-12-06
+        Span<Vector4> planes = stackalloc Vector4[4]; // 2026-12-06
         for (int i = 0; i < 4; i++)
         {
-            GameMath.PlaneThroughEdge_186050(out var side, new Vector4(w.Corners[i], 1f), new Vector4(w.Corners[(i + 1) & 3], 1f), up);
-            if (Dot(side, center) < 0f) side = -side;
-            w.Sides[i] = side;
+            GameMath.PlaneThroughEdge_186050(out planes[i], new Vector4(w.Corners[i], 1f), new Vector4(w.Corners[(i + 1) & 3], 1f), along);
+            if (GameMath.PlaneSideOf_18D1D8(planes[i], middle) == 3) planes[i] = -planes[i]; // 2026-12-06
         }
+        w.Edges = new Matrix4x4(planes[0].X, planes[1].X, planes[2].X, planes[3].X, planes[0].Y, planes[1].Y, planes[2].Y, planes[3].Y, // 2026-12-06
+                                planes[0].Z, planes[1].Z, planes[2].Z, planes[3].Z, planes[0].W, planes[1].W, planes[2].W, planes[3].W);
         return w;
     }
 
+    // 2026-12-06
     public bool Contains_1EC0C8(Vector3 p)
     {
-        float d = Dot(Plane, p);
+        float d = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(Plane.X, p.X), GameMath.Ps2Mul(Plane.Y, p.Y)), GameMath.Ps2Mul(Plane.Z, p.Z)), Plane.W);
         if (!(d < 2f) || !(0f < d)) return false;
-        foreach (var s in Sides)
-            if (!(0f <= Dot(s, p))) return false;
-        return true;
+        if (GameMath.PlaneSideOf_18D1D8(Plane, p) != 1) return false;
+        var sides = GameMath.TransformByRows_18E530(Edges, new Vector4(p, 1f));
+        return 0f <= sides.X && 0f <= sides.Y && 0f <= sides.Z && 0f <= sides.W;
     }
-
-    private static float Dot(Vector4 pl, Vector3 p) => pl.X * p.X + pl.Y * p.Y + pl.Z * p.Z + pl.W;
 }

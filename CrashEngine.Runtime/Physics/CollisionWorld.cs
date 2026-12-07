@@ -9,12 +9,10 @@ using CrashEngine.Core;
 namespace CrashEngine.Runtime.Physics;
 
 // Amedo 2026-09-27
-public sealed class CollisionWorld
+public sealed partial class CollisionWorld
 {
     private const float Far = 1e30f;
-    private const float EdgeSlack = 0.1f;
 
-    private const int MaxLeaves = 256;
     private const float PlaneEpsilon = 5e-5f;
     private const float LengthEpsilon = 2.4999998e-09f;
 
@@ -127,84 +125,6 @@ public sealed class CollisionWorld
     public Surface SurfaceAt(int surface) =>
         surface >= 0 && surface < _surfaces.Length ? _surfaces[surface] : new Surface(0u, 1f, surface);
 
-    [ThreadStatic] private static List<int>? _leaves;
-
-    public int BoxQuery(Vector3 min, Vector3 max, uint mask, List<int> result, int limit = 0x400)
-    {
-        result.Clear();
-        if (_nodes.Length == 0) return 0;
-        var leaves = _leaves ??= new List<int>(16);
-        leaves.Clear();
-        CollectLeaves(0, min, max, leaves);
-        foreach (int g in leaves)
-        {
-            if (g < 0 || g >= _groups.Length) continue;
-            var (size, offset) = _groups[g];
-            for (int j = 0; j < size; j++)
-            {
-                int ti = offset + j;
-                if (ti < 0 || ti >= _tris.Length) continue;
-                var t = _tris[ti];
-                if ((SurfaceMask(t.Surface) & mask) == 0) continue;
-                if (!BoxTouchesTriangle(min, max, _verts[t.A], _verts[t.B], _verts[t.C])) continue;
-                result.Add(ti);
-                if (result.Count == limit) return result.Count;
-            }
-        }
-        return result.Count;
-    }
-
-    private void CollectLeaves(int index, Vector3 min, Vector3 max, List<int> leaves)
-    {
-        var node = _nodes[index];
-        if (node.First < 0)
-        {
-            if (leaves.Count < MaxLeaves) leaves.Add(~node.First);
-            return;
-        }
-        if (Overlap(min, max, _nodes[node.First].Min, _nodes[node.First].Max)) CollectLeaves(node.First, min, max, leaves);
-        if (Overlap(min, max, _nodes[node.Second].Min, _nodes[node.Second].Max)) CollectLeaves(node.Second, min, max, leaves);
-    }
-
-    private static bool BoxTouchesTriangle(in Vector3 min, in Vector3 max, in Vector3 v1, in Vector3 v2, in Vector3 v3)
-    {
-        if (!Overlap(Vector3.Min(Vector3.Min(v1, v2), v3), Vector3.Max(Vector3.Max(v1, v2), v3), min, max)) return false;
-        Plane(v1, v2, v3, out var n, out float w);
-        if (!BoxStraddles(min, max, n, w)) return false;
-        return !EdgeRejects(min, max, v1, v2, v3, n)
-            && !EdgeRejects(min, max, v2, v3, v1, n)
-            && !EdgeRejects(min, max, v3, v1, v2, n);
-    }
-
-    private static bool EdgeRejects(in Vector3 min, in Vector3 max, in Vector3 a, in Vector3 b, in Vector3 opposite, in Vector3 n)
-    {
-        if (!Plane(a, b, a + n, out var en, out float ew)) return false;
-        if (0f < GameMath.Dot(en, opposite) + ew) { en = -en; ew = -ew; }
-        return BoxOutside(min, max, en, ew);
-    }
-
-    private static bool BoxStraddles(in Vector3 min, in Vector3 max, in Vector3 n, float w)
-    {
-        int above = 0, below = 0;
-        for (int i = 0; i < 8; i++)
-        {
-            if (0f < GameMath.Dot(n, Corner(min, max, i)) + w) above++;
-            else below++;
-            if (above != 0 && below != 0) return true;
-        }
-        return false;
-    }
-
-    private static bool BoxOutside(in Vector3 min, in Vector3 max, in Vector3 n, float w)
-    {
-        for (int i = 0; i < 8; i++)
-            if (GameMath.Dot(n, Corner(min, max, i)) + w < 0f) return false;
-        return true;
-    }
-
-    private static Vector3 Corner(Vector3 min, Vector3 max, int i) =>
-        new((i & 1) != 0 ? min.X : max.X, (i & 2) != 0 ? min.Y : max.Y, (i & 4) != 0 ? min.Z : max.Z);
-
     public static bool Overlap(in Vector3 aMin, in Vector3 aMax, in Vector3 bMin, in Vector3 bMax) => // Amedo 2026-10-27
         !(bMax.X < aMin.X) && !(bMax.Y < aMin.Y) && !(bMax.Z < aMin.Z)
         && !(aMax.X < bMin.X) && !(aMax.Y < bMin.Y) && !(aMax.Z < bMin.Z);
@@ -304,90 +224,5 @@ public sealed class CollisionWorld
         return c.X * pos.X + c.Y * pos.Y + c.Z * pos.Z + w;
     }
 
-    public bool SegmentCast(Vector3 start, Vector3 end, uint mask, out Hit hit)
-    {
-        hit = new Hit { T = Far, Triangle = -1, Surface = -1 };
-        if (_nodes.Length > 0) Visit(0, start, end, mask, ref hit);
-        return hit.T < Far;
-    }
-
-    private void Visit(int index, Vector3 start, Vector3 end, uint mask, ref Hit best)
-    {
-        var node = _nodes[index];
-        if (node.First >= 0)
-        {
-            if (RayCrossesBox_1F9058(_nodes[node.First].Min, _nodes[node.First].Max, start, end)) Visit(node.First, start, end, mask, ref best);
-            if (RayCrossesBox_1F9058(_nodes[node.Second].Min, _nodes[node.Second].Max, start, end)) Visit(node.Second, start, end, mask, ref best);
-            return;
-        }
-        int g = ~node.First;
-        if (g < 0 || g >= _groups.Length) return;
-        var (size, offset) = _groups[g];
-        for (int i = size - 1; i >= 0; i--)
-        {
-            int ti = offset + i;
-            if (ti < 0 || ti >= _tris.Length) continue;
-            var t = _tris[ti];
-            if ((SurfaceMask(t.Surface) & mask) == 0) continue;
-            if (!SegmentTriangle(_verts[t.A], _verts[t.B], _verts[t.C], start, end, best.T, out var point, out float at)) continue;
-            best = new Hit { Point = point, T = at, Triangle = ti, Surface = t.Surface };
-        }
-    }
-
-    private static bool SegmentTriangle(in Vector3 v1, in Vector3 v2, in Vector3 v3, in Vector3 start, in Vector3 end, float bestT,
-                                        out Vector3 point, out float t)
-    {
-        point = default;
-        t = Far;
-        var e1 = v2 - v1;
-        var n = Vector3.Cross(e1, v3 - v1);
-        float nn = GameMath.LengthSquared(n);
-        if (!(nn > 0f)) return false;
-        var nu = n * (1f / MathF.Sqrt(nn));
-        float d = GameMath.Dot(nu, v1);
-        float ds = GameMath.Dot(start, nu) - d;
-        float de = GameMath.Dot(end, nu) - d;
-        if ((ds < 0f) == (de < 0f)) return false;
-        t = MathF.Abs(ds) / (MathF.Abs(ds) + MathF.Abs(de));
-        if (!(t < bestT)) return false;
-        point = start + (end - start) * t;
-        return Inside(n, e1, v1, point) && Inside(n, v3 - v2, v3, point) && Inside(n, v1 - v3, v1, point);
-    }
-
-    private static bool Inside(in Vector3 normal, in Vector3 edge, in Vector3 onEdge, in Vector3 point)
-    {
-        var inward = Vector3.Cross(normal, edge);
-        float len = GameMath.LengthSquared(inward);
-        if (!(len > 0f)) return false;
-        inward *= 1f / MathF.Sqrt(len);
-        return GameMath.Dot(inward, point) - GameMath.Dot(inward, onEdge) + EdgeSlack >= 0f;
-    }
-
-    // Amedo
-    private static bool RayCrossesBox_1F9058(in Vector3 min, in Vector3 max, in Vector3 p0, in Vector3 p1)
-    {
-        if (InBox(min, max, p0) || InBox(min, max, p1)) return true;
-        if ((p0.X < min.X && p1.X < min.X) || (p0.Y < min.Y && p1.Y < min.Y) || (p0.Z < min.Z && p1.Z < min.Z)) return false;
-        if ((max.X < p0.X && max.X < p1.X) || (max.Y < p0.Y && max.Y < p1.Y) || (max.Z < p0.Z && max.Z < p1.Z)) return false;
-        var d = p1 - p0;
-        for (int a = 0; a < 3; a++)
-        {
-            int b = a == 0 ? 1 : a == 1 ? 2 : 0, c = a == 0 ? 2 : a == 1 ? 0 : 1;
-            float s0 = p0[a], s1 = p1[a];
-            for (int j = 0; j < 2; j++)
-            {
-                if (s0 == s1) continue;
-                float plane = j == 0 ? min[a] : max[a];
-                if (!(s0 < plane && plane < s1) && !(s1 < plane && plane < s0)) continue;
-                float t = (plane - s0) / (s1 - s0);
-                if (!(0f <= t) || !(t < 1f)) continue;
-                var pt = p0 + d * t;
-                if (min[b] < pt[b] && pt[b] < max[b] && min[c] < pt[c] && pt[c] < max[c]) return true;
-            }
-        }
-        return false;
-    }
-
-    private static bool InBox(in Vector3 min, in Vector3 max, in Vector3 p) =>
-        p.X >= min.X && p.X <= max.X && p.Y >= min.Y && p.Y <= max.Y && p.Z >= min.Z && p.Z <= max.Z;
+    public bool SegmentCast(Vector3 start, Vector3 end, uint mask, out Hit hit) => CheckCollision_27F4E8(start, end, mask, false, out hit); // 2026-12-07
 }

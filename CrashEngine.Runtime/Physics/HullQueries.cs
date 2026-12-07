@@ -184,6 +184,13 @@ public static class HullQueries
     // Amedo 2026-10-05
     public static Vector4 PlaneFrom3_18D0A0(in Vector3 a, in Vector3 b, in Vector3 c)
     {
+        PlaneFrom3_18D0A0(a, b, c, out var plane); // 2026-12-07
+        return plane;
+    }
+
+    // 2026-12-07
+    public static bool PlaneFrom3_18D0A0(in Vector3 a, in Vector3 b, in Vector3 c, out Vector4 plane)
+    {
         // Amedo 2026-11-21
         var e1 = new Vector3(GameMath.Ps2Sub(b.X, a.X), GameMath.Ps2Sub(b.Y, a.Y), GameMath.Ps2Sub(b.Z, a.Z));
         var e2 = new Vector3(GameMath.Ps2Sub(c.X, a.X), GameMath.Ps2Sub(c.Y, a.Y), GameMath.Ps2Sub(c.Z, a.Z));
@@ -192,7 +199,8 @@ public static class HullQueries
         float q = GameMath.Ps2Div(1f, len);
         n = new Vector3(GameMath.Ps2Mul(n.X, q), GameMath.Ps2Mul(n.Y, q), GameMath.Ps2Mul(n.Z, q));
         float dot = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(n.X, a.X), GameMath.Ps2Mul(n.Y, a.Y)), GameMath.Ps2Mul(n.Z, a.Z));
-        return new Vector4(n, GameMath.Ps2Sub(0f, dot));
+        plane = new Vector4(n, GameMath.Ps2Sub(0f, dot)); // 2026-12-07
+        return 5e-5f < len; // 2026-12-07
     }
 
     [ThreadStatic] private static ConvexHull? _unitSpace;

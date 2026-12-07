@@ -52,16 +52,7 @@ public sealed class RigidConstraint
         var cr = new Vector3(l.Y * w.Z - l.Z * w.Y, l.Z * w.X - l.X * w.Z, l.X * w.Y - l.Y * w.X);
         float s = MathF.Sqrt(cr.X * cr.X + cr.Y * cr.Y + cr.Z * cr.Z);
         float c = l.X * w.X + l.Y * w.Y + l.Z * w.Z;
-        if (0f <= s)
-        {
-            s = MathF.Sqrt((1f - c) * 0.5f);
-            c = MathF.Sqrt(c * 0.5f + 0.5f);
-        }
-        else
-        {
-            s = MathF.Sqrt((1f - c) * 0.5f);
-            c = -MathF.Sqrt((c + 1f) * 0.5f);
-        }
+        GameMath.HalfAngleSinCos_18C488(ref s, ref c); // 2026-12-06
         var axis = cr * GameMath.InverseLength(cr) * s;
         var a = new Quaternion(axis, c);
         var b = new Quaternion(
@@ -112,7 +103,7 @@ public sealed class RigidConstraint
             float kb = Dot4(q, new Quaternion(A.X * ab - B.X, A.Y * ab - B.Y, A.Z * ab - B.Z, A.W * ab - B.W)) / (ab * ab - 1f);
             float ka = Dot4(q, A) - kb * ab;
             var r = new Quaternion(A.X * ka + B.X * kb, A.Y * ka + B.Y * kb, A.Z * ka + B.Z * kb, A.W * ka + B.W * kb);
-            q = 9.999999e-09f < Dot4(r, r) ? Scale(r, GameMath.QuatInvLength_11C0B8(r, 0f, 0f)) : A;
+            q = 9.999999e-09f < Dot4(r, r) ? Scale(r, GameMath.QuatInvLength_11C0B8(r, 0f, 1e-10f)) : A; // 2026-12-02
         }
         if ((Flags & 0x100) != 0) q = Limit_288938(q);
         return q;
@@ -120,7 +111,7 @@ public sealed class RigidConstraint
 
     private Quaternion Limit_288938(Quaternion q)
     {
-        float k = GameMath.QuatInvLength_11C0B8(Rest, 0f, 0f);
+        float k = GameMath.QuatInvLength_11C0B8(Rest, 0f, 1e-10f); // 2026-12-03
         var inverse = new Quaternion(-Rest.X * k, -Rest.Y * k, -Rest.Z * k, Rest.W * k);
         var rel = GameMath.Mul_18D558(inverse, q);
         int angle = GameMath.AxisAngle_186B50(ref rel, out var axis);

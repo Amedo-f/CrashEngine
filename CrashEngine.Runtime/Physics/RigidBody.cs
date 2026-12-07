@@ -124,6 +124,18 @@ public sealed class RigidBody
         Flags |= MomentumDirty | OrientationDirty;
     }
 
+    // 2026-12-04
+    public void SetMatrix_291460(Matrix4x4 m)
+    {
+        var rotation = Matrix4x4.Transpose(new Matrix4x4(m.M11, m.M12, m.M13, 0f,
+                                                          m.M21, m.M22, m.M23, 0f,
+                                                          m.M31, m.M32, m.M33, 0f,
+                                                          0f, 0f, 0f, 1f));
+        Orientation = Quaternion.CreateFromRotationMatrix(rotation);
+        World.M41 = m.M41; World.M42 = m.M42; World.M43 = m.M43;
+        Flags |= MomentumDirty | OrientationDirty;
+    }
+
     public void UpdateDerived()
     {
         if ((Flags & MomentumDirty) != 0)
@@ -418,7 +430,7 @@ public sealed class RigidBody
                 }
                 var pushWorld = Vector3.TransformNormal(push, World);
                 Correct(pushWorld);
-                var normal = pushed * GameMath.InverseLength(pushed);
+                var normal = push * GameMath.InverseLength(push); // 2026-12-03
                 if (IsEllipsoid) normal /= Ellipsoid;
                 normal = Vector3.TransformNormal(normal, World);
                 normal *= GameMath.InverseLength(normal);
@@ -505,7 +517,13 @@ public sealed class RigidBody
         var reach = new Vector3(Radius);
         var (hmin, hmax) = hull.Bounds(m);
         if (!CollisionWorld.Overlap(p - reach, p + reach, hmin, hmax)) return false;
-        if (IsEllipsoid) return false;
+        if (IsEllipsoid)
+        {
+            if (!HullQueries.EllipsoidHull_1FD178(hull, World, Radius * Ellipsoid, m, out push, out normal)) return false; // 2026-12-03
+            var back = Vector3.TransformNormal(push, GameMath.RigidInverse_18E808(World)); // 2026-12-03
+            contact = back * GameMath.InverseLength(back) * -Radius; // 2026-12-03
+            return true;
+        }
         var local = Vector3.Transform(p, GameMath.RigidInverse_18E808(m));
         if (!HullQueries.SphereHull_1FC818(Radius, hull, local, out var pushed)) return false;
         push = Vector3.TransformNormal(pushed, m);

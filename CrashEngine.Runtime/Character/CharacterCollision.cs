@@ -87,7 +87,8 @@ public sealed class CharacterCollision
     {
         normal = default;
         if (!TriangleListRayCast_2928E8(cache, from, to, out _, out hit, out var tri)) return false;
-        TrianglePlane(tri.A, tri.B, tri.C, out normal, out _);
+        var plane = CollisionWorld.TriangleNormal_13E588(tri); // 2026-12-07
+        normal = new Vector3(plane.X, plane.Y, plane.Z); // 2026-12-07
         return true;
     }
 
@@ -100,7 +101,7 @@ public sealed class CharacterCollision
         triangle = default;
         foreach (var tri in cache.Triangles)
         {
-            float at = CheckTriangleIntersection_2803D0(tri.A, tri.B, tri.C, from, to, out var hit);
+            float at = CollisionWorld.CheckTriangleIntersection_2803D0(tri.A, tri.B, tri.C, from, to, out var hit); // 2026-12-07
             if (!(at < Far) || !(at < best)) continue;
             best = at;
             point = hit;
@@ -109,26 +110,6 @@ public sealed class CharacterCollision
         t = best;
         return best < Far;
     }
-
-    private static float CheckTriangleIntersection_2803D0(Vector3 a, Vector3 b, Vector3 c, Vector3 from, Vector3 to, out Vector3 point) // Amedo
-    {
-        point = default;
-        var d = to - from;
-        var n = Vector3.Cross(b - a, c - a);
-        if (-1e-4f < GameMath.Dot(from - a, n) * GameMath.Dot(to - a, n)) return 1e30f;
-        var e0 = Vector3.Cross(d, b - a);
-        var e1 = Vector3.Cross(d, c - b);
-        var e2 = Vector3.Cross(d, a - c);
-        if (SameSide(GameMath.Dot(a - from, e0), GameMath.Dot(c - from, e0)) ||
-            SameSide(GameMath.Dot(b - from, e1), GameMath.Dot(a - from, e1)) ||
-            SameSide(GameMath.Dot(c - from, e2), GameMath.Dot(b - from, e2))) return 1e30f;
-        TrianglePlane(a, b, c, out var pn, out float pd);
-        float t = -(GameMath.Dot(pn, from) + pd) / GameMath.Dot(pn, d);
-        point = from + d * t;
-        return t;
-    }
-
-    private static bool SameSide(float x, float y) => (1e-4f < x && 1e-4f < y) || (x < -1e-4f && y < -1e-4f);
 
     internal static bool TrianglePlane(in Vector3 a, in Vector3 b, in Vector3 c, out Vector3 n, out float d)
     {
@@ -244,30 +225,38 @@ public sealed class CharacterCollision
     // Amedo 2026-09-27
     public void GatherBodies(IReadOnlyList<CharacterBody> bodies, Vector3 min, Vector3 max, ConvexHull shape)
     {
+        int solid = 0, nonSolid = 0; // 2026-12-02
+        foreach (var r in Solids)
+            if (r.NonSolid) nonSolid++;
+            else solid++;
         foreach (var body in bodies)
         {
             if (body.Sphere is { } sphere) // Amedo 2026-09-30
             {
-                if (32 <= Solids.Count) return;
+                if (32 <= solid) return; // 2026-12-02
                 var ball = Rent(0);
                 ball.Flags = Dynamic | 0x800;
                 ball.Owner = body.Owner;
                 ball.Sphere = sphere;
                 Solids.Add(ball);
+                solid++; // 2026-12-02
                 continue;
             }
+            if (body.Collidable && 32 <= solid) return; // 2026-12-02
             for (int k = 0; k < body.Parts.Count; k++)
             {
                 var (hull, m) = body.Parts[k];
                 var (bmin, bmax) = hull.Bounds(m);
                 if (!CollisionWorld.Overlap(min, max, bmin, bmax)) continue;
-                if (32 <= Solids.Count) return;
+                if (32 <= (body.Collidable ? solid : nonSolid)) break; // 2026-12-02
                 var rec = BuildHull(hull, m, shape, body.Owner, k);
                 if (!body.Collidable) // Amedo 2026-09-28
                 {
                     rec.Flags |= 0x80;
                     rec.NonSolid = true; // Amedo 2026-10-05
+                    nonSolid++; // 2026-12-02
                 }
+                else solid++; // 2026-12-02
                 Solids.Add(rec);
             }
         }
@@ -638,8 +627,8 @@ public sealed class CharacterCollision
             foreach (var q in r.Planes)
             {
                 if (!(0f <= Side(q, lastFree))) continue;
-                if (0.705f < q.Y) walkable++;
-                if (!(0.705f <= q.Y) || !(bestY < q.Y)) continue;
+                if (0.707f < q.Y) walkable++; // 2026-12-02
+                if (!(0.707f <= q.Y) || !(bestY < q.Y)) continue; // 2026-12-02
                 bestY = q.Y;
                 best = i;
                 normal = Xyz(q);
