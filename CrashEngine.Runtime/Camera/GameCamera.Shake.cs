@@ -32,15 +32,14 @@ public sealed partial class GameCamera
 
     private void NodeSyncPosition(uint node)
     {
-        if ((M.Q(node + 0x60) & 4) == 0) return;
-        M.Copy16(node + 0x40, node + 0x30);
-        M.Q(node + 0x60, M.Q(node + 0x60) & ~5UL);
+        LoadPlace(node).SyncPosition(); // 2026-12-07
+        StorePlace(node); // Amedo 2026-12-07
     }
 
     public void NodeSetMatrix_18AF40(uint node, Matrix4x4 m)
     {
-        M.M(node, m);
-        M.Q(node + 0x60, (M.Q(node + 0x60) & ~3UL) | 0xC);
+        LoadPlace(node).SetPlaceMatrix_18AF40(m); // 2026-12-07
+        StorePlace(node); // Amedo 2026-12-07
     }
 
     public void ShakeUpdate_26FB40(uint s)

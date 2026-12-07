@@ -26,7 +26,9 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
     private readonly List<(AgentLabAgent Agent, uint Node)> _zoneTargets = new(); // Amedo 2026-09-29
     private readonly uint _inst, _node, _c, _motion;
     private uint _comp, _c9; // Amedo 2026-10-30
-    private readonly Dictionary<CharacterController, (uint Comp, uint C9)> _cameras = new(ReferenceEqualityComparer.Instance); // Amedo 2026-10-30
+    private readonly record struct FollowKey(BaseTwinSection Section, uint Id); // Amedo 2026-12-04
+    private readonly Dictionary<FollowKey, uint> _cameras = new(); // Amedo 2026-12-04
+    private static FollowKey KeyOf(AgentLabAgent agent) => new(agent.Instance.Section, agent.Instance.Source.GetID()); // Amedo 2026-12-04
     private readonly uint _vehicle; // Amedo 2026-09-29
     private readonly List<uint> _overlapping = new();
     public IReadOnlyList<uint> OverlappingZones => _overlapping;
@@ -185,7 +187,7 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
     public Vector4 ShakeOffset => Memory.V(GameCamera.Shake);
     public Action<float, float>? Rumble { get; set; }
 
-    private RuntimeGameCamera(AgentLabWorld world, CharacterController c, Matrix4x4 crash, PlayerCameraValues? playerValues)
+    private RuntimeGameCamera(AgentLabWorld world, CharacterController c, AgentLabAgent player, Matrix4x4 crash, PlayerCameraValues? playerValues)
     {
         _world = world;
         Camera = new GameCamera(Memory, playerValues) { Collision = world.Collision }; // Amedo 2026-11-29
@@ -211,7 +213,7 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
         _comp = Camera.CreatePlayerCamera(_inst, _c);
         _bound = c; // Amedo
         _c9 = Camera.CameraComponent(Camera.Handle(_comp + 0x20));
-        _cameras[c] = (_comp, _c9); // Amedo 2026-10-30
+        _cameras[KeyOf(player)] = _comp; // Amedo 2026-12-04
         uint comp12 = Camera.Alloc(0x20, "crash comp12"); // Amedo 2026-09-29
         Memory.U(comp12 + 0x18, _c);
         Memory.U(_inst + 0xD8 + 0xC * 4, comp12);
@@ -236,13 +238,79 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
         Far = Memory.F(_c9 + 0x28);
     }
 
-    public void UpdatePlayerValues(PlayerCameraValues values) => Camera.UpdatePlayerValues(values, _cameras.Values.Select(v => v.Comp + 0x50)); // Amedo 2026-11-30
+    public void UpdatePlayerValues(PlayerCameraValues values) => Camera.UpdatePlayerValues(values, _cameras.Values.Select(comp => comp + 0x50)); // Amedo 2026-12-04
 
     public static RuntimeGameCamera? Create(AgentLabWorld world, PlayerCameraValues? playerValues = null)
     {
         if (world.PlayerCharacter is not { } c || world.Player is not { } player) return null;
-        return new RuntimeGameCamera(world, c, player.GameMatrix, playerValues); // Amedo 2026-11-29
+        return new RuntimeGameCamera(world, c, player, player.GameMatrix, playerValues); // Amedo 2026-12-04
     }
+
+    // 2026-12-04
+    public void LeftChunk_1729C8()
+    {
+        foreach (uint comp in _cameras.Values) ReleaseFollowed(comp);
+        _followed = null; // Amedo 2026-12-04
+    }
+
+    // 2026-12-04
+    private void ReleaseFollowed(uint comp)
+    {
+        uint obj = Camera.Handle(comp + 0x20);
+        if (obj == 0) return;
+        Camera.DestroyInstance_197328(obj);
+        Camera.RemoveReference_11C118(comp + 0x20);
+        Memory.U(comp + 0x20, 0);
+    }
+
+    // 2026-12-04
+    public void Step_17B3F8()
+    {
+        Camera.SetTime((uint)_world.NowTicks, 0); // Amedo 2026-12-04
+        foreach (var (key, comp) in _cameras.ToList())
+        {
+            if (_world.Find(key.Section, key.Id) is not { } agent || agent.Destroyed) // Amedo 2026-12-04
+            {
+                _cameras.Remove(key);
+                continue;
+            }
+            if (!agent.InChunk_A0 || Camera.Handle(comp + 0x20) != 0) continue; // Amedo 2026-12-04
+            RestartCamera(comp, agent);
+        }
+        if (_world.PlayerCharacter is { } c && _world.Player is { } player) Sync(c, player.GameMatrix); // Amedo 2026-12-04
+        for (int i = 0; i < _zoneTargets.Count; i++) // Amedo 2026-12-04
+        {
+            var (agent, node) = _zoneTargets[i];
+            if (_world.Find(agent.Instance.Section, agent.Instance.Source.GetID()) is { } now) _zoneTargets[i] = (now, node);
+        }
+        _bound = null; // Amedo 2026-12-04
+    }
+
+    // 2026-12-04
+    public void StepFollowNode_17B3F8(AgentLabAgent agent)
+    {
+        if (!agent.InChunk_A0 || !_cameras.TryGetValue(KeyOf(agent), out uint comp)) return;
+        Camera.SetTime((uint)_world.NowTicks, 0); // Amedo 2026-12-04
+        RestartCamera(comp, agent);
+        if (_world.PlayerCharacter is { } c && _world.Player is { } player) Sync(c, player.GameMatrix); // Amedo 2026-12-04
+    }
+
+    // 2026-12-04
+    private void RestartCamera(uint comp, AgentLabAgent agent)
+    {
+        if (agent.OwnCharacter is { } owner) Sync(owner, agent.GameMatrix); // Amedo 2026-12-04
+        Camera.RemoveReference_11C118(comp + 0x20); // 2026-12-04
+        Memory.U(comp + 8, Memory.U(GameCamera.TimeStruct + 4));
+        if (agent.Chunk?.Collision is { } collision) Camera.Collision = collision; // 2026-12-05
+        Camera.PlayerComponentInit_17B310(comp, _inst, _c);
+    }
+
+    // Amedo 2026-12-04
+    public uint ActiveCamera => Camera.Handle(Camera.G + 0x200);
+    public bool HasActiveCamera => ActiveCamera != 0;
+    public Matrix4x4 ActivePose => ActiveCamera is var a && a != 0 && a != Camera.Handle(_comp + 0x20) ? Memory.M(Memory.U(a + 8)) : ShownPose;
+    public float ActiveFov => ActiveCamera is var a && a != 0 && a != Camera.Handle(_comp + 0x20)
+        ? Memory.I(Camera.CameraComponent(a) + 0x1C) * 360f / 65536f : ShownFov;
 
     private void LoadZones(AgentLabWorld world)
     {
@@ -257,6 +325,14 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
         }
     }
 
+    // 2026-12-04
+    private static uint ZoneFlags_27DB90(uint header, uint act)
+    {
+        uint flags = header & 0xFF;
+        if (((header >> 12) & 1) != 0 || (act & 1) != 0) flags |= (uint)LayoutTrigger.CharacterFlag;
+        return flags | 0x40000u;
+    }
+
     private void AddZone(PS2AnyCamera cam, BaseTwinSection? instances)
     {
         uint zd = Camera.Alloc(0x90, "zone data");
@@ -266,7 +342,7 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
         m.U(zd + 0xC, AddSub(cam.MainCamera2));
         uint obj = Camera.Alloc(0x180, "zone object");
         var t = cam.CamTrigger;
-        m.U(obj + 0x18, (uint)LayoutTrigger.BaseFlags_1F5898(t.Header, (uint)t.ObjectActivatorMask) | 0x40000); // Amedo 2026-10-06
+        m.U(obj + 0x18, ZoneFlags_27DB90(t.Header, (uint)t.ObjectActivatorMask)); // 2026-12-04
         m.U(obj + 0x170, zd);
         m.V(obj + 0x40, new Vector4(t.Position.X, t.Position.Y, t.Position.Z, 1f));
         int count = 0; // Amedo 2026-09-29
@@ -616,11 +692,12 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
         bool cutscene = mode == AgentLabWorld.ModeCutscene || mode == AgentLabWorld.ModeCutsceneAlt || Camera.CameraIndex != 0;
         if (!play && !cutscene) return;
         Sync(c, player.GameMatrix);
-        if (!ReferenceEquals(c, _bound)) // Amedo
+        if (!ReferenceEquals(c, _bound)) // Amedo 2026-12-04
         {
             _bound = c;
-            SwitchCamera_177A90(c); // Amedo 2026-10-30
+            FollowNodeOf(player);
         }
+        if (_c9 == 0 || Camera.Handle(_comp + 0x20) == 0) return; // Amedo 2026-12-04
         Camera.SetTime((uint)_world.NowTicks, dtTicks);
         RequestZones_131320(c, player);
         if (play) PlayUpdate(pad, c);
@@ -628,28 +705,40 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
         FinishUpdate(Memory.U(Camera.Handle(_comp + 0x20) + 8));
     }
 
-    // Amedo 2026-11-11
-    public void SwitchPlayerCamera_177A90()
+    // Amedo 2026-12-04
+    private void FollowNodeOf(AgentLabAgent player)
     {
-        if (_world.PlayerCharacter is not { } c || _world.Player is not { } player || ReferenceEquals(c, _bound)) return;
-        Sync(c, player.GameMatrix);
-        _bound = c;
-        SwitchCamera_177A90(c);
+        var key = KeyOf(player);
+        if (!_cameras.TryGetValue(key, out uint comp))
+        {
+            comp = Camera.CreatePlayerCamera(_inst, _c);
+            _cameras[key] = comp;
+        }
+        _comp = comp;
+        _c9 = Camera.CameraComponent(Camera.Handle(_comp + 0x20));
+        Memory.U(_inst + 0xD8 + 0x16 * 4, _comp);
     }
 
-    // Amedo 2026-10-30
-    private void SwitchCamera_177A90(CharacterController c)
+    // Amedo 2026-12-04
+    public void SwitchPlayerCamera_177A90()
     {
-        if (!_cameras.TryGetValue(c, out var cam))
+        if (_world.PlayerCharacter is not { } c || _world.Player is not { } player) return;
+        Sync(c, player.GameMatrix);
+        _bound = c;
+        SwitchCamera_177A90(player);
+    }
+
+    // 2026-12-04
+    private void SwitchCamera_177A90(AgentLabAgent player)
+    {
+        FollowNodeOf(player);
+        if (Camera.Handle(_comp + 0x1A4) != _inst)
         {
-            uint comp = Camera.CreatePlayerCamera(_inst, _c);
-            cam = (comp, Camera.CameraComponent(Camera.Handle(comp + 0x20)));
-            _cameras[c] = cam;
+            Camera.RemoveReference_11C118(_comp + 0x1A4);
+            Memory.U(_comp + 0x1A4, Camera.HandleOf(_inst));
         }
-        (_comp, _c9) = cam;
-        Memory.U(_inst + 0xD8 + 0x16 * 4, _comp);
-        if (Camera.Handle(_comp + 0x1A4) != _inst) Memory.U(_comp + 0x1A4, Camera.HandleOf(_inst));
         uint obj = Camera.Handle(_comp + 0x20);
+        if (obj == 0) return;
         Camera.SetActiveCamera_177A90(obj);
         Camera.ShakeTarget_177A90(obj);
         FovDegrees = Memory.I(_c9 + 0x1C) * 360f / 65536f;
@@ -697,7 +786,7 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
 
     public void Warp(Matrix4x4 transform)
     {
-        Camera.CameraTransform_27B760(_c9, transform);
+        if (_c9 != 0 && Camera.Handle(_comp + 0x20) != 0) Camera.CameraTransform_27B760(_c9, transform); // Amedo 2026-12-04
         _pose *= transform; // Amedo 2026-10-02
         _prevPose *= transform; // Amedo 2026-11-14
     }

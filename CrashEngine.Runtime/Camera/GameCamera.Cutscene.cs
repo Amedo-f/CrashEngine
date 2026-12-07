@@ -34,6 +34,7 @@ public sealed partial class GameCamera
     public void SetActiveCamera_177A90(uint cameraObj)
     {
         if (Handle(G + 0x200) == cameraObj) return;
+        RemoveReference_11C118(G + 0x200); // 2026-12-04
         M.U(G + 0x200, cameraObj == 0 ? 0u : HandleOf(cameraObj));
     }
 
@@ -380,14 +381,14 @@ public sealed partial class GameCamera
 
     public void CutTargetTransform_27AF40(uint x, Matrix4x4 m)
     {
-        TransformQuat_1EFA40(m, x + 0x10);
-        TransformPoint_1E9A60(m, x + 0x20, true);
+        CarryQuat(m, x + 0x10);
+        CarryPoint(m, x + 0x20, true);
     }
 
     public void CutEyeTransform_27B9E8(uint y, Matrix4x4 m)
     {
-        TransformQuat_1EFA40(m, y + 0x10);
-        TransformPoint_1E9A60(m, y + 0x20, true);
+        CarryQuat(m, y + 0x10);
+        CarryPoint(m, y + 0x20, true);
     }
 
     public void CutFrame_27A720(uint d)
@@ -480,8 +481,8 @@ public sealed partial class GameCamera
             uint comp = Component_192118(player, 0x16);
             uint camObj = Handle(comp + 0x20);
             Controller_15E828(comp + 0x30, camObj, player, snap);
-            M.U(camObj + 4, M.U(camObj + 4) & 0xFFFDFFFF);
-            if (Handle(G + 0x200) != camObj) M.U(G + 0x200, camObj == 0 ? 0u : HandleOf(camObj));
+            if (camObj != 0) M.U(camObj + 4, M.U(camObj + 4) & 0xFFFDFFFF); // Amedo 2026-12-04
+            SetActiveCamera_177A90(camObj); // 2026-12-04
         }
         else if (cam == 4) Missing("0x1759B0 camera 4");
     }
@@ -693,7 +694,7 @@ public sealed partial class GameCamera
             M.U(G + 0x454, M.U(cmd + 0x38));
             return;
         }
-        float width = 2f * Tan_18B968(fov) / 1.3333334f;
+        float width = 2f * GameMath.Tan_18B968(fov) / 1.3333334f;
         uint o1 = M.U(d + 0x44), o2 = M.U(d + 0x48);
         var c0 = new Vector4(0f, 0f, 0f, 1f);
         var vert = new Vector4(0f, 0f, 0f, 1f);
@@ -714,7 +715,7 @@ public sealed partial class GameCamera
         float r = ShotRadius_110AF0(cmd, d, c0);
         int yaw = ShotYaw_111038(dist, r, cmd, d, b);
         int pitch = GameMath.FromValue_11BFA0(M.F(cmd + 0x10), 1);
-        var rot = GameMath.RotXYZ_183220(pitch, yaw, GameMath.FromValue_11BFA0(0f, 0), Missing);
+        var rot = GameMath.RotXYZ_183220(pitch, yaw, GameMath.FromValue_11BFA0(0f, 0));
         var off = GameMath.Rotate3_18E4B8(rot, new Vector4(0f, 0f, -dist, 1f));
         CutFrame_27A720(d);
         off = GameMath.Rotate3_18E4B8(M.M(d + 0x70), off);
@@ -723,13 +724,5 @@ public sealed partial class GameCamera
         M.V(x + 0x90, new Vector4(eye.X + back.X, eye.Y + back.Y, eye.Z + back.Z, 1f));
         M.V(y + 0x60, eye);
         M.U(G + 0x454, M.U(cmd + 0x38));
-    }
-
-
-    private static float Tan_18B968(int angle)
-    {
-        var (s, c) = GameMath.SinCos(GameMath.Ps2Mul(angle, GameMath.UnitToRad)); // Amedo 2026-11-21
-        if (c == 0f) return s <= 0f ? -1e30f : 1e30f;
-        return GameMath.Ps2Div(s, c);
     }
 }

@@ -82,7 +82,12 @@ public sealed partial class GameCamera
         fl = M.Q(x + 0x70);
         Vector4 off;
         if ((fl & 0x40000) != 0 || (fl & 0x90000) == 0x80000) off = M.V(x + 0xA0);
-        else off = GameMath.RotateByQuat_186D98(ToQ(M.V(x + 0x10)), M.V(x + 0xA0), false);
+        else
+        {
+            var rotation = ToQ(M.V(x + 0x10)); // 2026-12-06
+            off = GameMath.RotateByQuat_186D98(ref rotation, M.V(x + 0xA0), false); // 2026-12-06
+            M.V(x + 0x10, ToV(rotation)); // 2026-12-06
+        }
         M.F(x + 0xB0, M.F(x + 0xB0) + off.X);
         M.F(x + 0xB4, M.F(x + 0xB4) + off.Y);
         M.F(x + 0xB8, M.F(x + 0xB8) + off.Z);
@@ -113,25 +118,31 @@ public sealed partial class GameCamera
 
     private bool Same3(uint a, uint b) => M.F(a) == M.F(b) && M.F(a + 4) == M.F(b + 4) && M.F(a + 8) == M.F(b + 8);
 
+    private readonly ObjectPlace _nodePlace = new(); // Amedo 2026-12-07
+
+    // Amedo 2026-12-07
+    private ObjectPlace LoadPlace(uint node)
+    {
+        _nodePlace.Matrix = M.M(node);
+        _nodePlace.Position = M.V(node + 0x40);
+        _nodePlace.Rotation = M.V(node + 0x50);
+        _nodePlace.Bits = M.Q(node + 0x60);
+        return _nodePlace;
+    }
+
+    // Amedo 2026-12-07
+    private void StorePlace(uint node)
+    {
+        M.M(node, _nodePlace.Matrix);
+        M.V(node + 0x40, _nodePlace.Position);
+        M.V(node + 0x50, _nodePlace.Rotation);
+        M.Q(node + 0x60, _nodePlace.Bits);
+    }
+
     public void NodeRefresh_18AFA8(uint node)
     {
-        if ((M.Q(node + 0x60) & 2) != 0)
-        {
-            var q = M.V(node + 0x50);
-            float inv = 1f / (q.X * q.X + q.Y * q.Y + q.Z * q.Z + q.W * q.W);
-            q *= inv;
-            M.V(node + 0x50, q);
-            var m = GameMath.QuatToMatrix_18E620(ToQ(q));
-            var keep = M.V(node + 0x30);
-            M.M(node, m);
-            M.V(node + 0x30, keep);
-            M.Q(node + 0x60, M.Q(node + 0x60) & ~2UL);
-        }
-        if ((M.Q(node + 0x60) & 1) != 0)
-        {
-            M.Copy16(node + 0x30, node + 0x40);
-            M.Q(node + 0x60, M.Q(node + 0x60) & ~1UL);
-        }
+        LoadPlace(node).RotateAndTranslate_18AFA8(); // 2026-12-07
+        StorePlace(node); // Amedo 2026-12-07
     }
 
     public Vector4 TargetPoint_276C60(uint x, uint node)

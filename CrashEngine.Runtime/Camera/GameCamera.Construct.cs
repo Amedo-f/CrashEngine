@@ -34,6 +34,23 @@ public sealed partial class GameCamera
         return h;
     }
 
+    // 2026-12-04
+    public void RemoveReference_11C118(uint slot)
+    {
+        uint h = M.U(slot);
+        if (h == 0) return;
+        uint w = M.U(h + 4);
+        M.U(h + 4, (w & 0xFF000000) | (((w & 0xFFFFFF) - 1) & 0xFFFFFF));
+    }
+
+    // 2026-12-04
+    public void DestroyInstance_197328(uint obj)
+    {
+        uint h = M.U(obj + 0xB0);
+        if (h != 0) M.U(h, 0);
+        M.U(obj + 0xB0, 0);
+    }
+
     public void ComponentBase_191D98(uint c)
     {
         M.U(c, 0);
@@ -156,7 +173,12 @@ public sealed partial class GameCamera
             ulong fl = M.Q(x + 0x70);
             Vector4 off;
             if ((fl & 0x40000) != 0 || (fl & 0x90000) == 0x80000) off = M.V(x + 0xA0);
-            else off = GameMath.RotateByQuat_186D98(ToQ(M.V(x + 0x10)), M.V(x + 0xA0), false);
+            else
+            {
+                var rotation = ToQ(M.V(x + 0x10)); // 2026-12-06
+                off = GameMath.RotateByQuat_186D98(ref rotation, M.V(x + 0xA0), false); // 2026-12-06
+                M.V(x + 0x10, ToV(rotation)); // 2026-12-06
+            }
             M.F(x + 0xB0, M.F(x + 0xB0) + off.X);
             M.F(x + 0xB4, M.F(x + 0xB4) + off.Y);
             M.F(x + 0xB8, M.F(x + 0xB8) + off.Z);

@@ -149,7 +149,7 @@ public sealed partial class GameCamera
         int pitch = Wrap(M.I(y + 0x68) + M.I(y + 0x6C));
         int yaw = Wrap(yawSum);
         float dist = M.F(y + 0x158) + M.F(y + 0x15C) + M.F(y + 0x3B8);
-        var m = GameMath.RotXYZ_183220(pitch, yaw, GameMath.FromValue_11BFA0(0f, 0), Missing);
+        var m = GameMath.RotXYZ_183220(pitch, yaw, GameMath.FromValue_11BFA0(0f, 0));
         m.M41 = target.X; m.M42 = target.Y; m.M43 = target.Z; m.M44 = target.W;
         var eye = GameMath.Transform_18E4F0(m, new Vector4(0f, 0f, -dist, 1f));
         if ((M.Q(y + 0x40) & 0x2000) != 0) eye.Y = M.F(y + 0x24);
@@ -203,7 +203,7 @@ public sealed partial class GameCamera
         else
         {
             float keepY = M.F(y + 0x24);
-            var m = GameMath.RotXYZ_183220(pitchNew, yawNew, GameMath.FromValue_11BFA0(0f, 0), Missing);
+            var m = GameMath.RotXYZ_183220(pitchNew, yawNew, GameMath.FromValue_11BFA0(0f, 0));
             m.M41 = target.X; m.M42 = target.Y; m.M43 = target.Z; m.M44 = target.W;
             var eye = GameMath.Transform_18E4F0(m, new Vector4(0f, 0f, -dist, 1f));
             M.V(y + 0x20, eye);
@@ -218,7 +218,7 @@ public sealed partial class GameCamera
         var qShake = Quaternion.Identity;
         if (!GameMath.Parallel_18DE78(0.001f, to, from, out _))
             qShake = GameMath.Arc_1875E8(from, to);
-        var q = GameMath.Mul_18D558(GameMath.Euler_186780(pitchOut, yawOut, M.I(y + 0x3C8), Missing), qShake);
+        var q = GameMath.Mul_18D558(GameMath.Euler_186780(pitchOut, yawOut, M.I(y + 0x3C8)), qShake);
         var rot = GameMath.Slerp_187100(M.F(y + 0x394), ToQ(M.V(y + 0x10)), q);
         M.V(y + 0x10, ToV(rot));
         EyeLookLag_275120(y, y + 0x10);
@@ -251,7 +251,7 @@ public sealed partial class GameCamera
             var fwdE = GameMath.Rotate3_18E4B8(mEye, new Vector4(0f, 0f, 1f, 1f));
             fwdT.Y = 0f;
             fwdE.Y = 0f;
-            int ang = GameMath.AngleBetween_187EE0(fwdE, fwdT, 1);
+            int ang = GameMath.SignedAngleAboutY_18DDD0(fwdE, fwdT); // 2026-12-06
             cos = GameMath.Cos_18B8E8(ang); // Amedo 2026-11-21
             sin = GameMath.Sin_18B8C0(ang);
         }
@@ -324,18 +324,17 @@ public sealed partial class GameCamera
         rate = GameMath.Scale_15DE90(M.F(y + 0x388), M.I(0x30A640));
         yawLag = GameMath.Trunc(yawLag * rate * GameMath.UnitToRad);
         M.I(y + 0x2E4, M.I(y + 0x2E4) + yawLag);
-        var qYaw = GameMath.Euler_186780(GameMath.FromValue_11BFA0(0f, 0), M.I(y + 0x2E4), GameMath.FromValue_11BFA0(0f, 0), Missing);
+        var qYaw = GameMath.Euler_186780(GameMath.FromValue_11BFA0(0f, 0), M.I(y + 0x2E4), GameMath.FromValue_11BFA0(0f, 0));
         var r = GameMath.Mul_18D558(qYaw, ToQ(M.V(q)));
         M.V(q, ToV(NormalizeGuarded(r)));
-        var qPitch = GameMath.Euler_186780(M.I(y + 0x2E0), GameMath.FromValue_11BFA0(0f, 0), GameMath.FromValue_11BFA0(0f, 0), Missing);
+        var qPitch = GameMath.Euler_186780(M.I(y + 0x2E0), GameMath.FromValue_11BFA0(0f, 0), GameMath.FromValue_11BFA0(0f, 0));
         r = GameMath.Mul_18D558(ToQ(M.V(q)), qPitch);
         M.V(q, ToV(NormalizeGuarded(r)));
     }
 
     private static Quaternion NormalizeGuarded(Quaternion q)
     {
-        float l = q.X * q.X + q.Y * q.Y + q.Z * q.Z + q.W * q.W;
-        float k = 0f < l ? 1f / MathF.Sqrt(l) : 1f;
+        float k = GameMath.QuatInvLength_11C0B8(q, 0f, 1e-10f); // 2026-12-03
         return new Quaternion(q.X * k, q.Y * k, q.Z * k, q.W * k);
     }
 
