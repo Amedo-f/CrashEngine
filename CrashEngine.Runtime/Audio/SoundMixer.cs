@@ -57,6 +57,8 @@ public sealed class SoundMixer
         public bool StreamLoop = true; // Amedo 2026-09-28
         public int Group; // Amedo 2026-10-06
         public bool Send; // Amedo 2026-11-11
+        public SpuAdsr Env; // Amedo 2026-12-03
+        public bool HasEnv; // Amedo 2026-12-03
     }
 
     public const int CoreVoices = 24; // Amedo 2026-11-11
@@ -112,9 +114,9 @@ public sealed class SoundMixer
         for (int i = 0; i < VoiceCount; i++) _voices[i] = new Voice();
     }
 
-    public int Start(byte[] adpcm, int pitch, int volL, int volR, bool repeat = true, int group = 0, int key = 0) // Amedo 2026-11-11
+    public int Start(byte[] adpcm, int pitch, int volL, int volR, bool repeat = true, int group = 0, int key = 0, int adsrWord = -1) // Amedo 2026-12-03
     {
-        lock (_lock) return Claim(adpcm, pitch, volL, volR, false, repeat, group, key);
+        lock (_lock) return Claim(adpcm, pitch, volL, volR, false, repeat, group, key, adsrWord);
     }
 
     // Amedo 2026-11-11
@@ -194,7 +196,7 @@ public sealed class SoundMixer
         }
     }
 
-    private int Claim(byte[] adpcm, int pitch, int volL, int volR, bool stream, bool loop = true, int group = 0, int key = 0) // Amedo 2026-11-11
+    private int Claim(byte[] adpcm, int pitch, int volL, int volR, bool stream, bool loop = true, int group = 0, int key = 0, int adsrWord = -1) // Amedo 2026-12-03
     {
         int i = Alloc_1DF7A0(key);
         if (i >= 0)
@@ -214,6 +216,12 @@ public sealed class SoundMixer
             v.VolR = Math.Clamp(volR, 0, 0x3FFF);
             v.Group = group is >= 1 and <= 4 ? group : 0; // Amedo 2026-10-06
             v.Held = false; // Amedo
+            v.HasEnv = adsrWord >= 0; // Amedo 2026-12-03
+            if (v.HasEnv)
+            {
+                var (adsr1, adsr2) = SpuAdsr.FromCommand39(adsrWord);
+                v.Env.KeyOn(adsr1, adsr2);
+            }
             v.On = true;
             v.Serial = ++_serial & 0x3FFFFFF;
             DecodeBlock(v);
@@ -339,6 +347,12 @@ public sealed class SoundMixer
                     int gi = (v.Counter & 0xFF0) >> 2; // Amedo 2026-10-06
                     int s = ((Gauss[gi] * v.Oldest) >> 15) + ((Gauss[gi + 1] * v.Older) >> 15)
                           + ((Gauss[gi + 2] * v.Prev) >> 15) + ((Gauss[gi + 3] * v.Cur) >> 15);
+                    if (v.HasEnv) // Amedo 2026-12-03
+                    {
+                        bool alive = v.Env.Step();
+                        s = (s * v.Env.Level) >> 15;
+                        if (!alive) v.On = false;
+                    }
                     if (0 <= v.Fade)
                     {
                         s = s * v.Fade / FadeSamples;

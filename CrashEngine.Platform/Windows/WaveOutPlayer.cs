@@ -35,7 +35,7 @@ public sealed class WaveOutPlayer : ISoundStream // Amedo 2026-11-15
     private const uint WaveMapper = 0xFFFFFFFF;
     private const uint CallbackEvent = 0x00050000;
     private const int Done = 1;
-    private const int Buffers = 4;
+    private const int Buffers = 8; // Amedo 2026-12-02
     private const int Frames = 768;
 
     private readonly Action<short[], int> _render;

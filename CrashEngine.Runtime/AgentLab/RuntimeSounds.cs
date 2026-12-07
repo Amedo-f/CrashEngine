@@ -25,6 +25,7 @@ public sealed class RuntimeSounds : Screen.Oleg.IMenuSoundPlayer
         public int Key = -1, State, Category; // Amedo 2026-10-06
         public int Reverb; // Amedo 2026-11-11
         public bool Persistent;
+        public bool Unplaced; // Amedo 2026-12-03
         public PS2AnySound? Sound;
         public string Who = "";
     }
@@ -199,6 +200,29 @@ public sealed class RuntimeSounds : Screen.Oleg.IMenuSoundPlayer
         return Begin(s, id, p, l, r, "2D", who, category: category); // Amedo 2026-10-06
     }
 
+    // Amedo 2026-12-03
+    public int PlaySoundById_1E5580(ushort id, float volume, float pitch, string who, Func<bool>? alive = null, int category = 0)
+    {
+        if (Sound(id) is not { } s) return Miss(id, who);
+        Start2D(volume, BasePitchOf(s), pitch, out int l, out int r, out int p);
+        bool loops = Loops(s);
+        int h = Begin(s, id, p, l, r, $"2D{(loops ? ", looped sample played once" : "")}", who, repeat: false, category: category, key: ReverbKey_22EA78?.Invoke() ?? 0);
+        if (h >= 0 && loops && alive is not null) _tracked.Add(new Tracked { Handle = h, Id = id, Alive = alive });
+        return h;
+    }
+
+    // Amedo 2026-12-03
+    public int PlayUnplacedSoundById_1E56E8(ushort id, float volume, float pitch, string who, Func<bool> alive, int category = 0)
+    {
+        if (Sound(id) is not { } s) return Miss(id, who);
+        Start2D(volume, BasePitchOf(s), pitch, out int l, out int r, out int p);
+        int h = Begin(s, id, p, l, r, "2D tracked", who, category: category, key: ReverbKey_22EA78?.Invoke() ?? 0);
+        if (h < 0) return -1;
+        _nextKey = (_nextKey + 1) & 0x7FFFFFFF;
+        _tracked.Add(new Tracked { Handle = h, Id = id, Alive = alive, Key = _nextKey, Unplaced = true, Who = who });
+        return _nextKey;
+    }
+
     public int OutputMode_309AC8 { get; private set; } = 1; // Amedo
 
     // Amedo
@@ -249,7 +273,7 @@ public sealed class RuntimeSounds : Screen.Oleg.IMenuSoundPlayer
         for (int i = _tracked.Count - 1; 0 <= i; i--)
         {
             var t = _tracked[i];
-            if (t.Key != key || t.Alive is not null) continue;
+            if (t.Key != key || (t.Alive is not null && !t.Unplaced)) continue; // Amedo 2026-12-03
             if (0 <= t.Handle) Mixer.Stop(t.Handle);
             _tracked.RemoveAt(i);
         }
@@ -306,7 +330,7 @@ public sealed class RuntimeSounds : Screen.Oleg.IMenuSoundPlayer
 
     private int Begin(PS2AnySound s, ushort id, int pitch, int l, int r, string kind, string who, bool repeat = true, int category = 0, int key = 0) // Amedo 2026-11-11
     {
-        int h = Mixer.Start(s.Sound, pitch, l, r, repeat, Audio.SoundGroups.GroupOf_1E5DF0(category), key); // Amedo 2026-11-11
+        int h = Mixer.Start(s.Sound, pitch, l, r, repeat, Audio.SoundGroups.GroupOf_1E5DF0(category), key, (s.Param1 + 0x0D00) & 0xFFFF); // Amedo 2026-12-03
         if (h < 0)
         {
             Rejected++;

@@ -29,7 +29,6 @@ public sealed class RuntimeMusic
     private readonly Player[] _players = [new(), new(), new()];
     private readonly Player?[] _channels = new Player?[4];
     private readonly Request?[] _pending = new Request?[4];
-    private readonly (float L, float R, float T)?[] _playOnReady = new (float, float, float)?[4]; // Amedo
 
     public Action<string>? Log { get; set; }
     public Action<string, int, string>? Unimplemented { get; set; }
@@ -112,14 +111,14 @@ public sealed class RuntimeMusic
         _goldenBypass = false;
     }
 
-    public void Begin(int channel, int id, float volume, float volume2, float time, string who = "", bool autoStart = true, bool loop = true, int? category = null) // Amedo 2026-10-06
+    public bool Begin(int channel, int id, float volume, float volume2, float time, string who = "", bool autoStart = true, bool loop = true, int? category = null) // Amedo 2026-10-06
     {
-        if (_music is null || channel is < 0 or > 3) return;
+        if (_music is null || channel is < 0 or > 3) return false;
         if (channel == 0 && !_goldenBypass && GoldenPlaying && id != GoldenTrack && GoldenInvincible?.Invoke() == true) // Amedo 2026-10-04
         {
             _goldenSave = new Request(id, volume, volume2, time, $"{who} (after golden)", autoStart, loop);
             Log?.Invoke($"[music {Clock?.Invoke() ?? 0:0.00}s] track {id} by {who} saved for after the golden Aku Aku");
-            return;
+            return true;
         }
         var free = _players.FirstOrDefault(p => p.State == Free);
         if (channel == 0) time = id is 7 or 0x1E ? 0f : id is 0x3D or 0x3E ? 1f : 3f;
@@ -139,7 +138,7 @@ public sealed class RuntimeMusic
             if (cur.Id == id)
             {
                 Ramp(cur, volume, volume2, req.Time);
-                return;
+                return true;
             }
             if (channel == 1)
             {
@@ -152,14 +151,15 @@ public sealed class RuntimeMusic
                 if (free is null)
                 {
                     _pending[channel] = req;
-                    return;
+                    return true;
                 }
                 target = free;
             }
         }
-        if (target is null) return;
+        if (target is null) return false;
         _channels[channel] = target;
         Start(target, req);
+        return true;
     }
 
     public void End(int channel, float time)
@@ -169,18 +169,21 @@ public sealed class RuntimeMusic
     }
 
     // Amedo
-    public void Reset_29DD48(int channel)
+    public void StopCutsceneMusic_29E390(int channel)
     {
         if (channel is < 0 or > 3) return;
         _pending[channel] = null;
         if (_channels[channel] is not { } p) return;
         StopNow(p);
         _channels[channel] = null;
-        Log?.Invoke($"[music {Clock?.Invoke() ?? 0:0.00}s] channel {channel} stopped (0x29DD48)");
+        Log?.Invoke($"[music {Clock?.Invoke() ?? 0:0.00}s] channel {channel} stopped (0x29E390)");
     }
 
     // Amedo 2026-09-28
     public bool IsReady(int channel) => channel is >= 0 and <= 3 && _channels[channel] is { State: Ready };
+
+    // 2026-12-03
+    public bool IsPlaying_1E5310(int channel) => channel is >= 0 and <= 3 && _channels[channel] is { State: >= Ready and <= Silent, Held: null };
 
     // Amedo 2026-09-28
     public bool Play(int channel, float volume, float volume2, float time)
@@ -197,7 +200,16 @@ public sealed class RuntimeMusic
         p.TargetL = volume;
         p.TargetR = volume2;
         p.Time = time;
-        p.State = Prepare;
+        p.CurL = p.CurR = 0f; // 2026-12-03
+        p.StartL = p.StartR = 0f; // 2026-12-03
+        if (time <= 0f) // 2026-12-03
+        {
+            p.CurL = volume;
+            p.CurR = volume2;
+            p.State = Playing;
+        }
+        else p.State = FadeIn; // 2026-12-03
+        Apply(p); // 2026-12-03
         Log?.Invoke($"[music {Clock?.Invoke() ?? 0:0.00}s] play ready track {p.Id} vol {volume:0.###}");
         return true;
     }
@@ -220,25 +232,7 @@ public sealed class RuntimeMusic
             _channels[ch] = p;
             Start(p, req);
             _pending[ch] = null;
-            if (_playOnReady[ch] is { } queued && IsReady(ch)) // Amedo
-            {
-                _playOnReady[ch] = null;
-                Play(ch, queued.L, queued.R, queued.T);
-            }
         }
-    }
-
-    // Amedo
-    public bool PlaySpeech_29E088(int channel, float volume, float volume2, float time)
-    {
-        if (channel is < 0 or > 3) return false;
-        if (Play(channel, volume, volume2, time))
-        {
-            _playOnReady[channel] = null;
-            return true;
-        }
-        if (_pending[channel] is not null) _playOnReady[channel] = (volume, volume2, time);
-        return false;
     }
 
     public void StopAll()
@@ -247,7 +241,6 @@ public sealed class RuntimeMusic
         foreach (var p in _players) StopNow(p);
         Array.Clear(_channels);
         Array.Clear(_pending);
-        Array.Clear(_playOnReady); // Amedo
     }
 
     // Amedo
