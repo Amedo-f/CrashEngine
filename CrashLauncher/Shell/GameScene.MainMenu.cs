@@ -53,7 +53,6 @@ public sealed partial class GameScene
             if (ImGui.MenuItem("New Game Mode", null, _browser.IsNewGame)) ToggleNewGame();
             if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(LevelBrowserScene.NewGameHelp);
         }
-        if (ImGui.MenuItem("Close Project")) LeaveScene(() => ProjectCreator.Close(_scriptOut));
         ImGui.EndDisabled();
     }
 
@@ -119,6 +118,8 @@ public sealed partial class GameScene
             _showTriggerTransplantLevelPicker = true;
         }
         ImGui.Separator();
+        if (ImGui.MenuItem("Trigger")) AddTriggerHere(); // Amedo 2026-12-02
+        if (ImGui.MenuItem("Camera Trigger")) AddCameraTriggerHere(); // Amedo 2026-12-02
         if (ImGui.MenuItem("Position")) AddPositionHere(); // Amedo 2026-11-20
         if (ImGui.MenuItem("AI Position")) AddAiPositionAt(System.Numerics.Vector3.Zero);
     }

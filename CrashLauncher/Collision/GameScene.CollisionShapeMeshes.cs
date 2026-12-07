@@ -26,6 +26,7 @@ public sealed partial class GameScene : Scene
         var old = rdr.Mesh;
         rdr.Mesh = build(Engine.Instance.GL);
         rdr.OwnsMesh = true;
+        if (e.Get<CrashEngine.Importer.CollisionEdgeRenderer>() is { } edges) edges.Mesh = rdr.Mesh; // Amedo 2026-12-01
         if (old is not null && old != _cubeMesh) old.Dispose();
     }
 

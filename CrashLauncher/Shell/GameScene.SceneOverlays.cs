@@ -105,6 +105,7 @@ public sealed partial class GameScene : Scene
 			ImDrawListPtr backgroundDrawList = ImGui.GetBackgroundDrawList();
 			foreach (CubeEntry cube in _cubes)
 			{
+				if (!cube.Renderer.Enabled) continue; // Amedo 2026-12-01
 				System.Numerics.Vector3 world = cube.Ent.Transform.World.Translation + new System.Numerics.Vector3(0f, 2.3f, 0f);
 				if (WorldToScreen(world, ViewW, ViewH, out var screen6))
 				{

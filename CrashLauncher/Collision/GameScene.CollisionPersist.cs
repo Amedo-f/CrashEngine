@@ -262,6 +262,7 @@ public sealed partial class GameScene
         }
 
         if (restored > 0) _browser.Log($"Collision markers: restored {restored} editable collision shape(s).");
+        if (restored > 0 && fromSavedEdits) RedrawLevelCollision(chunkRoot); // Amedo 2026-12-01
     }
 
     // Amedo 2026-11-22

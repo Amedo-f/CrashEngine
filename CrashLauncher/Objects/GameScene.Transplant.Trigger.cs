@@ -139,15 +139,20 @@ public sealed partial class GameScene : Scene
                 var trigSec = layout.GetItem<BaseTwinSection>((uint)TwinConstants.LAYOUT_TRIGGERS_SECTION);
                 if (trigSec is not null) { destTrigSection = trigSec; destLayout = layout; break; } // Amedo 2026-11-29
             }
+            var rec = new LayoutEditRecorder(); // Amedo 2026-12-02
             if (destTrigSection is null)
             {
                 if (fallbackLayout is null) { _browser.Log("Add Trigger: this level has no layout section to add to."); return; }
-                destTrigSection = new BaseTwinSection();
-                destTrigSection.SetID((uint)TwinConstants.LAYOUT_TRIGGERS_SECTION);
-                fallbackLayout.AddItem(destTrigSection);
+                var made = new BaseTwinSection(); // Amedo 2026-12-02
+                made.SetID((uint)TwinConstants.LAYOUT_TRIGGERS_SECTION);
+                fallbackLayout.AddItem(made);
+                var madeIn = fallbackLayout; // Amedo 2026-12-02
+                rec.Changed(() => madeIn.RemoveItem(made), () => madeIn.AddItem(made)); // Amedo 2026-12-02
+                destTrigSection = made; // Amedo 2026-12-02
                 destLayout = fallbackLayout; // Amedo 2026-11-29
                 _browser.Log("Add Trigger: this level had no Triggers section at all — created one.");
             }
+            rec.Section(destTrigSection); // Amedo 2026-12-02
 
             var spawnPos = _camera?.Transform.Position ?? Vector3.Zero;
             var newTrig = new PS2AnyTrigger();
@@ -171,15 +176,13 @@ public sealed partial class GameScene : Scene
 
             if (_triggersRoot is not null)
             {
-                var e = new Entity($"Trigger_{newTrig.GetID():X4}");
-                e.Transform.Position = new Vector3(newTrig.Trigger.Position.X, newTrig.Trigger.Position.Y, newTrig.Trigger.Position.Z);
-                e.Transform.Scale    = new Vector3(MathF.Max(newTrig.Trigger.Scale.X, 0.05f), MathF.Max(newTrig.Trigger.Scale.Y, 0.05f), MathF.Max(newTrig.Trigger.Scale.Z, 0.05f));
-                var rdr = e.Add(new DirectCubeRenderer { Mesh = _boxZoneMesh, Color = new Vector4(0.55f, 0.8f, 1f, 0.35f) }); // Amedo 2026-11-29
-                rdr.Mat.AlphaBlend = true;
+                EnsureBoxZoneMesh(Engine.Instance.GL); // Amedo 2026-12-02
+                var e = MakeBoxMarker(_triggersRoot, $"Trigger_{newTrig.GetID():X4}", newTrig.Trigger.Position, newTrig.Trigger.Scale, TriggerMarkerColor, rotation: newTrig.Trigger.Rotation); // Amedo 2026-12-02
                 e.Add(new CrashEngine.Importer.TriggerMarker { Source = newTrig, Layout = destLayout }); // Amedo 2026-11-29
-                _triggersRoot.AddChild(e);
-                _triggersRoot.Active = _showTriggers;
-                SelectClicked(e, false);
+                rec.Added(_triggersRoot, e); // Amedo 2026-12-02
+                _undoStack.Push(rec.Finish(e)); // Amedo 2026-12-02
+                _triggersRoot.Active = true; _showTriggers = true; // Amedo 2026-12-02
+                SelectNewZone(e); // Amedo 2026-12-02
             }
 
             var msgList = string.Join(",", newTrig.TriggerMessages.Where(m => m != 0));

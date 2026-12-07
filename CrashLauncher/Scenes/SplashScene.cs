@@ -9,7 +9,6 @@ namespace CrashLauncher;
 public sealed class SplashScene : Scene
 {
     private readonly CrashProject _project;
-    private readonly string _scriptOut;
     private readonly CancellationTokenSource _cts = new();
     private readonly ManualResetEventSlim _gate = new(true);
     private Texture2D? _art, _logo;
@@ -18,11 +17,7 @@ public sealed class SplashScene : Scene
     private volatile string? _error;
     private volatile bool _done;
 
-    public SplashScene(CrashProject project, string scriptOut)
-    {
-        _project = project;
-        _scriptOut = scriptOut;
-    }
+    public SplashScene(CrashProject project) => _project = project; // Amedo 2026-12-04
 
     protected override void Build()
     {
@@ -37,7 +32,7 @@ public sealed class SplashScene : Scene
                 ProjectCreator.Build(_project, s => { _step = s; Console.WriteLine(s); }, p => _progress = p, _cts.Token, _gate);
                 _done = true;
             }
-            catch (OperationCanceledException) { _error = "Cancelled. The project keeps what was unpacked; finish it later from the start screen."; }
+            catch (OperationCanceledException) { _error = "Cancelled. The project keeps what was unpacked; finish it later from the Hub."; }
             catch (Exception ex) { _error = $"ERROR: {ex.Message}"; }
         });
     }
@@ -82,11 +77,7 @@ public sealed class SplashScene : Scene
         {
             if (ImGui.Button("Cancel", new Vector2(130f, 28f))) _cts.Cancel();
         }
-        else if (ImGui.Button("Back", new Vector2(130f, 28f)))
-        {
-            Engine.Instance.SetTitleDetail("");
-            Engine.Instance.ActiveScene = new ProjectSetupScene(_scriptOut);
-        }
+        else if (ImGui.Button("Back", new Vector2(130f, 28f))) ProjectCreator.Close(); // Amedo 2026-12-04
         ImGui.End();
     }
 

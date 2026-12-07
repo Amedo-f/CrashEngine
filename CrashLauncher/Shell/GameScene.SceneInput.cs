@@ -20,6 +20,7 @@ public sealed partial class GameScene : Scene
 				_glueSource = null;
 				_glueAxisLock = -1;
 			}
+			else ClearCollisionFaceSelection(); // Amedo 2026-12-02
 		}
 		if (_glueMode && !TextTyping) // Amedo 2026-10-01
 		{
@@ -146,10 +147,18 @@ public sealed partial class GameScene : Scene
 					Entity hit = HitTestCameraIcons(mousePosition, width, height)
 						?? ((_camera != null) ? RaycastScene(mousePosition, width, height) : null);
 					bool additive = Input.KeyHeld(Key.ShiftLeft) || Input.KeyHeld(Key.ShiftRight);
-					SelectClicked(hit, additive);
-					if (_selected != null)
+					if (hit is not null && hit.Has<CrashEngine.Importer.CollisionMesh>() && _lastCollisionFaceHit >= 0) // Amedo 2026-12-02
 					{
-						_revealSelectionInTree = true;
+						SelectCollisionFace(_lastCollisionFaceHit, additive);
+					}
+					else
+					{
+						if (!additive) ClearCollisionFaceSelection(); // Amedo 2026-12-02
+						SelectClicked(hit, additive);
+						if (_selected != null)
+						{
+							_revealSelectionInTree = true;
+						}
 					}
 				}
 			}
@@ -232,7 +241,8 @@ public sealed partial class GameScene : Scene
 		}
 		if (!TextTyping && Input.KeyDown(Key.Delete)) // Amedo 2026-11-19
 		{
-			DeleteSelected();
+			if (_selectedFaces.Count > 0) { if (_showCollision) DeleteSelectedCollisionFaces(); } // Amedo 2026-12-02
+			else DeleteSelected();
 		}
 	}
 }

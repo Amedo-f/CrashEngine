@@ -300,9 +300,13 @@ public sealed partial class GpuMesh : IDisposable, IGpuResource // Amedo 2026-09
         GpuStats.Triangles += (_useElements ? IndexCount : VertexCount) / 3 * count;
     }
 
-    public bool RaycastTriangles(Vector3 orig, Vector3 dir, out float t)
+    public bool RaycastTriangles(Vector3 orig, Vector3 dir, out float t) => RaycastTriangles(orig, dir, out t, out _);
+
+    // Amedo 2026-12-02
+    public bool RaycastTriangles(Vector3 orig, Vector3 dir, out float t, out int triangle)
     {
         t = float.MaxValue;
+        triangle = -1;
         bool hit = false;
         if (RaycastPositions is not { } pos || RaycastIndices is not { } idx) return false;
 
@@ -322,7 +326,7 @@ public sealed partial class GpuMesh : IDisposable, IGpuResource // Amedo 2026-09
             float v = GameMath.Dot(dir, q) * invDet;
             if (v < 0f || u + v > 1f) continue;
             float tri = GameMath.Dot(e2, q) * invDet;
-            if (tri > eps && tri < t) { t = tri; hit = true; }
+            if (tri > eps && tri < t) { t = tri; hit = true; triangle = i / 3; }
         }
         return hit;
     }

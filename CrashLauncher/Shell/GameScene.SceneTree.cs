@@ -35,7 +35,8 @@ public sealed partial class GameScene : Scene
             _ => e.Components.Count > 0 ? " [•]" : "",
         };
 
-        bool hasChildren = e.Children.Count > 0;
+        var faceGroup = e.Get<CollisionSurfaceGroup>(); // Amedo 2026-12-02
+        bool hasChildren = e.Children.Count > 0 || faceGroup is { Triangles.Length: > 0 };
         var flags = ImGuiTreeNodeFlags.OpenOnArrow | ImGuiTreeNodeFlags.SpanAvailWidth;
         if (!hasChildren) flags |= ImGuiTreeNodeFlags.Leaf | ImGuiTreeNodeFlags.NoTreePushOnOpen;
         if (isSel)        flags |= ImGuiTreeNodeFlags.Selected;
@@ -99,6 +100,7 @@ public sealed partial class GameScene : Scene
         {
             foreach (var child in e.Children)
                 DrawEntityNode(child);
+            if (faceGroup is not null) DrawCollisionFaceList(faceGroup); // Amedo 2026-12-02
             ImGui.TreePop();
         }
 
@@ -156,12 +158,18 @@ public sealed partial class GameScene : Scene
 					_treeRevealAncestors.Add(parent);
 				}
 			}
+			if (_revealFaceInTree && FaceGroupEntity(_primaryFace) is { } faceGroupEntity) // Amedo 2026-12-02
+			{
+				_revealSelectionInTree = true;
+				for (Entity? p = faceGroupEntity; p != null; p = p.Parent) _treeRevealAncestors.Add(p);
+			}
 			_treeVisibleOrder.Clear();
 			foreach (Entity root in base.Roots)
 			{
 				DrawEntityNode(root);
 			}
 			_revealSelectionInTree = false;
+			_revealFaceInTree = false; // Amedo 2026-12-02
 		}
 		ImGui.EndChild();
 		ImGui.End();

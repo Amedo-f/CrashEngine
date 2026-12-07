@@ -107,43 +107,9 @@ public sealed class CrashProject
         System.IO.Path.Combine(AppContext.BaseDirectory, "recent_projects.txt");
 
     // Amedo 2026-11-12
-    public static List<string> GetRecents()
-    {
-        CrashEngine.Install.RecentProjects.ImportLegacy(RecentsFile);
-        return CrashEngine.Install.RecentProjects.Get().Take(10).ToList();
-    }
-
-    // Amedo 2026-11-12
     public static void AddRecent(string projectPath)
     {
         CrashEngine.Install.RecentProjects.ImportLegacy(RecentsFile);
         CrashEngine.Install.RecentProjects.Add(projectPath);
-    }
-
-
-    public static List<CrashProject> FindIncompleteProjects()
-    {
-        var result = new List<CrashProject>();
-        var root = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "CrashEngineProjects");
-        if (!Directory.Exists(root)) return result;
-
-        foreach (var dir in Directory.GetDirectories(root))
-        {
-            var tson = Directory.GetFiles(dir, "*.tson").FirstOrDefault();
-            if (tson is null) continue;
-            try
-            {
-                var p = JsonSerializer.Deserialize<CrashProject>(File.ReadAllText(tson));
-                if (p is not null && !p.Completed) result.Add(p);
-            }
-            catch {  }
-        }
-        return result;
-    }
-
-    public static void DeleteProject(string projectPath)
-    {
-        if (Directory.Exists(projectPath)) Directory.Delete(projectPath, recursive: true);
     }
 }

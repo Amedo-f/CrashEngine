@@ -58,12 +58,11 @@ public sealed partial class GameScene : Scene
             iconRdr.Mat.BillboardRender = true;
             iconRdr.Mat.Culling         = Material.CullMode.Both;
             iconRdr.Mat.DepthWrite      = false;
-            iconRdr.Mat.IgnoreDepthTest = true;
         }
         else
         {
             var fillRdr = ent.Add(new DirectCubeRenderer { Mesh = _cubeMesh, Color = new Vector4(tint.X, tint.Y, tint.Z, 0.85f) });
-            fillRdr.Mat.AlphaBlend = true; fillRdr.Mat.DepthWrite = false; fillRdr.Mat.IgnoreDepthTest = true;
+            fillRdr.Mat.AlphaBlend = true; fillRdr.Mat.DepthWrite = false; // Amedo 2026-12-02
         }
         return ent;
     }

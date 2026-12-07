@@ -55,9 +55,11 @@ public sealed partial class GameScene : Scene
         float   bestT = float.MaxValue;
         Entity? bestCollision  = null;
         float   bestCollisionT = float.MaxValue;
+        _lastCollisionFaceHit = -1; // Amedo 2026-12-02
 
         foreach (var c in _cubes)
         {
+            if (!c.Renderer.Enabled) continue; // Amedo 2026-12-01
             var p  = c.Ent.Transform.Position;
             var mn = p + new Vector3(-1f, 0f, -1f);
             var mx = p + new Vector3( 1f, 2f,  1f);
@@ -80,9 +82,16 @@ public sealed partial class GameScene : Scene
                 void CheckMesh(Entity m)
                 {
                     var mr = m.Get<CrashEngine.Importer.MeshRenderer>();
-                    if (mr is not null && RaycastMeshRenderer(mr, orig, dir, out float wt))
+                    if (mr is not null && RaycastMeshRenderer(mr, orig, dir, out float wt, out int hitTri))
                     {
-                        if (isCollision) { if (wt < bestCollisionT) { bestCollisionT = wt; bestCollision = e; } }
+                        if (isCollision)
+                        {
+                            if (wt < bestCollisionT)
+                            {
+                                bestCollisionT = wt; bestCollision = e;
+                                _lastCollisionFaceHit = m.Get<CrashEngine.Importer.CollisionSurfaceGroup>() is { } g && hitTri >= 0 && hitTri < g.Triangles.Length ? g.Triangles[hitTri] : -1; // Amedo 2026-12-02
+                            }
+                        }
                         else             { if (wt < bestT)          { bestT          = wt; best          = e; } }
                     }
                     foreach (var mc in m.Children) CheckMesh(mc);
@@ -148,16 +157,17 @@ public sealed partial class GameScene : Scene
         return bestCollision ?? best;
     }
 
-    private static bool RaycastMeshRenderer(CrashEngine.Importer.MeshRenderer mr, Vector3 worldOrig, Vector3 worldDir, out float worldT)
+    private static bool RaycastMeshRenderer(CrashEngine.Importer.MeshRenderer mr, Vector3 worldOrig, Vector3 worldDir, out float worldT, out int triangle)
     {
         worldT = float.MaxValue;
+        triangle = -1;
         if (mr.Mesh is null || mr.Entity is null) return false;
         var world = mr.Entity.Transform.World;
         if (!Matrix4x4.Invert(world, out var inv)) return false;
 
         var localOrig = Vector3.Transform(worldOrig, inv);
         var localDir  = Vector3.TransformNormal(worldDir, inv);
-        if (!mr.Mesh.RaycastTriangles(localOrig, localDir, out float localT)) return false;
+        if (!mr.Mesh.RaycastTriangles(localOrig, localDir, out float localT, out triangle)) return false;
 
         var worldHit = Vector3.Transform(localOrig + localDir * localT, world);
         worldT = Vector3.Distance(worldOrig, worldHit);

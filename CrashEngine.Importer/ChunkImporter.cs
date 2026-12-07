@@ -19,7 +19,6 @@ namespace CrashEngine.Importer;
 public static class ChunkImporter
 {
     private const float INV_SCALE = 1f;
-    public const string CollisionEdgesName = "collision_edges"; // Amedo 2026-11-20
     public static bool KeepDiscGraphics { get; set; } = true; // Amedo 2026-11-20
 
     // Amedo 2026-11-20
@@ -214,20 +213,14 @@ public static class ChunkImporter
         var collData = editorExtras ? rm2.GetItem<Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.PS2AnyCollisionData>(
             (uint)Constants.LEVEL_COLLISION_ITEM) : null;
         var surfaceTypes = MeshDecoder.BuildSurfaceTypeLookup(rm2, globalRm2);
-        if (collData is not null && MeshDecoder.DecodeCollision(gl, collData, surfaceTypes) is { } collision)
+        if (collData is not null && MeshDecoder.DecodeCollisionByType(gl, collData, surfaceTypes) is { Count: > 0 } collision) // Amedo 2026-12-01
         {
             var collRoot = new Entity("Collision") { Active = false };
             collRoot.Add(new CollisionMesh());
             root.AddChild(collRoot);
-            var collChild = new Entity("collision_mesh");
-            collChild.Add(new MeshRenderer { Mesh = collision.Mesh, Material = collision.Mat });
+            var collChild = new Entity(CollisionViewBuilder.MeshNodeName);
             collRoot.AddChild(collChild);
-            if (collision.Edges is { } edgeMesh) // Amedo 2026-11-20
-            {
-                var edgeChild = new Entity(CollisionEdgesName);
-                edgeChild.Add(new MeshRenderer { Mesh = edgeMesh, Material = collision.EdgeMat! });
-                collChild.AddChild(edgeChild);
-            }
+            CollisionViewBuilder.Fill(collChild, collision);
         }
         Phase("collision"); // Amedo 2026-09-28
 
@@ -525,6 +518,20 @@ public static class ChunkImporter
         inst.StateFlags == 0 && inst.OnSpawnHeaderScriptID == 0xFFFF && inst.ParamList1.Count == 0 && inst.ParamList2.Count == 0 &&
         inst.ParamList3.Count == 0 && inst.Instances.Count == 0 && inst.Positions.Count == 0 && inst.Paths.Count == 0;
 
+    // Amedo 2026-12-07
+    public static Matrix4x4 InstanceMatrix(PS2AnyInstance inst)
+    {
+        float rx = inst.RotationX.GetRotation() * MathF.PI / 180f;
+        float ry = inst.RotationY.GetRotation() * MathF.PI / 180f;
+        float rz = inst.RotationZ.GetRotation() * MathF.PI / 180f;
+        var pos = new SysVec3(inst.Position.X, inst.Position.Y, inst.Position.Z) * INV_SCALE;
+        return Matrix4x4.CreateScale(SysVec3.One) *
+               Matrix4x4.CreateRotationX(rx) *
+               Matrix4x4.CreateRotationY(ry) *
+               Matrix4x4.CreateRotationZ(rz) *
+               Matrix4x4.CreateTranslation(pos);
+    }
+
     public static Entity ImportInstance(PS2AnyInstance inst, Entity parent,
                                        Dictionary<uint, PatrolPath> pathMap,
                                        BaseTwinSection section,
@@ -532,19 +539,9 @@ public static class ChunkImporter
     {
         var e = new Entity($"Inst_{inst.GetID():X4}");
 
-        float rx = inst.RotationX.GetRotation() * MathF.PI / 180f;
-        float ry = inst.RotationY.GetRotation() * MathF.PI / 180f;
-        float rz = inst.RotationZ.GetRotation() * MathF.PI / 180f;
-        var pos = new SysVec3(inst.Position.X, inst.Position.Y, inst.Position.Z) * INV_SCALE;
-        e.Transform.Position = pos;
+        e.Transform.Position = new SysVec3(inst.Position.X, inst.Position.Y, inst.Position.Z) * INV_SCALE;
         e.Transform.Scale    = SysVec3.One;
-
-        e.Transform.LocalMatrix =
-            Matrix4x4.CreateScale(e.Transform.Scale) *
-            Matrix4x4.CreateRotationX(rx) *
-            Matrix4x4.CreateRotationY(ry) *
-            Matrix4x4.CreateRotationZ(rz) *
-            Matrix4x4.CreateTranslation(pos);
+        e.Transform.LocalMatrix = InstanceMatrix(inst);
 
         parent.AddChild(e);
 
@@ -661,6 +658,8 @@ public sealed class InstanceData : CrashEngine.Core.Component
 
     public bool?       ShadowOverride { get; set; } // Amedo 2026-09-28
     public uint?       RuntimeFlags   { get; set; } // Amedo 2026-10-01
+    public bool?       RuntimeDrawn   { get; set; } // Amedo 2026-12-03
+    public uint?       RuntimeMetric  { get; set; } // Amedo 2026-12-03
     public GameShadowShape?[]? RuntimeShadowSlots { get; set; } // Amedo
     public int         RuntimeShadowActive { get; set; } // Amedo
 
@@ -699,4 +698,30 @@ public sealed class ChunkSource : CrashEngine.Core.Component
     public Dictionary<uint, MeshDecoder.FullTransplantRecord> FullTransplants { get; } = new();
 
     public Dictionary<uint, MeshDecoder.SceneryBakeRecord> SceneryBakes { get; } = new();
+
+    // Amedo 2026-12-03
+    public bool HasObject(ushort objectId) =>
+        Rm2?.GetItem<Twinsanity.TwinsanityInterchange.Implementations.Base.BaseTwinSection>((uint)Twinsanity.TwinsanityInterchange.Enumerations.Constants.LEVEL_CODE_SECTION)
+            ?.GetItem<Twinsanity.TwinsanityInterchange.Implementations.Base.BaseTwinSection>((uint)Twinsanity.TwinsanityInterchange.Enumerations.Constants.CODE_GAME_OBJECTS_SECTION)
+            ?.GetItem<Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code.PS2AnyObject>(objectId) is not null;
+
+    // Amedo 2026-12-03
+    public static object? MeshTablesFor(CrashEngine.Core.Entity parent, ushort objectId)
+    {
+        ChunkSource? near = null;
+        for (var e = parent; e is not null && near is null; e = e.Parent) near = e.Get<ChunkSource>();
+        if (near is null || near.HasObject(objectId)) return near?.MeshTables;
+        var root = parent;
+        while (root.Parent is not null) root = root.Parent;
+        var stack = new Stack<CrashEngine.Core.Entity>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            var e = stack.Pop();
+            if (e.Get<ChunkSource>() is { MeshTables: { } tables } src && src.HasObject(objectId)) return tables;
+            foreach (var c in e.Children)
+                if (!c.Has<InstanceData>()) stack.Push(c);
+        }
+        return near.MeshTables;
+    }
 }

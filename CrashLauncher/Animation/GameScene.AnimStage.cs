@@ -58,6 +58,7 @@ public sealed partial class GameScene
 		var pick = _selected is not null && _animCharacters.Contains(_selected) ? _selected
 			: _animCharacters.FirstOrDefault(e => e.Get<InstanceData>()?.ObjectId == 0) ?? _animCharacters.FirstOrDefault();
 		SetAnimTarget(pick);
+		SyncAnimSelSnapshot(); // Amedo 2026-12-02
 	}
 
 	private void LeaveAnimationStage()
@@ -76,6 +77,7 @@ public sealed partial class GameScene
 			_camera.Orthographic = _animCameraOrtho;
 		}
 		_animCameraRestore = null;
+		SyncAnimSelSnapshot(); // Amedo 2026-12-02
 		if (_stageSkyHidden) { RenderPipeline.SkydomeOverride = _stageSkyBackup; _stageSkyHidden = false; _stageSkyBackup = null; }
 	}
 
@@ -175,7 +177,9 @@ public sealed partial class GameScene
 		{
 			RefreshAnimCharacters();
 			SetAnimTarget(_animCharacters.FirstOrDefault());
+			SyncAnimSelSnapshot(); // Amedo 2026-12-02
 		}
+		RecordAnimSelectionChangeIfAny(); // Amedo 2026-12-02
 		if (TextTyping) return;
 		if (Input.KeyDown(Key.Escape))
 		{

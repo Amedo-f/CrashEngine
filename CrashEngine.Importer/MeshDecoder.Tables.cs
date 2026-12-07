@@ -182,8 +182,6 @@ public static partial class MeshDecoder
 
     // Amedo 2026-11-20
     private static readonly SysVec3 CollisionLightDir = GameMath.Normalize(new SysVec3(0.35f, 1f, 0.25f));
-    private const float CollisionEdgeLift = -0.1f;
-    private const float CollisionEdgeDarken = 0.35f;
 
     // Amedo 2026-11-20
     private static SysVec4 ShadeCollision(SysVec4 color, SysVec3 normal)
@@ -192,98 +190,113 @@ public static partial class MeshDecoder
         return new SysVec4(color.X * light, color.Y * light, color.Z * light, 1f);
     }
 
-    public sealed record CollisionView(GpuMesh Mesh, Material Mat, GpuMesh? Edges, Material? EdgeMat); // Amedo 2026-11-20
-
-    public static CollisionView? DecodeCollision(GL gl,
-        Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.PS2AnyCollisionData coll,
-        IReadOnlyList<SurfaceType>? surfaceTypes = null)
+    // Amedo 2026-12-02
+    public static int CollisionSurfaceKey(
+        Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.PS2AnyCollisionData coll, int t,
+        IReadOnlyList<SurfaceType>? surfaceTypes)
     {
-        if (coll.Triangles.Count == 0 || coll.Vectors.Count == 0) return null;
-
-        var verts = new List<GpuMesh.Vertex>(coll.Triangles.Count * 3);
-        var edges = new Dictionary<(int, int), (SysVec3 Normal, SysVec4 Color)>(); // Amedo 2026-11-20
-
-        foreach (var tri in coll.Triangles)
-        {
-            if (tri.Vector1Index < 0 || tri.Vector2Index < 0 || tri.Vector3Index < 0 ||
-                tri.Vector1Index >= coll.Vectors.Count ||
-                tri.Vector2Index >= coll.Vectors.Count ||
-                tri.Vector3Index >= coll.Vectors.Count)
-                continue;
-
-            var debugColor = CollisionFallbackColor;
-            if (surfaceTypes is not null && tri.SurfaceIndex >= 0 && tri.SurfaceIndex < surfaceTypes.Count)
-                debugColor = SurfaceDebugColor(surfaceTypes[tri.SurfaceIndex]);
-
-            var a = coll.Vectors[tri.Vector1Index];
-            var b = coll.Vectors[tri.Vector2Index];
-            var c = coll.Vectors[tri.Vector3Index];
-            var pa = new SysVec3(a.X, a.Y, a.Z);
-            var pb = new SysVec3(b.X, b.Y, b.Z);
-            var pc = new SysVec3(c.X, c.Y, c.Z);
-
-            var normal = SysVec3.Cross(pb - pa, pc - pa);
-            normal = GameMath.LengthSquared(normal) > 1e-12f ? SysVec3.Normalize(normal) : SysVec3.UnitY;
-
-            var shaded = ShadeCollision(debugColor, normal); // Amedo 2026-11-20
-            verts.Add(new GpuMesh.Vertex { Position = pa, Normal = normal, Color = shaded });
-            verts.Add(new GpuMesh.Vertex { Position = pb, Normal = normal, Color = shaded });
-            verts.Add(new GpuMesh.Vertex { Position = pc, Normal = normal, Color = shaded });
-            AddCollisionEdge(edges, tri.Vector1Index, tri.Vector2Index, normal, shaded); // Amedo 2026-11-20
-            AddCollisionEdge(edges, tri.Vector2Index, tri.Vector3Index, normal, shaded);
-            AddCollisionEdge(edges, tri.Vector3Index, tri.Vector1Index, normal, shaded);
-        }
-        if (verts.Count < 3) return null;
-
-        var idx  = Enumerable.Range(0, verts.Count).Select(i => (uint)i).ToArray();
-        var mesh = GpuMesh.FromOwned(gl, verts.ToArray(), idx); // Amedo 2026-09-29
-
-        var localCenter = verts.Aggregate(SysVec3.Zero, (acc, v) => acc + v.Position) / verts.Count;
-        float radius = verts.Max(v => GameMath.Distance(v.Position, localCenter)); // Amedo 2026-11-20
-        var mat = new Material
-        {
-            Culling         = Material.CullMode.Both,
-            DoubleColor     = 1f,
-            AlphaBlend      = false, // Amedo 2026-11-20
-            DepthWrite      = true, // Amedo 2026-11-20
-            AlwaysOnTop     = true, // Amedo 2026-11-20
-            FogEnabled      = false,
-            ShaderType      = "StandardUnlit",
-            LocalCenter     = localCenter,
-            BoundingRadius  = radius,
-        };
-
-        // Amedo 2026-11-20
-        var lines = new GpuMesh.Vertex[edges.Count * 2];
-        int n = 0;
-        foreach (var ((i, j), (sum, color)) in edges)
-        {
-            var lift = (GameMath.LengthSquared(sum) > 1e-12f ? GameMath.Normalize(sum) : SysVec3.UnitY) * CollisionEdgeLift;
-            var edgeColor = new SysVec4(color.X * CollisionEdgeDarken, color.Y * CollisionEdgeDarken, color.Z * CollisionEdgeDarken, 1f);
-            var p = coll.Vectors[i];
-            var q = coll.Vectors[j];
-            lines[n++] = new GpuMesh.Vertex { Position = new SysVec3(p.X, p.Y, p.Z) + lift, Normal = SysVec3.UnitY, Color = edgeColor };
-            lines[n++] = new GpuMesh.Vertex { Position = new SysVec3(q.X, q.Y, q.Z) + lift, Normal = SysVec3.UnitY, Color = edgeColor };
-        }
-        GpuMesh? edgeMesh = n > 0 ? new GpuMesh(gl, lines, PrimitiveType.Lines) : null;
-        var edgeMat = edgeMesh is null ? null : new Material
-        {
-            Culling        = Material.CullMode.Both,
-            DoubleColor    = 1f,
-            AlwaysOnTop    = true,
-            FogEnabled     = false,
-            ShaderType     = "StandardUnlit",
-            LocalCenter    = localCenter,
-            BoundingRadius = radius,
-        };
-        return new CollisionView(mesh, mat, edgeMesh, edgeMat);
+        int s = coll.Triangles[t].SurfaceIndex;
+        return surfaceTypes is not null && s >= 0 && s < surfaceTypes.Count ? s : -1;
     }
 
-    // Amedo 2026-11-20
-    private static void AddCollisionEdge(Dictionary<(int, int), (SysVec3 Normal, SysVec4 Color)> edges, int a, int b, SysVec3 normal, SysVec4 color)
+    // Amedo 2026-12-02
+    private static bool AddCollisionTriangle(List<GpuMesh.Vertex> verts,
+        Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.PS2AnyCollisionData coll, int t,
+        IReadOnlyList<SurfaceType>? surfaceTypes, float towardWhite = 0f)
     {
-        var key = a < b ? (a, b) : (b, a);
-        edges[key] = edges.TryGetValue(key, out var e) ? (e.Normal + normal, e.Color) : (normal, color);
+        var tri = coll.Triangles[t];
+        if (tri.Vector1Index < 0 || tri.Vector2Index < 0 || tri.Vector3Index < 0 ||
+            tri.Vector1Index >= coll.Vectors.Count ||
+            tri.Vector2Index >= coll.Vectors.Count ||
+            tri.Vector3Index >= coll.Vectors.Count)
+            return false;
+        if (tri.Vector1Index == tri.Vector2Index && tri.Vector2Index == tri.Vector3Index) return false;
+
+        var a = coll.Vectors[tri.Vector1Index];
+        var b = coll.Vectors[tri.Vector2Index];
+        var c = coll.Vectors[tri.Vector3Index];
+        var pa = new SysVec3(a.X, a.Y, a.Z);
+        var pb = new SysVec3(b.X, b.Y, b.Z);
+        var pc = new SysVec3(c.X, c.Y, c.Z);
+        var normal = SysVec3.Cross(pb - pa, pc - pa);
+        normal = GameMath.LengthSquared(normal) > 1e-12f ? GameMath.Normalize(normal) : SysVec3.UnitY;
+
+        int key = CollisionSurfaceKey(coll, t, surfaceTypes);
+        var debugColor = key >= 0 ? SurfaceDebugColor(surfaceTypes![key]) : CollisionFallbackColor;
+        var shaded = ShadeCollision(debugColor, normal);
+        if (towardWhite > 0f) shaded = SysVec4.Lerp(shaded, SysVec4.One, towardWhite);
+        verts.Add(new GpuMesh.Vertex { Position = pa, Normal = normal, Color = shaded });
+        verts.Add(new GpuMesh.Vertex { Position = pb, Normal = normal, Color = shaded });
+        verts.Add(new GpuMesh.Vertex { Position = pc, Normal = normal, Color = shaded });
+        return true;
+    }
+
+    // Amedo 2026-12-02
+    public static GpuMesh? BuildCollisionFaceMesh(GL gl,
+        Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.PS2AnyCollisionData coll,
+        IEnumerable<int> triangles, IReadOnlyList<SurfaceType>? surfaceTypes, float towardWhite = 0f)
+    {
+        var verts = new List<GpuMesh.Vertex>();
+        foreach (var t in triangles)
+            if (t >= 0 && t < coll.Triangles.Count) AddCollisionTriangle(verts, coll, t, surfaceTypes, towardWhite);
+        if (verts.Count == 0) return null;
+        var idx = new uint[verts.Count];
+        for (int i = 0; i < idx.Length; i++) idx[i] = (uint)i;
+        return GpuMesh.FromOwned(gl, verts.ToArray(), idx);
+    }
+
+    // Amedo 2026-12-01
+    public sealed record CollisionTypeView(int SurfaceIndex, string Name, GpuMesh Mesh, Material Mat, int[] Triangles);
+
+    // Amedo 2026-12-01
+    public static List<CollisionTypeView> DecodeCollisionByType(GL gl,
+        Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.PS2AnyCollisionData coll,
+        IReadOnlyList<SurfaceType>? surfaceTypes = null, Func<int, bool>? skip = null)
+    {
+        var views = new List<CollisionTypeView>();
+        if (coll.Triangles.Count == 0 || coll.Vectors.Count == 0) return views;
+
+        var groups = new SortedDictionary<int, (List<GpuMesh.Vertex> Verts, List<int> Tris)>();
+        for (int t = 0; t < coll.Triangles.Count; t++)
+        {
+            if (skip is not null && skip(t)) continue;
+            int key = CollisionSurfaceKey(coll, t, surfaceTypes);
+            if (!groups.TryGetValue(key, out var g)) g = (new List<GpuMesh.Vertex>(), new List<int>());
+            if (!AddCollisionTriangle(g.Verts, coll, t, surfaceTypes)) continue;
+            groups[key] = g;
+            g.Tris.Add(t);
+        }
+
+        foreach (var (key, (verts, tris)) in groups)
+        {
+            var idx = new uint[verts.Count];
+            for (int i = 0; i < idx.Length; i++) idx[i] = (uint)i;
+            var mesh = GpuMesh.FromOwned(gl, verts.ToArray(), idx);
+            var localCenter = verts.Aggregate(SysVec3.Zero, (acc, v) => acc + v.Position) / verts.Count;
+            float radius = verts.Max(v => GameMath.Distance(v.Position, localCenter));
+            var mat = new Material
+            {
+                Culling         = Material.CullMode.Both,
+                DoubleColor     = 1f,
+                AlphaBlend      = false,
+                DepthWrite      = true,
+                AlwaysOnTop     = true,
+                FogEnabled      = false,
+                ShaderType      = "StandardUnlit",
+                LocalCenter     = localCenter,
+                BoundingRadius  = radius,
+            };
+            string name = key >= 0 ? CollisionTypeName(surfaceTypes![key]) : "Unknown Surface";
+            views.Add(new CollisionTypeView(key, $"{name} ({tris.Count:N0})", mesh, mat, tris.ToArray()));
+        }
+        return views;
+    }
+
+    // Amedo 2026-12-01
+    public static string CollisionTypeName(SurfaceType st)
+    {
+        var words = st.ToString().Replace("SURF_", "").Split('_', StringSplitOptions.RemoveEmptyEntries);
+        return string.Join(' ', words.Select(w => w.Length > 1 ? char.ToUpperInvariant(w[0]) + w[1..].ToLowerInvariant() : w));
     }
 
     public static object BuildSceneryMeshes(GL gl,

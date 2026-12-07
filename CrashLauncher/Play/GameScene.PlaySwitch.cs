@@ -23,7 +23,7 @@ public sealed partial class GameScene
         var sim = SceneSimulation.Start(root, _browser.Log, settings, spawnHost: (parent, inst, section) =>
         {
             var entity = ChunkImporter.ImportInstance(inst, parent, new Dictionary<uint, CrashEngine.Stealth.PatrolPath>(), section);
-            if (SourceOf(parent)?.MeshTables is { } tables)
+            if (ChunkSource.MeshTablesFor(parent, inst.ObjectId) is { } tables) // Amedo 2026-12-03
                 MeshDecoder.BuildMeshForInstance(Engine.Instance.GL, tables, entity);
             return entity;
         }, groupHost: (e, ogi, anim, same) => SourceOf(e)?.MeshTables is { } tables

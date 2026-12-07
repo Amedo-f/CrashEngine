@@ -32,21 +32,27 @@ public sealed partial class GameScene : Scene
 		_selSnapshot.AddRange(_selectedSet);
 		_selSnapInit = true;
 		_undoCountAtSync = _undoStack.Count;
+		SyncFaceSnapshot(); // Amedo 2026-12-02
 	}
 
 	private void RecordSelectionChangeIfAny()
 	{
 		if (!_selSnapInit) { SyncSelSnapshot(); return; }
+		if (_selectedSet.Count > 0) ClearCollisionFaceSelection(); // Amedo 2026-12-02
 
 		bool selChanged  = !(_selectedSet.Count == _selSnapshot.Count && _selectedSet.All(_selSnapshot.Contains));
+		bool facesChanged = FaceSelectionChanged; // Amedo 2026-12-02
 		bool editHappened = _undoStack.Count != _undoCountAtSync;
 
 		if (editHappened) { SyncSelSnapshot(); return; }
-		if (!selChanged) return;
+		if (!selChanged && !facesChanged) return;
 
 		var before = new List<Entity>(_selSnapshot);
 		var after  = new List<Entity>(_selectedSet);
-		_undoStack.Push(new SelectionChangeAction { Before = before, After = after, Apply = ApplySelectionList });
+		IEditAction step = new SelectionChangeAction { Before = before, After = after, Apply = ApplySelectionList };
+		if (facesChanged) // Amedo 2026-12-02
+			step = new CompositeEditAction { Actions = new IEditAction[] { step, FaceSelectionStep() }, HandlesSelectionItself = true };
+		_undoStack.Push(step);
 		SyncSelSnapshot();
 	}
 

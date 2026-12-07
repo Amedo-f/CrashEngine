@@ -80,13 +80,13 @@ public sealed partial class LevelBrowserScene : Scene
         // Amedo 2026-09-21
         if (ImGui.Button("< Back to Projects", new Vector2(-1f, 0f)))
         {
-            ProjectCreator.Close(_scriptOut); // Amedo 2026-11-12
+            ProjectCreator.Close(); // Amedo 2026-12-04
             ImGui.End();
             return;
         }
         if (ImGui.IsItemHovered())
         {
-            ImGui.SetTooltip("Close the current project and return to the project menu (New / Open).\nNothing is lost -- saved edits stay in this project's folder.");
+            ImGui.SetTooltip("Close the current project and return to the Hub.\nNothing is lost -- saved edits stay in this project's folder.");
         }
         ImGui.Separator();
 

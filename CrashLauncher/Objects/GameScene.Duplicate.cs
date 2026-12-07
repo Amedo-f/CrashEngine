@@ -62,12 +62,16 @@ public sealed partial class GameScene : Scene
                     DuplicateAiPosition(aiMarker, original, chunkSource, offset, actions, newSelection);
                 else if (original.Get<CrashEngine.Importer.PositionMarker>() is { } posMarker) // Amedo 2026-11-20
                     DuplicatePosition(posMarker, original, chunkSource, offset, actions, newSelection);
+                else if (original.Get<TriggerMarker>() is { } trigMarker) // Amedo 2026-12-02
+                    DuplicateTrigger(trigMarker, original, chunkSource, offset, actions, newSelection);
+                else if (original.Get<CameraMarker>() is { } camMarker) // Amedo 2026-12-02
+                    DuplicateCameraZone(camMarker, original, chunkSource, offset, actions, newSelection);
             }
         }
 
         if (actions.Count == 0 && newSelection.Count == 0)
         {
-            _browser.Log("Duplicate (Ctrl+D): no real game objects/scenery tiles/load walls/AI positions in the selection (cubes can't be duplicated).");
+            _browser.Log("Duplicate (Ctrl+D): no real game objects/scenery tiles/load walls/triggers/camera triggers/positions/AI positions in the selection (cubes can't be duplicated)."); // Amedo 2026-12-02
             return;
         }
 

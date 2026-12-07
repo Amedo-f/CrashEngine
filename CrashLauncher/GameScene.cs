@@ -28,7 +28,7 @@ public sealed partial class GameScene : Scene
     private PlayerProxy? _player;
     private CameraComponent? _camera;
 
-    private static readonly System.Numerics.Vector4 CollisionDebugColor = new(1f, 0.15f, 0.85f, 0.35f);
+    private static readonly System.Numerics.Vector4 CollisionDebugColor = new(0.57f, 0.96f, 0.55f, 0.35f); // Amedo 2026-12-01
 
     private GpuMesh? _cubeMesh;
     private GpuMesh? _cubeWireMesh;
@@ -211,6 +211,8 @@ public sealed partial class GameScene : Scene
 		SyncLightMarkerPositionsLive(); // Amedo 2026-09-26
 		UpdatePendingEdits();
 		UpdateSelectionPulse();
+		UpdateCollisionShapeDisplay(); // Amedo 2026-12-01
+		UpdateCollisionFaceSelection(); // Amedo 2026-12-02
 		HandlePlayViewKeys(); // Amedo 2026-09-28
 		if (_workspace == Workspace.Animation) // Amedo 2026-10-04
 		{

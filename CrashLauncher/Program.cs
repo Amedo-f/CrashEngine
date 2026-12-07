@@ -3,8 +3,6 @@ using CrashEngine.Importer;
 using CrashLauncher;
 using System.Runtime.InteropServices;
 
-string SCRIPT_OUT = Path.Combine(AppContext.BaseDirectory, "Scripts");
-
 if (args.Length == 0 && ProjectCreator.StartHub()) return; // Amedo 2026-11-12
 
 Engine.CustomStyleSetup = EditorTheme.Apply; // Amedo
@@ -63,17 +61,18 @@ string? openError = openArg >= 0 && openArg + 1 < args.Length ? ProjectCreator.O
 if (createArg >= 0 && createArg + 3 < args.Length) // Amedo 2026-11-12
 {
     openError = ProjectCreator.Validate(args[createArg + 3], args[createArg + 2], args[createArg + 1], out var created);
-    if (openError is null) engine.ActiveScene = new SplashScene(created, SCRIPT_OUT);
+    if (openError is null) engine.ActiveScene = new SplashScene(created);
 }
 int resumeArg = Array.FindIndex(args, a => a.Equals("--resume", StringComparison.OrdinalIgnoreCase)); // Amedo 2026-11-12
 if (resumeArg >= 0 && resumeArg + 1 < args.Length)
 {
-    if (CrashProject.Open(args[resumeArg + 1]) is { } unfinished) { engine.ActiveScene = new SplashScene(unfinished, SCRIPT_OUT); openError = null; }
+    if (CrashProject.Open(args[resumeArg + 1]) is { } unfinished) { engine.ActiveScene = new SplashScene(unfinished); openError = null; }
     else openError = $"Not a project: {args[resumeArg + 1]}";
 }
 if (openError is not null)
 {
     if (openError.Length > 0) Console.WriteLine($"--open: {openError}");
-    engine.ActiveScene = new ProjectSetupScene(SCRIPT_OUT);
+    if (!ProjectCreator.StartHub()) Console.WriteLine("CrashEngine Hub was not found next to the editor."); // Amedo 2026-12-04
+    return;
 }
 engine.Run();

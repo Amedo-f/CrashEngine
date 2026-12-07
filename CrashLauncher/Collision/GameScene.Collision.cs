@@ -16,6 +16,7 @@ public sealed partial class GameScene : Scene
 
     private void SetCollisionVisible(bool visible)
     {
+        if (!visible) ClearCollisionFaceSelection(); // Amedo 2026-12-02
         foreach (var root in Roots)
             foreach (var e in AllEntities(root))
                 if (e.Has<CollisionMesh>()) e.Active = visible;
@@ -47,7 +48,7 @@ public sealed partial class GameScene : Scene
         if (coll is null || coll.Triangles.Count == 0 || coll.Vectors.Count == 0) return null;
 
         var collRoot  = AllEntities(chunkRoot).FirstOrDefault(e => e.Has<CollisionMesh>());
-        var collChild = collRoot?.Children.FirstOrDefault();
+        var collChild = collRoot is null ? null : CollisionViewBuilder.MeshNode(collRoot); // Amedo 2026-12-01
         if (collChild is null) return null;
         var world = collChild.Transform.World;
 
@@ -146,28 +147,30 @@ public sealed partial class GameScene : Scene
 
     private static Vector3 ToRawCollisionSpace(Vector3 worldPos) => new(-worldPos.X, worldPos.Y, worldPos.Z);
 
+    // Amedo 2026-12-01
+    private void RedrawLevelCollision(Entity chunkRoot)
+    {
+        var rm2  = chunkRoot.Get<ChunkSource>()?.Rm2;
+        var coll = rm2?.GetItem<PS2AnyCollisionData>((uint)TwinConstants.LEVEL_COLLISION_ITEM);
+        if (coll is not null && rm2 is not null) RedrawLevelCollision(chunkRoot, coll, rm2);
+    }
+
     private void RedrawLevelCollision(Entity chunkRoot, PS2AnyCollisionData coll, PS2AnyTwinsanityRM2 rm2)
     {
-        var collChild = AllEntities(chunkRoot).FirstOrDefault(e => e.Has<CollisionMesh>())?.Children.FirstOrDefault(); // Amedo 2026-11-20
-        var collMr = collChild?.Get<CrashEngine.Importer.MeshRenderer>();
-        if (collChild is null || collMr is null) return;
-        var surfTypes = MeshDecoder.BuildSurfaceTypeLookup(rm2, chunkRoot.Get<ChunkSource>()?.GlobalRm2);
-        if (MeshDecoder.DecodeCollision(Engine.Instance.GL, coll, surfTypes) is { } rebuilt)
+        var collRoot = AllEntities(chunkRoot).FirstOrDefault(e => e.Has<CollisionMesh>()); // Amedo 2026-12-01
+        if (collRoot is null) return;
+        var meshNode = CollisionViewBuilder.MeshNode(collRoot);
+        if (meshNode is null)
         {
-            collMr.Mesh?.Dispose();
-            collMr.Mesh     = rebuilt.Mesh;
-            collMr.Material = rebuilt.Mat;
-            // Amedo 2026-11-20
-            var edgeChild = collChild.Children.FirstOrDefault(c => c.Name == ChunkImporter.CollisionEdgesName);
-            if (edgeChild?.Get<CrashEngine.Importer.MeshRenderer>() is { } edgeMr) edgeMr.Mesh?.Dispose();
-            if (edgeChild is not null) collChild.RemoveChild(edgeChild);
-            if (rebuilt.Edges is { } edgeMesh)
-            {
-                var edges = new Entity(ChunkImporter.CollisionEdgesName);
-                edges.Add(new CrashEngine.Importer.MeshRenderer { Mesh = edgeMesh, Material = rebuilt.EdgeMat! });
-                collChild.AddChild(edges);
-            }
+            meshNode = new Entity(CollisionViewBuilder.MeshNodeName);
+            collRoot.AddChild(meshNode);
         }
+        var owned = new HashSet<int>();
+        foreach (var root in Roots)
+            foreach (var e in AllEntities(root))
+                if (e.Get<CollisionShapeMarker>() is { } marker) owned.UnionWith(marker.OwnedTriIndices);
+        var surfTypes = MeshDecoder.BuildSurfaceTypeLookup(rm2, chunkRoot.Get<ChunkSource>()?.GlobalRm2);
+        CollisionViewBuilder.Fill(meshNode, MeshDecoder.DecodeCollisionByType(Engine.Instance.GL, coll, surfTypes, owned.Contains));
     }
 
     private List<Entity?>? _collisionTileMap;
@@ -183,7 +186,7 @@ public sealed partial class GameScene : Scene
 
         var collRoot = AllEntities(chunkRoot).FirstOrDefault(e => e.Has<CollisionMesh>());
         if (collRoot is null) return;
-        var collChild = collRoot.Children.FirstOrDefault();
+        var collChild = CollisionViewBuilder.MeshNode(collRoot); // Amedo 2026-12-01
 
         var rootPos = collRoot.Transform.Position;
         var childPos = collChild?.Transform.Position ?? Vector3.Zero;

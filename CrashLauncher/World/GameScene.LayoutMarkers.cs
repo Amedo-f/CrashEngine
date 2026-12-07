@@ -106,13 +106,11 @@ public sealed partial class GameScene : Scene
         var fillRdr = fillEnt.Add(new DirectCubeRenderer { Mesh = _cubeMesh, Color = color });
         fillRdr.Mat.AlphaBlend = true;
         fillRdr.Mat.DepthWrite = false;
-        fillRdr.Mat.IgnoreDepthTest = true;
         e.AddChild(fillEnt);
 
         var edgeEnt = new Entity($"{name}_edge");
         var edgeRdr = edgeEnt.Add(new DirectCubeRenderer { Mesh = _cubeWireMesh, Color = new Vector4(color.X, color.Y, color.Z, 1f) });
         edgeRdr.Mat.DepthWrite = false;
-        edgeRdr.Mat.IgnoreDepthTest = true;
         e.AddChild(edgeEnt);
 
         parent.AddChild(e);
@@ -172,54 +170,13 @@ public sealed partial class GameScene : Scene
         effects.Pages = _fxTexturePages; // Amedo 2026-09-26
         effects.Decals = _fxDecals; // Amedo 2026-09-30
 
-        Entity MakeBoxMarker(Entity parent, string name, TwinVec4 pos, TwinVec4 scale, Vector4 color, Texture2D? icon = null, TwinVec4? rotation = null)
-        {
-            var e = new Entity(name);
-            e.Transform.Position = new Vector3(pos.X, pos.Y, pos.Z);
-            var sc = new Vector3(MathF.Max(scale.X, 0.05f), MathF.Max(scale.Y, 0.05f), MathF.Max(scale.Z, 0.05f));
-            e.Transform.Scale = sc;
-            if (rotation is not null) e.Transform.Rotation = BoxMarkerRotation(rotation.Value); // Amedo 2026-11-29
-
-            var fillEnt = new Entity($"{name}_fill");
-            var fillRdr = fillEnt.Add(new DirectCubeRenderer { Mesh = _boxZoneMesh, Color = color }); // Amedo 2026-11-29
-            fillRdr.Mat.AlphaBlend = true;
-            fillRdr.Mat.DepthWrite = false;
-            fillRdr.Mat.IgnoreDepthTest = true;
-            e.AddChild(fillEnt);
-
-            var edgeEnt = new Entity($"{name}_edge");
-            var edgeRdr = edgeEnt.Add(new DirectCubeRenderer { Mesh = _boxZoneWireMesh, Color = new Vector4(color.X, color.Y, color.Z, 1f) }); // Amedo 2026-11-29
-            edgeRdr.Mat.DepthWrite = false;
-            edgeRdr.Mat.IgnoreDepthTest = true;
-            e.AddChild(edgeEnt);
-
-            if (icon is not null)
-            {
-                var iconEnt = new Entity($"{name}_icon");
-                iconEnt.Transform.Position = new Vector3(pos.X, pos.Y + sc.Y, pos.Z);
-                const float iconWorldSize = 0.9f;
-                iconEnt.Transform.Scale = new Vector3(iconWorldSize, iconWorldSize, iconWorldSize);
-                var iconRdr = iconEnt.Add(new DirectCubeRenderer { Mesh = _quadMesh, Color = Vector4.One });
-                iconRdr.Mat.Albedo          = icon;
-                iconRdr.Mat.AlphaBlend      = true;
-                iconRdr.Mat.BillboardRender = true;
-                iconRdr.Mat.Culling         = Material.CullMode.Both;
-                iconRdr.Mat.DepthWrite      = false;
-                iconRdr.Mat.IgnoreDepthTest = true;
-                parent.AddChild(iconEnt);
-            }
-
-            parent.AddChild(e);
-            return e;
-        }
-
         int triggers = 0, cameras = 0, positions = 0, aiPositions = 0;
         foreach (var layout in Layouts(rm2))
         {
             foreach (var t in LayoutSectionItems<PS2AnyTrigger>(layout, TwinConstants.LAYOUT_TRIGGERS_SECTION))
             {
                 var trigEnt = MakeBoxMarker(triggersRoot, $"Trigger_{t.GetID():X4}", t.Trigger.Position, t.Trigger.Scale,
-                              new Vector4(0.2f, 0.85f, 0.3f, 0.35f), rotation: t.Trigger.Rotation);
+                              TriggerMarkerColor, rotation: t.Trigger.Rotation);
                 trigEnt.Add(new CrashEngine.Importer.TriggerMarker { Source = t, Layout = layout }); // Amedo 2026-11-29
                 triggers++;
             }
@@ -227,7 +184,7 @@ public sealed partial class GameScene : Scene
             foreach (var c in LayoutSectionItems<PS2AnyCamera>(layout, TwinConstants.LAYOUT_CAMERAS_SECTION))
             {
                 var camEnt = MakeBoxMarker(camerasRoot, $"Camera_{c.GetID():X4}", c.CamTrigger.Position, c.CamTrigger.Scale,
-                              new Vector4(0.15f, 0.4f, 0.9f, 0.35f), rotation: c.CamTrigger.Rotation);
+                              CameraMarkerColor, rotation: c.CamTrigger.Rotation);
                 camEnt.Add(new CrashEngine.Importer.CameraMarker { Source = c });
                 cameras++;
             }

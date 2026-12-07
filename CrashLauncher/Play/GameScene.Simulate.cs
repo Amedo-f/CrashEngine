@@ -13,6 +13,7 @@ public sealed partial class GameScene
     private bool _simSound = true; // Amedo 2026-09-28
     private float _simVolume = 1f;
     private bool _simGameCamera = true;
+    private CrashEngine.Renderer.RenderPipeline? _simPipeline; // Amedo 2026-12-04
     private bool _playPanels; // Amedo 2026-09-28
     private bool _simPerf = true;
 
@@ -117,6 +118,7 @@ public sealed partial class GameScene
         var sharedSource = chunkRoot?.Get<ChunkSource>(); // Amedo 2026-09-29
         var settings = CurrentPlaySettings(sharedSource); // Amedo
         uint rngAtStart = CrashEngine.Core.GameRandom.Shared.State; // Amedo
+        int seedAtStart = CrashEngine.Core.GameRandom.Shared.RandomSeed_30A458; // Amedo 2026-12-06
         _simulation = chunkRoot is null ? null : StartSimOn(chunkRoot, settings, sharedSource); // Amedo
         if (_simulation is null) { _browser.Log("Play Scene: no level loaded."); return; }
         if (fromStart) // Amedo
@@ -129,7 +131,7 @@ public sealed partial class GameScene
             InputTape.Current?.Dispose();
             InputTape.Current = InputTape.StartRecording(InputTape.NewPath(tapeLevel), tapeLevel, "editor",
                 [("mode", fromStart ? (settings.BootStraight ? "boot-straight" : "from-start") : "scene"), ("gamecamera", _simGameCamera ? "1" : "0"),
-                 ("disc", _extractedRoot), ("saved", SavedChunksDir), ("rng", rngAtStart.ToString("X8"))]);
+                 ("disc", _extractedRoot), ("saved", SavedChunksDir), ("rng", rngAtStart.ToString("X8")), ("seed", seedAtStart.ToString("X8"))]);
             _browser.Log($"Play Scene: recording input -> {InputTape.Current.Path} (Save Chunk first, so the replay loads the same level)");
         }
         RememberStartupChunks(); // Amedo 2026-10-02
@@ -164,6 +166,8 @@ public sealed partial class GameScene
         if (_simulation is not { } sim) return;
         _simulation = null;
         if (_camera is not null) _camera.External = false; // Amedo 2026-09-28
+        if (_simPipeline is not null) _simPipeline.NoCamera = false; // Amedo 2026-12-04
+        _simPipeline = null;
         sim.Stop();
         Input.SetVibration(0f, 0f); // Amedo
         if (InputTape.Current is { Replaying: false } tape) // Amedo
@@ -359,9 +363,12 @@ public sealed partial class GameScene
     {
         if (_camera is null) return;
         sim.GameViewBars = _simGameCamera; // Amedo
+        _simPipeline ??= FindFirst<CrashEngine.Renderer.RenderPipeline>(); // Amedo 2026-12-04
+        bool noCamera = _simGameCamera && sim.NoActiveCamera; // Amedo 2026-12-04
+        if (_simPipeline is not null) _simPipeline.NoCamera = noCamera;
         if (!_simGameCamera || sim.GameCamera is not { } gameCam || !sim.GameCameraView(out var eye, out var forward, out var up, out float fov))
         {
-            _camera.External = false;
+            if (!noCamera) _camera.External = false; // Amedo 2026-12-04
             return;
         }
         var (shownFov, shift) = sim.PresentGameView(fov, _camera.Aspect); // Amedo

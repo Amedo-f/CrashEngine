@@ -15,7 +15,7 @@ public static class ProjectCreator
         bool isIso = File.Exists(disc) && disc.EndsWith(".iso", StringComparison.OrdinalIgnoreCase) && Ps2IsoReader.IsIso(disc);
         if (!isIso && !CrashProject.ValidateDiscPS2(disc)) return "ERROR: Select a PS2 .iso file, or an extracted disc folder that has SYSTEM.CNF.";
         if (Directory.Exists(project.ProjectPath) && Directory.GetFiles(project.ProjectPath, "*.tson").Length > 0)
-            return $"ERROR: A project already exists at \"{project.ProjectPath}\" — pick a different project name or path, or use \"Open existing project\" below.";
+            return $"ERROR: A project already exists at \"{project.ProjectPath}\" — pick a different project name or path, or open it from the Hub."; // Amedo 2026-12-04
         return null;
     }
 
@@ -71,12 +71,12 @@ public static class ProjectCreator
         return null;
     }
 
-    public static void ShowEditor(string disc, string? projectPath, string? fallbackScripts = null) =>
-        Engine.Instance.ActiveScene = new LevelBrowserScene(disc, projectPath is not null ? Path.Combine(projectPath, "Scripts") : fallbackScripts!, projectPath);
+    public static void ShowEditor(string disc, string projectPath) => // Amedo 2026-12-04
+        Engine.Instance.ActiveScene = new LevelBrowserScene(disc, Path.Combine(projectPath, "Scripts"), projectPath);
 
     public static bool StartHub()
     {
-        if (AppLocator.Beside(AppLocator.HubExe) is not { } hub) return false;
+        if (AppLocator.Find(AppLocator.HubExe, "CrashEngineHub") is not { } hub) return false; // Amedo 2026-12-04
         var running = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(hub));
         bool open = running.Length > 0;
         foreach (var p in running) p.Dispose();
@@ -84,9 +84,10 @@ public static class ProjectCreator
         return true;
     }
 
-    public static void Close(string scriptOut)
+    // Amedo 2026-12-04
+    public static void Close()
     {
-        if (StartHub()) Engine.Instance.Quit();
-        else Engine.Instance.ActiveScene = new ProjectSetupScene(scriptOut);
+        StartHub();
+        Engine.Instance.Quit();
     }
 }

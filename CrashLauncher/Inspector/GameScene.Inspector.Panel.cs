@@ -23,6 +23,7 @@ public sealed partial class GameScene : Scene
 			DrawInspector(_selected);
 			ImGui.PopID();
 		}
+		else if (_selectedFaces.Count > 0 && _showCollision) DrawCollisionFaceInspector(); // Amedo 2026-12-02
 		else
 		{
 			ImGui.TextDisabled("No object selected - pick something from the Hierarchy.");
