@@ -9,6 +9,18 @@ public sealed class RenderPipeline : Component
     public static RenderPipeline? Instance { get; private set; }
 
     public Vector3 FogColor  { get; set; } = new(0.58f, 0.72f, 0.88f);
+    // Amedo 2026-12-04
+    public bool NoCamera
+    {
+        get => _noCamera;
+        set
+        {
+            if (_noCamera == value && (value || Scene.RenderFilter is null)) return;
+            _noCamera = value;
+            Scene.RenderFilter = value ? static c => c is RenderPipeline : null; // Amedo 2026-12-04
+        }
+    }
+    private bool _noCamera; // Amedo 2026-12-04
     public int     FogIndex  { get; set; } = -1; // Amedo 2026-09-26
     private Texture2D? _fogPalette; // Amedo 2026-09-26
     private int _fogPaletteIndex = -1; // Amedo 2026-09-26
@@ -165,6 +177,7 @@ public sealed class RenderPipeline : Component
         gl.StencilMask(0xFF); // Amedo 2026-09-26
         gl.ClearStencil(GameShadowPass.ReceiverBit); // Amedo 2026-09-26
         gl.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit | ClearBufferMask.StencilBufferBit); // Amedo 2026-09-26
+        if (NoCamera) return; // Amedo 2026-12-04
 
         // Amedo 2026-09-26
         GameShadowPass.MarkingReceivers = !Wireframe && GameShadowPass.MarksReceivers(Entity);
@@ -240,6 +253,7 @@ public sealed class RenderPipeline : Component
     {
         if (!_skyPending || Camera is null) return;
         _skyPending = false;
+        if (_noCamera) return; // Amedo 2026-12-04
         Shader.Use();
         SunShadowPass.EnableSampling(Shader, false);
         Shader.Set("ObjLit", 0);

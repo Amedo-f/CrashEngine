@@ -382,11 +382,11 @@ public sealed class GameShadowCasters : Component
         var shape = data.RuntimeShadowSlots is { } runtimeSlots ? runtimeSlots[data.RuntimeShadowActive] : ResolveShape(src, data.ObjectId, ogi); // Amedo
         if (shape is null) return false;
 
-        if (!InView(e.Transform.World, ogi, viewProjection)) return false;
+        if (data.RuntimeDrawn is { } drawn ? !drawn : !InView(e.Transform.World, ogi, viewProjection)) return false; // 2026-12-03
         var obj = e.Transform.World * toGame;
         var pos = obj.Translation;
         int maxDist = (int)shape.MaxDistance & 0x3FF;
-        int d2 = (int)GameMath.DistanceSq(camGame, pos);
+        int d2 = data.RuntimeMetric is { } metric ? (int)metric : (int)GameMath.DistanceSq(camGame, pos); // 2026-12-03
         if (d2 >= maxDist * maxDist) return false;
         int dist = (int)MathF.Sqrt(d2);
         float t = (float)dist / maxDist;

@@ -47,6 +47,7 @@ public sealed class Material
     public float     GsLodL          { get; set; } = 1f;
 
     public bool      Unlit           { get => DoubleColor <= 1.0f; set => DoubleColor = value ? 1.0f : 2.0f; }
+    public bool      ScreenReflection => EnvMap > 2.5f; // Amedo 2026-12-01
 
     public bool      UnlitToggledByUser { get; set; } = false;
     public Vector2   UvOffset        { get; set; } = Vector2.Zero;
@@ -91,15 +92,16 @@ public sealed class Material
 
     public void Apply(GL gl, TwinShaderProgram sh)
     {
-        if (Albedo != null) Albedo.Bind(0);
+        bool screenCopy = ScreenReflection && GameReflectionCopy.Bind(gl, 0, this); // Amedo 2026-12-01
+        if (!screenCopy && Albedo != null) Albedo.Bind(0);
 
         var u = U(sh); // Amedo 2026-10-01
-        sh.Set(u.UseTexture,    Albedo != null ? 1f : 0f);
+        sh.Set(u.UseTexture,    Albedo != null || screenCopy ? 1f : 0f);
         sh.Set(u.DoubleColor,   DoubleColor);
         sh.Set(u.DeformSpeed,   DeformSpeed);
         sh.Set(u.Billboard,     BillboardRender ? 1f : 0f);
         sh.Set(u.AlphaTest,     AlphaTest);
-        sh.Set(u.EnvMap,        EnvMap);
+        sh.Set(u.EnvMap,        screenCopy ? 4f : EnvMap); // Amedo 2026-12-01
         sh.Set(u.Metalic,       MetalicSpecular);
         sh.Set(u.UvScrollSpeed, UvScrollSpeed);
         sh.Set(u.UvScrollMode,  UvScrollMode); // Amedo 2026-09-26
@@ -120,7 +122,7 @@ public sealed class Material
         sh.Set(u.BlendFunc,     AlphaBlend ? (int)Blend : 0); // Amedo 2026-09-26
         sh.Set(u.BaseColor,     BaseColor);
         sh.Set(u.SelectPulse,   1f);
-        sh.Set(u.GsLod,         GsLod()); // Amedo
+        sh.Set(u.GsLod,         screenCopy ? Vector3.Zero : GsLod()); // Amedo
 
         _blendWasOn = GlBlend.IsOn(gl); // Amedo 2026-09-30
         if (AlphaBlend)

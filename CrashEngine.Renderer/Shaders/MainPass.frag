@@ -189,6 +189,7 @@ void main()
     highp vec2 uvs =(twin_material.env_map > 0.5 ? EnvTexpos : Texpos) + ScrollOffset(); // Amedo 2026-09-26
     uvs.y = mix(uvs.y, 1.0 - uvs.y, FlipY);
     vec4 textureColor = mix(vec4(1.0), GameTexture(uvs), twin_material.use_texture); // Amedo
+    if (twin_material.env_map > 3.5) textureColor.rgb *= 2.0; // Amedo 2026-12-01
     vec3 resultColor = textureColor.rgb * Color.rgb;
     float resultAlpha = textureColor.a * Color.a;
 #ifdef LEAN_PIXELS

@@ -17,8 +17,10 @@ public sealed class MeshRenderer : Component, ISunCaster // Amedo
 
     public static int DrawCallsThisFrame = 0;
 
+    public override bool IsTranslucent => SeeThrough || Material is { ScreenReflection: true }; // Amedo 2026-12-01
+
     // Amedo 2026-09-21
-    public override bool IsTranslucent
+    private bool SeeThrough
     {
         get
         {
@@ -52,7 +54,7 @@ public sealed class MeshRenderer : Component, ISunCaster // Amedo
     {
         if (Mesh is null || !SunShadowPass.InDepthPass) return;
         if (Material is not { } m || m.AlwaysOnTop || m.IgnoreDepthTest) return;
-        if (IsTranslucent && m.AlphaTest <= 0f) return;
+        if (SeeThrough && m.AlphaTest <= 0f) return; // Amedo 2026-12-01
         var world = Entity!.Transform.World;
         float scale = MathF.Sqrt(MathF.Max(GameMath.LengthSquared(new Vector3(world.M11, world.M12, world.M13)),
                       MathF.Max(GameMath.LengthSquared(new Vector3(world.M21, world.M22, world.M23)), GameMath.LengthSquared(new Vector3(world.M31, world.M32, world.M33)))));

@@ -99,6 +99,7 @@ public class Scene
 
     // Amedo 2026-10-01
     public static bool InOpaquePass { get; private set; }
+    public static bool InScenePass { get; private set; } // Amedo 2026-12-01
     public static event Action<GL>? AfterOpaque;
 
     public static Func<Component, bool>? RenderFilter { get; set; }
@@ -108,6 +109,7 @@ public class Scene
         _translucent.Clear(); // Amedo 2026-10-01
         _overlay.Clear(); // Amedo 2026-10-02
         InOpaquePass = true; // Amedo 2026-10-01
+        InScenePass = true; // Amedo 2026-12-01
         Transform.BeginRenderCache(); // Amedo
         try
         {
@@ -127,6 +129,7 @@ public class Scene
         }
         finally
         {
+            InScenePass = false; // Amedo 2026-12-01
             Transform.EndRenderCache(); // Amedo
         }
         for (int i = 0; i < _overlay.Count; i++) _overlay[i].OnRender(gl); // Amedo 2026-10-02

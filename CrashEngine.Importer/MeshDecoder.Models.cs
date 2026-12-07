@@ -260,9 +260,11 @@ public static partial class MeshDecoder
             if (zero && _atBase) return;
             _atBase = zero;
             Array.Copy(_base, _scratch, _base.Length);
-            for (int s = 0; s < _shapeOffsets.Length && s < weights.Length; s++)
+            for (int s = 0, kept = 0; s < weights.Length; s++)
             {
                 if (weights[s] == 0f) continue;
+                if (++kept > 3) break; // 2026-12-03
+                if (s >= _shapeOffsets.Length) continue; // 2026-12-03
                 var off = _shapeOffsets[s];
                 for (int v = 0; v < off.Length && v < _scratch.Length; v++)
                     _scratch[v].Position += off[v] * weights[s];

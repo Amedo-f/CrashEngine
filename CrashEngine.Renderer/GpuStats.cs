@@ -4,6 +4,7 @@ namespace CrashEngine.Renderer;
 public static class GpuStats
 {
     public static int Draws;
+    public static int ScreenCopies; // Amedo 2026-12-01
     public static long Triangles;
     public static int Textures, Meshes;
     public static long TextureBytes, MeshBytes;
@@ -23,6 +24,7 @@ public static class GpuStats
     public static void BeginFrame()
     {
         Draws = 0;
+        ScreenCopies = 0; // Amedo 2026-12-01
         Triangles = 0;
     }
 }

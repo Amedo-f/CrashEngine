@@ -23,7 +23,23 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
     public SlotGroup? CurrentGroup { get; private set; }
     private Entity? _modelRoot; // Amedo 2026-09-28
     public SlotGroup? ModelGroup { get; private set; } // Amedo 2026-10-01
-    public Entity? VisibleRoot => _modelRoot ?? (CurrentGroup ?? DefaultGroup)?.MeshRoot; // Amedo 2026-09-28
+    public Entity? VisibleRoot => _modelRoot ?? CurrentGroup?.MeshRoot ?? (NoModel ? null : DefaultGroup?.MeshRoot); // 2026-12-03
+    public bool NoModel { get; private set; } // 2026-12-03
+
+    // 2026-12-03
+    public void HideDefault()
+    {
+        NoModel = true;
+        if (_modelRoot is null && CurrentGroup is null && DefaultGroup is not null) DefaultGroup.MeshRoot.Active = false;
+    }
+
+    // 2026-12-03
+    public void ShowDefault()
+    {
+        if (!NoModel) return;
+        NoModel = false;
+        if (_modelRoot is null && CurrentGroup is null && DefaultGroup is not null) DefaultGroup.MeshRoot.Active = true;
+    }
 
     public Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code.PS2AnyAnimation? Current => CurrentGroup?.Anim;
     public System.Numerics.Matrix4x4[] BoneMatrices { get; private set; } = RenderPipeline.IdentityBoneMatrices;
@@ -234,6 +250,7 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
             }
         }
         CurrentGroup = null;
+        ShowDefault(); // 2026-12-03
     }
 
     private static void ResetFace(SlotGroup g)
