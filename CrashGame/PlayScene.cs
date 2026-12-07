@@ -19,6 +19,7 @@ sealed class PlayScene : Scene
     private readonly GameConfig _cfg;
     private readonly PerfLog _perf; // Amedo 2026-11-30
     private CameraComponent _cam = null!;
+    private RenderPipeline? _pipe; // Amedo 2026-12-04
     private SceneSimulation? _sim;
     public static bool ShowPerf; // Amedo 2026-11-30
     private SystemMonitor? _monitor;
@@ -44,6 +45,7 @@ sealed class PlayScene : Scene
         _from = from;
         _perf = new PerfLog(warmUp: from is null); // Amedo 2026-11-30
         _preloaded = preloaded; // Amedo 2026-11-09
+        if (CoreClrGc) System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency; // Amedo 2026-12-02
     }
 
     // Amedo 2026-11-09
@@ -74,6 +76,7 @@ sealed class PlayScene : Scene
         if (gl.GetError() == Silk.NET.OpenGL.GLEnum.NoError && vramKb > 0) _vramTotal = vramKb * 1024L;
         var pipeEnt = new Entity("RenderPipeline");
         var pipe = pipeEnt.Add(new RenderPipeline());
+        _pipe = pipe; // Amedo 2026-12-04
         pipeEnt.Add(new GameShadowPass());
         AddRoot(pipeEnt);
 
@@ -118,7 +121,7 @@ sealed class PlayScene : Scene
             spawnHost: (parent, inst, section) => OnLevelGpu(() =>
             {
                 var entity = ChunkImporter.ImportInstance(inst, parent, new Dictionary<uint, CrashEngine.Stealth.PatrolPath>(), section);
-                if (SourceOf(parent)?.MeshTables is { } tables) MeshDecoder.BuildMeshForInstance(gl, tables, entity);
+                if (ChunkSource.MeshTablesFor(parent, inst.ObjectId) is { } tables) MeshDecoder.BuildMeshForInstance(gl, tables, entity); // Amedo 2026-12-03
                 return entity;
             }),
             groupHost: (e, ogi, anim, same) => SourceOf(e)?.MeshTables is { } tables ? OnLevelGpu(() => MeshDecoder.BuildForeignGroup(gl, tables, e, ogi, anim, same)) : null,
@@ -142,7 +145,8 @@ sealed class PlayScene : Scene
         {
             InputTape.Current = InputTape.StartRecording(InputTape.NewPath(_cfg.Level), _cfg.Level, "game",
                 [("mode", play.BootStraight ? "boot-straight" : "from-start"),
-                 ("disc", _cfg.Disc), ("saved", _cfg.SavedChunks)]);
+                 ("disc", _cfg.Disc), ("saved", _cfg.SavedChunks), ("rng", CrashEngine.Core.GameRandom.Shared.State.ToString("X8")), // Amedo 2026-12-06
+                 ("seed", CrashEngine.Core.GameRandom.Shared.RandomSeed_30A458.ToString("X8"))]);
             AppDomain.CurrentDomain.ProcessExit += (_, _) => InputTape.Current?.Dispose();
             Console.WriteLine($"[CrashGame] recording input -> {InputTape.Current.Path}");
         }
@@ -427,12 +431,13 @@ sealed class PlayScene : Scene
             return;
         }
         Input.SetVibration(sim.Pad.LargeMotor_551 / 255f, sim.Pad.SmallMotor_550 ? 1f : 0f); // Amedo
+        if (_pipe is not null) _pipe.NoCamera = sim.NoActiveCamera; // Amedo 2026-12-04
         if (sim.GameCamera is { } gameCam && sim.GameCameraView(out var eye, out var forward, out var up, out float fov))
         {
             var (shownFov, shift) = sim.PresentGameView(fov, _cam.Aspect); // Amedo
             _cam.SetExternal(eye, forward, up, shownFov, gameCam.Near, gameCam.Far, shift);
         }
-        else _cam.External = false;
+        else if (!sim.NoActiveCamera) _cam.External = false; // Amedo 2026-12-04
     }
 
     public override void OnImGuiRender()
