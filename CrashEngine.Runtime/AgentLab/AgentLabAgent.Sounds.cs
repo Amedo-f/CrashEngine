@@ -17,37 +17,11 @@ public sealed partial class AgentLabAgent
 
     private int RandomIndex(int n) => World.Rng.GetRandom_18C018(n); // Amedo
 
-    private float SoundVariable(uint w)
-    {
-        if ((w & 6) != 4) return 0f;
-        if ((w & 1) == 0) return BitConverter.UInt32BitsToSingle(w & ~7u);
-        int index = (int)(w >> 3);
-        var own = Instance.Source.ParamList2;
-        int count = own?.Count ?? 0;
-        if (index < count) return FloatParams is { } runtime && index < runtime.Length ? runtime[index] : own![index];
-        var defaults = GameObject?.InstFloats;
-        int k = index - count;
-        return defaults is not null && k < defaults.Count ? defaults[k] : 0f;
-    }
-
-    private int IntVariable(uint w)
-    {
-        if ((w & 6) != 0) return 0;
-        if ((w & 1) == 0) return (int)w >> 3;
-        int index = (int)(w >> 3);
-        var own = Instance.Source.ParamList3;
-        int count = own?.Count ?? 0;
-        if (index < count) return (int)own![index];
-        var defaults = GameObject?.InstIntegers;
-        int k = index - count;
-        return defaults is not null && k < defaults.Count ? (int)defaults[k] : 0;
-    }
-
     private void BeginMusic(IReadOnlyList<uint> a)
     {
         if (World.Music is not { } music) return;
         uint Arg(int i) => i < a.Count ? a[i] : 0u;
-        int id = (short)IntVariable(Arg(0));
+        int id = (short)ValueOf(Arg(0));
         uint flags = Arg(1);
         float volume = BitConverter.UInt32BitsToSingle(Arg(2)), time = BitConverter.UInt32BitsToSingle(Arg(3));
         int channel = (int)((flags >> 12) & 7);
@@ -109,7 +83,7 @@ public sealed partial class AgentLabAgent
         float F(int i) => BitConverter.UInt32BitsToSingle(Arg(i));
         uint flags = Arg(0);
         float variable = -1f;
-        if ((flags & 0x20000) != 0) variable = MathF.Min(SoundVariable(Arg(5)), 5f);
+        if ((flags & 0x20000) != 0) variable = MathF.Min(FloatValueOf(Arg(5)), 5f);
         ushort id, slot = 0xFFFF;
         if ((flags & 0x780000) != 0x780000)
         {
@@ -136,7 +110,16 @@ public sealed partial class AgentLabAgent
         if (World.Sounds is not { } sounds) return; // Amedo 2026-09-30
         string who = $"{Entity.Name} slot {slot} flags 0x{flags:X8} vol {volume:0.###} pitch {pitch:0.###}";
         int category = (int)((flags >> 8) & 7); // Amedo 2026-10-06
-        if ((flags & 0x801800) != 0)
+        if ((flags & 0x800) != 0) // Amedo 2026-12-03
+        {
+            if (store)
+            {
+                int h = sounds.PlayUnplacedSoundById_1E56E8(id, volume, pitch, who, SoundAlive, category);
+                if (h >= 0) _storedSound160 = h;
+            }
+            else sounds.PlaySoundById_1E5580(id, volume, pitch, who, SoundAlive, category);
+        }
+        else if ((flags & 0x801000) != 0) // Amedo 2026-12-03
         {
             int h = sounds.PlayTracked(id, SoundPosition, volume, pitch, who, category, persistent: store); // Amedo 2026-10-06
             if (store && (flags & 0x800) == 0 && h >= 0) _storedSound160 = h; // Amedo 2026-10-05

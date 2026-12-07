@@ -18,6 +18,9 @@ public sealed class WorldChunk
     public Entity? Host { get; set; }
     public readonly SceneSound[] Sounds = [SceneSound.Default, SceneSound.Default]; // Amedo 2026-10-05
     public int DrawFrame { get; set; } = -1; // Amedo
+    public bool Drew_800000 { get; set; } // 2026-12-03
+    public int SteppedKinds_158 { get; set; } = -1; // 2026-12-06
+    public Func<bool>? DrawnNow { get; set; } // 2026-12-03
     public Physics.ChunkRigidBodies? RigidBodies_164; // Amedo
     public InstanceCell?[]? Cells_160; // Amedo
     public readonly List<SoundBox> SoundBoxes_198 = new(); // Amedo

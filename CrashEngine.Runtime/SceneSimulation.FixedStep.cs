@@ -134,6 +134,7 @@ public sealed partial class SceneSimulation
             {
                 s.Cur = m;
                 s.Prev = m;
+                e.Get<AgentLab.AgentLabAgent>()?.TakeEditorMatrix(m); // Amedo 2026-12-07
             }
         }
     }

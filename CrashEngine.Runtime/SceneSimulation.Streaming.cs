@@ -105,7 +105,7 @@ public sealed partial class SceneSimulation
         if (_disposeLater.Count > 0) _disposeLater.DisposeSome(DisposeBudgetMs);
     }
 
-    private static void CutTree(Entity root)
+    private void CutTree(Entity root) // Amedo 2026-12-04
     {
         GameLightingDraw.ForgetChunk(root);
         root.RemoveComponent<ChunkSource>();
@@ -114,7 +114,7 @@ public sealed partial class SceneSimulation
         while (stack.Count > 0)
         {
             var e = stack.Pop();
-            if (e.Has<AgentLabAgent>()) continue;
+            if (e.Has<AgentLabAgent>() || Moved(e)) continue; // Amedo 2026-12-04
             foreach (var child in e.Children) stack.Push(child);
             e.ForgetChildren();
         }
@@ -166,6 +166,9 @@ public sealed partial class SceneSimulation
         while (index < parent.Children.Count && !ReferenceEquals(parent.Children[index], e)) index++;
         _moved.Add((e, parent, index));
     }
+
+    // Amedo 2026-12-06
+    private void ForgetGoneMoved() => _moved.RemoveAll(x => x.Entity.Parent is null && x.Entity.Get<AgentLabAgent>() is { SpawnedBy: not null } gone && !World.Spawned.Contains(gone));
 
     private readonly Dictionary<string, uint> _lastDepths = new();
 
@@ -234,7 +237,16 @@ public sealed partial class SceneSimulation
         if (best?.Target is { ObjectsLoaded: false } pending && _parsing.ContainsKey(pending.Name)) FinishNow(pending); // Amedo 2026-09-29
         if (best?.Target is { ObjectsLoaded: true, Tag: WorldChunk target } && !ReferenceEquals(target, player.Chunk))
             Cross_197650(player, character, best, target);
+        else if (best is not null && best.Target is not { ObjectsLoaded: true }) RefuseUnloaded_13BEA0(player); // 2026-12-04
         CheckCharacterCrossings_1979A8(); // Amedo 2026-09-29
+    }
+
+    // 2026-12-04
+    private static void RefuseUnloaded_13BEA0(AgentLabAgent agent)
+    {
+        if (agent.OwnCharacter is not { } c) return;
+        if (c.Vehicle is { } vehicle) vehicle.RefuseUnloadedCrossing();
+        else c.TriggerSelf(41);
     }
 
     // Amedo 2026-10-02
@@ -275,7 +287,9 @@ public sealed partial class SceneSimulation
             if ((agent.AgentFlags & 0x20000) != 0x20000) continue; // Amedo 2026-10-05
             if (ResourceOf(agent.Chunk)?.Links is not { } links) continue;
             var best = Select_1ED690(links, agent.Chunk, agent.GamePosition);
-            if (best?.Target is not { ObjectsLoaded: true, Tag: WorldChunk target } || ReferenceEquals(target, agent.Chunk)) continue;
+            if (best is null) continue; // 2026-12-04
+            if (best.Target is not { ObjectsLoaded: true }) { RefuseUnloaded_13BEA0(agent); continue; } // 2026-12-04
+            if (best.Target.Tag is not WorldChunk target || ReferenceEquals(target, agent.Chunk)) continue;
             if (InstancesOf(target) is not { } home) continue;
             var from = agent.Chunk;
             var moving = new List<AgentLabAgent>();
@@ -313,12 +327,8 @@ public sealed partial class SceneSimulation
         if (target.Collision is { } collision) character.CollisionWorld = collision;
         if (ResourceOf(target) is { } r) Streamer!.Root = r;
         PlaceLinked_1E9C18(); // Amedo
-        if (GameCamera is { } cam)
-        {
-            cam.Warp(obj);
-            cam.Camera.Collision = target.Collision;
-            cam.ReloadZones();
-        }
+        GameCamera?.Warp(obj);
+        CameraFollowsRoot(target); // Amedo 2026-12-05
         _log?.Invoke($"[stream] crossed {from.Name} -> {target.Name} at {player.GamePosition} ({moving.Count} object(s) moved: {string.Join(", ", moving.Select(a => a.Entity.Name.Split("_act_").Last()))})"); // Amedo 2026-09-29
     }
 
@@ -415,7 +425,6 @@ public sealed partial class SceneSimulation
         }
         foreach (var held in _sceneryOnly.Values)
             if (held.Entity.Transform.LocalMatrix is { } m) held.Entity.Transform.LocalMatrix = m * move;
-        World.MoveRespawn(move, _anchorChunk?.Name);
         SnapDisplay();
         _log?.Invoke($"[stream] the link of {root.Name} puts the editor's scene at {wants.Translation}: moved the {_streamed.Count + _sceneryOnly.Count} other scene(s) by {move.Translation} so it stays where it is");
     }
@@ -428,11 +437,10 @@ public sealed partial class SceneSimulation
         return true;
     }
 
-    private void ReturnToAnchor(bool reviveUnloaded = true)
+    private void ReturnToAnchor()
     {
         if (_anchorChunk is null) return;
-        bool revive = reviveUnloaded || !_anchorUnloaded; // Amedo 2026-11-10
-        if (revive) ShowAnchor(); // Amedo 2026-09-29
+        ShowAnchor(); // Amedo 2026-09-29
         for (int i = _moved.Count - 1; i >= 0; i--) // Amedo
         {
             var (e, homeParent, index) = _moved[i];
@@ -442,7 +450,6 @@ public sealed partial class SceneSimulation
         }
         _moved.Clear();
         SnapDisplay(); // Amedo 2026-09-30
-        if (!revive) return; // Amedo 2026-11-10
         World.SetRoot(_anchorChunk);
         if (Streamer is not null && _anchorResource is not null) Streamer.Root = _anchorResource; // Amedo
         PlaceLinked_1E9C18(); // Amedo
@@ -451,6 +458,14 @@ public sealed partial class SceneSimulation
     }
 
     private bool _streamFocus = true; // Amedo 2026-11-16
+
+    // 2026-12-06
+    private void Sm2Step_1F4058(StreamResource r)
+    {
+        var chunk = _streamed.TryGetValue(r, out var s) ? s.Chunk : r.Name == _anchorResource?.Name && !_anchorUnloaded ? _anchorChunk : null;
+        if (chunk is null) return;
+        chunk.SteppedKinds_158 = r.DepthB < 2 ? -1 : r.DepthB == 2 ? 1 << 3 : 0;
+    }
 
     private void StepStreaming(bool block = false, bool takeFocus = true)
     {
@@ -470,6 +485,7 @@ public sealed partial class SceneSimulation
         _stepResources.AddRange(streamer.Resources);
         foreach (var r in _stepResources)
         {
+            Sm2Step_1F4058(r); // 2026-12-06
             if (holdUnload && !r.WantsObjects && r.ObjectsLoaded) continue; // Amedo 2026-09-29
             if (!_lastDepths.TryGetValue(r.Name, out uint was) || was != (r.Flags4 & 0xFF))
             {
@@ -915,6 +931,7 @@ public sealed partial class SceneSimulation
         World.ReleaseSpawnedUnder(s.Entity); // Amedo 2026-09-29
         World.UndoForeignGroupsUnder(s.Entity);
         foreach (var agent in World.Agents) agent.ForgetReleased();
+        ForgetGoneMoved(); // Amedo 2026-12-06
         foreach (var snap in _snapshot.Where(x => ReferenceEquals(x.Chunk, s.Chunk)))
             if (snap.Entity.Get<AgentLabAgent>() is not { } alive || ReferenceEquals(alive.Chunk, s.Chunk)) Restore(snap); // Amedo 2026-09-29
         KeepSlotCharacters(s.Chunk);
@@ -947,42 +964,46 @@ public sealed partial class SceneSimulation
         _log?.Invoke($"[stream] unloaded {r.Name} (kept built for the rest of this Play) in {System.Diagnostics.Stopwatch.GetElapsedTime(unloadStart).TotalMilliseconds:0.0} ms"); // Amedo 2026-11-14
     }
 
-    // Amedo 2026-09-29
-    private WorldChunk? RespawnChunk_175618()
+    // Amedo 2026-12-04
+    private WorldChunk? LoadedChunk(string? name)
     {
-        if (World.RespawnChunkName is not { } name || World.RespawnMatrix is null || _anchorChunk is null) return null;
-        if (name == _anchorChunk.Name) return _anchorChunk;
-        if (_streamed.Values.FirstOrDefault(s => s.Chunk.Name == name) is { } loaded) return loaded.Chunk;
-        return LoadForRespawn(name, World.RespawnToAnchor);
+        if (string.IsNullOrEmpty(name) || _anchorChunk is null) return null;
+        if (name == _anchorChunk.Name) return _anchorUnloaded ? null : _anchorChunk; // Amedo 2026-12-06
+        return _streamed.Values.FirstOrDefault(s => s.Chunk.Name == name)?.Chunk;
     }
 
-    // Amedo 2026-09-29
-    private WorldChunk? LoadForRespawn(string name, Matrix4x4 toAnchor)
+    // 2026-12-04
+    private bool ChunkLoaderIsLoaded(string name)
     {
-        if (Streamer is null || _chunkHost is null) return null;
-        var r = Streamer.Find_2AA7F8(name) ?? Streamer.Create_2AA590(name, 0xF);
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        RequestParse(r);
-        if (!_parsing.Remove(name, out var task)) return null;
-        task.Wait();
-        var result = task.IsCompletedSuccessfully ? task.Result : null;
-        Entity? e;
-        Renderer.GpuUploadQueue? uploads = null;
-        string how;
-        if (result is PreparedChunk prepared)
-        {
-            prepared.Uploads.Upload(double.PositiveInfinity);
-            e = prepared.Root;
-            uploads = prepared.Uploads;
-            how = prepared.Cached ? "from the cache" : "background build";
-        }
-        else
-        {
-            e = result is null ? null : _chunkHost.Build(name, result);
-            how = "built";
-        }
-        _log?.Invoke($"[stream] the respawn point is in {name}, which is not loaded: loading it first (0x175618 mode 9), waited {sw.ElapsedMilliseconds} ms");
-        return LoadObjectsAt(r, e, toAnchor, $"{how}, for the respawn", uploads);
+        if (LoadedChunk(Streaming.StreamLink.Normalize(name)) is not null) return true; // Amedo 2026-12-04
+        if (Streamer?.Find_2AA7F8(name) is not { } r) return false;
+        bool loaded = true;
+        if (r.WantsObjects) loaded = r.ObjectsLoaded;
+        if (r.WantsScenery) loaded &= r.SceneryLoaded || r.ObjectsLoaded;
+        return loaded;
+    }
+
+    // 2026-12-04
+    private void FocusPlayedCharacter_GameUpdate()
+    {
+        if (World.Player is not { Destroyed: false, Global: false } player || ReferenceEquals(player.Chunk, World.RootChunk)) return;
+        if (Streamer is null || ResourceOf(player.Chunk) is not { } r) return;
+        var from = World.RootChunk;
+        World.SetRoot(player.Chunk);
+        Streamer.Root = r;
+        _crossedThisTick = true;
+        PlaceLinked_1E9C18();
+        if (player.Chunk.Collision is { } collision && World.PlayerCharacter is { } character) character.CollisionWorld = collision;
+        CameraFollowsRoot(player.Chunk); // Amedo 2026-12-05
+        _log?.Invoke($"[stream] the chunks load around {player.Entity.Name} in {player.Chunk.Name} now (was {from.Name}, GameContext::GameUpdate)");
+    }
+
+    // Amedo 2026-12-05
+    private void CameraFollowsRoot(WorldChunk root)
+    {
+        if (GameCamera is not { } cam) return;
+        cam.Camera.Collision = root.Collision;
+        cam.ReloadZones();
     }
 
     // Amedo 2026-09-29
@@ -1015,63 +1036,17 @@ public sealed partial class SceneSimulation
             var snap = _snapshot[i];
             if (!(anchor ? snap.Chunk is null : ReferenceEquals(snap.Chunk, unloading)) || snap.Skipped || snap.Entity.Get<AgentLabAgent>() is not { Destroyed: false } kept) continue; // Amedo 2026-11-10
             int slot = CharacterSlot(kept.Instance);
-            if (slot == 6 || ReferenceEquals(kept.Chunk, unloading) || !ReferenceEquals(World.PlayerSlot_570(slot), kept)) continue;
-            _snapshot[i] = snap with { Chunk = kept.Chunk };
-            _log?.Invoke($"[stream] {unloading.Name} unloads: {kept.Entity.Name} (slot {slot}) lives on in {kept.Chunk.Name} and is kept for a reset there");
-        }
-    }
-
-    // Amedo 2026-09-29
-    private void PlaceSecond_171E90(WorldChunk target, bool load = false) // Amedo 2026-11-21
-    {
-        if ((!load && World.ResetKind != AgentLabWorld.ResetKindDeath) || World.RespawnPlayerMode is not { } saved || World.RespawnMatrix is not { } m) return;
-        int slot = (int)(saved >> 8) & 0xF;
-        if (slot == 6) return;
-        var agent = World.PlayerSlot_570(slot) ?? CreateSkippedCharacter(slot, target);
-        if (agent is null)
-        {
-            _log?.Invoke($"[stream] respawn: no character for slot {slot} (0x171E90)");
-            return;
-        }
-        if (InstancesOf(target) is { } home && (!ReferenceEquals(agent.Chunk, target) || !Under(agent.Entity, home)))
-        {
-            var e = agent.Entity;
-            RememberHome(e); // Amedo
-            e.Parent?.RemoveChild(e);
-            home.AddChild(e);
-            agent.CanChangeChunk_23D060(target); // Amedo
-            agent.Chunk = target;
-        }
-        if (agent.Global) agent.LeaveGlobal(); // Amedo 2026-11-10
-        agent.GameMatrix = m;
-        agent.SetComebackPlacement_23CD80(m); // Amedo
-        if (agent.OwnCharacter is { } c && target.Collision is { } collision) c.CollisionWorld = collision; // Amedo
-        _log?.Invoke($"[stream] respawn: second character {agent.Entity.Name} (slot {slot}) goes with the player to {target.Name} at {m.Translation} (0x171E90 -> 0x195218 + 0x1954A8)");
-    }
-
-    // Amedo 2026-09-29
-    private AgentLabAgent? CreateSkippedCharacter(int slot, WorldChunk prefer)
-    {
-        Snapshot? pick = null;
-        foreach (var s in _snapshot)
-        {
-            if (!s.Skipped || s.Entity.Get<InstanceData>() is not { } inst || CharacterSlot(inst) != slot) continue;
-            if (World.GameObject(inst.ObjectId) is not { } go || (int)go.Type != 0) continue;
-            pick ??= s;
-            if (ReferenceEquals(s.Chunk, prefer))
+            if (slot == 6 || !ReferenceEquals(World.PlayerSlot_570(slot), kept)) continue;
+            var home = kept.Chunk;
+            if (ReferenceEquals(home, unloading)) // Amedo 2026-12-02
             {
-                pick = s;
-                break;
+                home = World.ChunkNamed_1F0F58(kept.Information?.Chunk);
+                if (home is null || ReferenceEquals(home, unloading)) home = World.RootChunk;
+                if (ReferenceEquals(home, unloading) || ReferenceEquals(home, _anchorChunk)) home = null;
             }
+            _snapshot[i] = snap with { Chunk = home };
+            _log?.Invoke($"[stream] {unloading.Name} unloads: {kept.Entity.Name} (slot {slot}) lives on in {home?.Name ?? "the editor's scene"} and is kept for a reset there");
         }
-        if (pick is null || pick.Chunk is null && _anchorChunk is null) return null;
-        pick.Skipped = false;
-        pick.Entity.Active = pick.Active;
-        var agent = CreateAgent(pick.Entity, pick.Entity.Get<InstanceData>()!, pick.Chunk ?? _anchorChunk!);
-        agent.Begin();
-        if (World.PlayerCharacter is not null) BindCharacters(new[] { agent });
-        _log?.Invoke($"[stream] respawn: slot {slot} had no character left (its chunk was unloaded) -> {agent.Entity.Name} built instead");
-        return agent;
     }
 
     // Amedo 2026-09-29
@@ -1082,6 +1057,8 @@ public sealed partial class SceneSimulation
         agent.Instance.ShadowOverride = null;
         agent.Instance.RuntimeShadowSlots = null; // Amedo
         agent.Instance.RuntimeFlags = null; // Amedo 2026-10-01
+        agent.Instance.RuntimeDrawn = null; // Amedo 2026-12-03
+        agent.Instance.RuntimeMetric = null; // Amedo 2026-12-03
         if (agent.Anim is { } anim) { anim.Controllers = null; anim.LogicDriven = false; } // Amedo 2026-10-01
         agent.Entity.RemoveComponent<AgentLabAgent>();
         agent.Released = true; // Amedo 2026-09-30
@@ -1114,6 +1091,7 @@ public sealed partial class SceneSimulation
             World.UndoForeignGroupsUnder(_gameSpace);
         }
         foreach (var agent in World.Agents) agent.ForgetReleased();
+        ForgetGoneMoved(); // Amedo 2026-12-06
         foreach (var snap in _snapshot.Where(x => x.Chunk is null && Under(x.Entity, _gameSpace))) Restore(snap);
         World.RemoveChunk(chunk);
         World.Sounds?.RemoveLevel(chunk.Rm2);

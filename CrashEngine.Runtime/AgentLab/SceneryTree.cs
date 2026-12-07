@@ -91,10 +91,13 @@ public sealed class SceneryTree
         }
     }
 
-    internal static int Test(Vector4[] planes, Node node) // Amedo
+    internal static int Test(Vector4[] planes, Node node) => Test(planes, node.Min, node.Max); // Amedo
+
+    // Amedo 2026-12-03
+    internal static int Test(Vector4[] planes, Vector3 min, Vector3 max)
     {
-        var c = (node.Min + node.Max) * 0.5f;
-        var h = (node.Max - node.Min) * 0.5f;
+        var c = (min + max) * 0.5f;
+        var h = (max - min) * 0.5f;
         bool inside = true;
         foreach (var p in planes)
         {

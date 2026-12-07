@@ -8,9 +8,8 @@ public sealed partial class AgentLabWorld : IOlegGame, Game.ISaveOptions
     public const int TriangleButton = 4, StartButton = 0x16, L1Button = 0x10, L2Button = 0x11, R1Button = 0x13, R2Button = 0x14;
 
     public int RunState_309718 { get; private set; } = 1;
-    public bool ChunkClocksRunning { get; private set; } = true;
-    private long _gcClockTicks;
-    public int GcNowTicks => (int)_gcClockTicks;
+    public bool ChunkClocksRunning => Clocks.Clocks_08[GameClocks.ObjectClock].Running_00; // 2026-12-06
+    public int GcNowTicks => (int)Clocks.Global_323530.Time_04; // 2026-12-06
     public uint PadFlags_30971C { get; private set; } = 0x200; // Amedo
     public System.Numerics.Vector2 ScreenOffset_309728 // Amedo
     {
@@ -61,12 +60,6 @@ public sealed partial class AgentLabWorld : IOlegGame, Game.ISaveOptions
     public void SetOutputMode_1E6190(int mode) => Sounds?.SetOutputMode_1E6190(mode);
 
     // Amedo
-    private void PauseChunkClocks_1918A8() => ChunkClocksRunning = false;
-
-    // Amedo
-    private void ResumeChunkClocks_1917E0() => ChunkClocksRunning = true;
-
-    // Amedo
     private void PauseRun_181400()
     {
         if (RunState_309718 == 1) RunState_309718 = 2;
@@ -85,13 +78,17 @@ public sealed partial class AgentLabWorld : IOlegGame, Game.ISaveOptions
     {
         if (RunState_309718 == 2)
         {
+            Video.Pause_29E680(); // 2026-12-03
             Sounds?.PauseAll_1E5E50();
+            Clocks.TimeClocksStop_1918A8(); // 2026-12-06
             RunState_309718 = 3;
             Log?.Invoke($"[mode {Now:0.00}s gc {GcNowTicks / 9000.0:0.00}s] run state 2 -> 3 (sounds paused, world held)");
         }
         else if (RunState_309718 == 4)
         {
+            Video.Resume_29E698(); // 2026-12-03
             Sounds?.ResumeAll_1E5E70();
+            Clocks.TimeClocksStart_1917E0(); // 2026-12-06
             RunState_309718 = 1;
             Log?.Invoke($"[mode {Now:0.00}s gc {GcNowTicks / 9000.0:0.00}s] run state 4 -> 1 (sounds resumed)");
         }
@@ -144,7 +141,6 @@ public sealed partial class AgentLabWorld : IOlegGame, Game.ISaveOptions
                 if (AutosavePauses_8F0 == 1)
                 {
                     Oleg.Hide_259BC0(Oleg.Groups_08[Oleg.DimmerGroup], quarter, 0);
-                    ResumeChunkClocks_1917E0();
                     ResumeRun_181438();
                 }
                 Log?.Invoke($"[mode {Now:0.00}s gc {GcNowTicks / 9000.0:0.00}s] autosave finished (done {manager.IsDone}, saved {manager.Succeeded})");
@@ -233,9 +229,8 @@ public sealed partial class AgentLabWorld : IOlegGame, Game.ISaveOptions
         var manager = SaveManager_309724!;
         if (!loaded)
         {
-            Progress.Reset_167D38(0, GcNowTicks);
-            ChooseRespawn_167D38(0);
-            SaveController_594.Take_168810(Progress, CurrentChunk_309738, SaveChunkStates_2686B0, null, GcNowTicks, this);
+            var checkpoint = GameProgressReset_167D38(0); // 2026-12-06
+            SaveController_594.Take_168810(Progress, CurrentChunk_309738, SaveChunkStates_2686B0, checkpoint?.Id_10, GcNowTicks, this); // 2026-12-06
             AutosaveOff();
         }
         else
@@ -316,7 +311,6 @@ public sealed partial class AgentLabWorld : IOlegGame, Game.ISaveOptions
         if (AutosavePauses_8F0 == 1)
         {
             Oleg.Show_259B20(Oleg.Groups_08[Oleg.DimmerGroup], quarter, 0);
-            PauseChunkClocks_1918A8();
             PauseRun_181400();
         }
         Log?.Invoke($"[mode {Now:0.00}s gc {GcNowTicks / 9000.0:0.00}s] autosave (checkpoint {checkpoint?.ToString() ?? "none"})");
@@ -333,7 +327,6 @@ public sealed partial class AgentLabWorld : IOlegGame, Game.ISaveOptions
         }
         if (Frame == _modeEnteredFrame)
         {
-            ResumeChunkClocks_1917E0();
             ResumeRun_181438();
             return -1;
         }
@@ -358,31 +351,18 @@ public sealed partial class AgentLabWorld : IOlegGame, Game.ISaveOptions
         return -1;
     }
 
-    public Func<int>? VideoState_30973C { get; set; } // Amedo
-    public Action? VideoSkip_29AE00 { get; set; } // Amedo
-    private bool _reportedVideoSkip;
-
     // Amedo
     private int Watching_174F38()
     {
         if (Frame == _modeEnteredFrame)
         {
-            ResumeChunkClocks_1917E0();
             ResumeRun_181438();
             return -1;
         }
         if (PauseReason_176698(false) != 0) return ModePaused;
         bool cross = Pad1?.GetButtonState_2B3548(CrossButton, true) ?? false;
         if (!cross) return -1;
-        if (VideoState_30973C is { } state)
-        {
-            if (state() == 3) VideoSkip_29AE00?.Invoke();
-        }
-        else if (!_reportedVideoSkip)
-        {
-            _reportedVideoSkip = true;
-            Unimplemented("mode", 0x174FD0, "Watching: x skips the cutscene (VideoController [0x30973C] state 3 -> Skip 0x29AE00)");
-        }
+        if (Video.State_8 == 3) Video.Skip_29AE00(); // 2026-12-03
         return -1;
     }
 
@@ -517,7 +497,6 @@ public sealed partial class AgentLabWorld : IOlegGame, Game.ISaveOptions
         ShowPauseScreen_176260();
         if (paused) return next;
         Word_00 = (Word_00 & 0xFFFFFFC0FFFFFFFFul) | ((ulong)GameMode << 32);
-        PauseChunkClocks_1918A8();
         PauseRun_181400();
         Log?.Invoke($"[mode {Now:0.00}s gc {GcNowTicks / 9000.0:0.00}s] paused (reason {next}) from 0x{GameMode:X}");
         return next;

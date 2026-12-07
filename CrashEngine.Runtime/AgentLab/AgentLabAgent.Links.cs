@@ -6,6 +6,7 @@ public sealed partial class AgentLabAgent
     private const int MaxLinks = 16;
 
     private readonly List<(AgentLabAgent? Agent, byte Flags)> _links = new(); // Amedo
+    private readonly byte[] _leftLinkFlags = new byte[MaxLinks]; // 2026-12-04
     private int _linkCursor; // Amedo 2026-10-01
     private bool _hasLinkList; // Amedo 2026-10-05
 
@@ -16,6 +17,7 @@ public sealed partial class AgentLabAgent
     private void LoadLinks()
     {
         _links.Clear();
+        Array.Clear(_leftLinkFlags); // 2026-12-04
         foreach (var id in Instance.LinkedInstances)
             if (World.Find(Instance.Section, id) is { } other) AddLink(other, true);
     }
@@ -37,7 +39,7 @@ public sealed partial class AgentLabAgent
     {
         if (IndexOfLinked_195708(other) >= 0) return true;
         if (_links.Count >= MaxLinks) return false;
-        _links.Add((other, isProtected ? (byte)1 : (byte)0));
+        _links.Add((other, (byte)((_leftLinkFlags[_links.Count] & ~1) | (isProtected ? 1 : 0)))); // 2026-12-04
         return true;
     }
 
@@ -46,6 +48,7 @@ public sealed partial class AgentLabAgent
     {
         if (!force && (_links[index].Flags & 1) != 0) return false;
         int last = _links.Count - 1;
+        _leftLinkFlags[last] = _links[last].Flags; // 2026-12-04
         _links[index] = _links[last];
         _links.RemoveAt(last);
         return true;

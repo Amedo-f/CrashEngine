@@ -90,6 +90,4 @@ public sealed partial class AgentLabAgent
     }
 
     public float[]? FloatParams { get; set; } // Amedo 2026-09-27
-
-    private float FloatVar(int index) => FloatProp_2618B8(index);
 }

@@ -36,7 +36,6 @@ public sealed partial class AgentLabAgent
             _boxMin = b.Min;
             _boxMax = b.Max;
             _hasBox = true;
-            CellBox_1EB158(); // Amedo
             return;
         }
         _ownHull_4 = null;

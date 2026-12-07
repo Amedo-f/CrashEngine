@@ -1,15 +1,38 @@
 using System.Numerics;
+using CrashEngine.Core;
 
 namespace CrashEngine.Runtime.AgentLab;
 
 // Amedo
 public sealed class InstancePlace
 {
-    public Matrix4x4 Matrix;
+    public Vector4 Rotation; // 2026-12-07
+    public Vector4 Position; // 2026-12-07
     public string? Chunk;
     public uint Flags;
 
-    public InstancePlace Copy() => new() { Matrix = Matrix, Chunk = Chunk, Flags = Flags };
+    // Amedo 2026-12-07
+    public Matrix4x4 Matrix
+    {
+        get
+        {
+            var place = new ObjectPlace().Construct_18AE40();
+            place.TurnTo(Rotation);
+            place.MoveTo(Position);
+            return place.Rebuilt();
+        }
+    }
+
+    public InstancePlace Copy() => new() { Rotation = Rotation, Position = Position, Chunk = Chunk, Flags = Flags }; // 2026-12-07
+
+    // 2026-12-06
+    public void Assign_195218(InstancePlace other)
+    {
+        Rotation = other.Rotation; // 2026-12-07
+        Position = other.Position; // 2026-12-07
+        Flags = other.Flags;
+        Chunk = other.Chunk;
+    }
 }
 
 // Amedo
@@ -41,11 +64,11 @@ public sealed class InstancePlaces
     }
 
     // Amedo
-    public void Add_198130(AgentLabWorld world, Matrix4x4 standIn, WorldChunk chunk)
+    public void Add_198130(AgentLabWorld world, (Vector4 Position, Vector4 Rotation) standIn, WorldChunk chunk)
     {
         KeepLoaded_197E98(world);
         DropInChunk_197FA0(world, chunk);
-        Entries.Add(new InstancePlace { Matrix = standIn, Chunk = chunk.Name });
+        Entries.Add(new InstancePlace { Rotation = standIn.Rotation, Position = standIn.Position, Chunk = chunk.Name }); // 2026-12-07
     }
 
     // Amedo

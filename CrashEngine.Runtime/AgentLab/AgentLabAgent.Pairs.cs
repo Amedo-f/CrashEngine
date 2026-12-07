@@ -17,7 +17,7 @@ public sealed partial class AgentLabAgent
     private float _pairCount;
     private object? _pairStanding; // Amedo 2026-10-06
 
-    private bool InstanceCollision_30 => ControllerType is 13 or 16;
+    private bool InstanceCollision_30 => ControllerType is 13 or 16 or 18; // 2026-12-03
 
     internal void PairsPass_246D00(float dt)
     {
@@ -59,7 +59,6 @@ public sealed partial class AgentLabAgent
                 }
                 var other = (AgentLabAgent)hit;
                 if (ReferenceEquals(other._ref28, this) || ReferenceEquals(other, _attachedTo)) continue; // Amedo 2026-11-29
-                if (HasParent_1979E8(other) || other.HasParent_1979E8(this)) continue; // Amedo
                 var rigid = other.Component5; // Amedo
                 if (rigid is { IsBox: false })
                 {
@@ -68,6 +67,7 @@ public sealed partial class AgentLabAgent
                     _pairCount += 1f;
                     continue;
                 }
+                if (HasParent_1979E8(other) || other.HasParent_1979E8(this)) continue; // 2026-12-03
                 bool contact;
                 if (other.InstanceCollision_30) contact = other.Body() is { } body && HullPair_248428(ctrl, other, other.AgentFlags, other.ControllerType, body.Parts, center, qmin, qmax); // Amedo
                 else

@@ -20,7 +20,7 @@ public sealed partial class AgentLabAgent
         var who = (arg0 & 7) switch
         {
             0 => FocusObject,
-            1 => Alive(ref _slot118),
+            1 => AwakeSlot118(),
             2 => CachedTemplate(),
             _ => null,
         };

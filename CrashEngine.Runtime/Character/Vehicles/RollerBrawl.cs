@@ -203,7 +203,7 @@ public sealed class RollerBrawl : Vehicle
         Drag_151270();
         SpinDrag_151388();
         Impact_151470(dt);
-        if (body.Velocity.Y < -120f) Owner.Trigger(0xB);
+        if (body.Velocity.Y < -120f) Owner.TriggerSelf(0xB); // 2026-12-04
         float inZ = Owner.MoveZ, inX = Owner.MoveX;
         var v = body.Velocity;
         var w = body.Spin;
@@ -413,7 +413,7 @@ public sealed class RollerBrawl : Vehicle
         UpdateFrames();
         PlaceNodes();
         Timer += dt;
-        if (3f < Timer) Owner.Trigger(0xB);
+        if (3f < Timer) Owner.TriggerSelf(0xB); // 2026-12-04
     }
 
     private void Grow_160C78(float amount)

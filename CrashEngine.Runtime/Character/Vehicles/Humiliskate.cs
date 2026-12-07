@@ -250,8 +250,8 @@ public sealed class Humiliskate : Vehicle
             JumpCooldown = 0.1f;
             JumpReleased = 0f;
             RailCooldown = 0.2f;
-            Owner.Trigger(0x6D);
-            Other?.Trigger(0x6D);
+            Owner.TriggerSelf(0x6D); // 2026-12-04
+            Other?.TriggerBy(0x6D, Owner); // 2026-12-04
         }
         else if (cross == 0f) JumpReleased = 1f;
         float left = JumpCooldown - dt;
@@ -638,8 +638,8 @@ public sealed class Humiliskate : Vehicle
             float facing = n.X * flat.X + n.Y * flat.Y + n.Z * flat.Z;
             if (3f < hard && facing < -0.5f)
             {
-                Owner.Trigger(0x6E);
-                Other?.Trigger(0x6E);
+                Owner.TriggerSelf(0x6E); // 2026-12-04
+                Other?.TriggerBy(0x6E, Owner); // 2026-12-04
                 Vel -= new Vector3(n.X * into * 1.3f, n.Y * into * 1.3f, n.Z * into * 1.3f);
             }
             else Vel -= half;
@@ -767,14 +767,14 @@ public sealed class Humiliskate : Vehicle
             }
             if (State == 2)
             {
-                Owner.Trigger(0x61);
-                Other?.Trigger(0x61);
+                Owner.TriggerSelf(0x61); // 2026-12-04
+                Other?.TriggerSelf(0x61); // 2026-12-04
                 LastPartnerEvent = LastEvent = NoEvent;
             }
             else if (State == 1)
             {
-                Owner.Trigger(0x60);
-                Other?.Trigger(0x60);
+                Owner.TriggerSelf(0x60); // 2026-12-04
+                Other?.TriggerSelf(0x60); // 2026-12-04
                 LastPartnerEvent = LastEvent = NoEvent;
             }
         }
@@ -818,8 +818,8 @@ public sealed class Humiliskate : Vehicle
             case 3:
                 State = 4;
                 StateTimer = 0f;
-                Owner.Trigger(0x5F);
-                Other?.Trigger(Pose());
+                Owner.TriggerSelf(0x5F); // 2026-12-04
+                Other?.TriggerSelf(Pose()); // 2026-12-04
                 LastPartnerEvent = NoEvent;
                 LastEvent = NoEvent;
                 break;
@@ -836,9 +836,9 @@ public sealed class Humiliskate : Vehicle
                 break;
         }
         LastEvent = crash;
-        Owner.Trigger(crash);
+        Owner.TriggerSelf(crash); // 2026-12-04
         LastPartnerEvent = cortex;
-        Other?.Trigger(cortex);
+        Other?.TriggerSelf(cortex); // 2026-12-04
     }
 
     private int Pose() => LeanLeft ? Fakie ? 0x5A : 0x57 : LeanRight ? Fakie ? 0x5B : 0x58 : Fakie ? 0x59 : 0x56;
@@ -898,6 +898,13 @@ public sealed class Humiliskate : Vehicle
         var p = Board.Translation;
         Frame = new Matrix4x4(right.X, right.Y, right.Z, 0f, u.X, u.Y, u.Z, 0f, ahead.X, ahead.Y, ahead.Z, 0f, p.X, p.Y, p.Z, 1f);
         return true;
+    }
+
+    // 2026-12-04
+    public override void RefuseUnloadedCrossing()
+    {
+        Board.Translation = Vector3.Zero;
+        Vel = Vector3.Zero;
     }
 
     public override void Transfer(Matrix4x4 obj)

@@ -392,7 +392,7 @@ public sealed class CharacterJump
     {
         if (_c.IsGrounded)
         {
-            _c.Trigger(0x2A);
+            _c.TriggerSelf(0x2A); // 2026-12-04
             Gravity = _c.Param(1);
             _c.Gravity = Gravity;
             next = 0;

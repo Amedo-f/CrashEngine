@@ -9,7 +9,7 @@ public sealed partial class AgentLabAgent
     private NavRoute? _route; // Amedo
     private NavPath? _routePath; // Amedo
     private int _routeIndex = 0xFF;
-    private float _logicalRadius;
+    private float _logicalRadius = 2f; // 2026-12-02
 
     private NavNode? RouteNode(int index) => _route is { } r && index >= 0 && index < r.Count ? World.PathFinder.PositionAt_253588(r, index) : null; // Amedo
 
@@ -161,46 +161,66 @@ public sealed partial class AgentLabAgent
         return dx * dx + dz * dz < node.Radius * node.Radius;
     }
 
-    private Vector3 RouteFocus(bool current, List<uint> a)
+    // 2026-12-03
+    private static Vector3 ScaleUnit_11C030(Vector3 v, float scale)
     {
-        float F(int i) => i < a.Count ? BitConverter.UInt32BitsToSingle(a[i]) : 0f;
-        if (_route is null) return Vector3.Zero;
-        var node = current ? RouteNode(_routeIndex) : EdgeEndNode();
-        if (node is null) return Vector3.Zero;
+        float k = GameMath.InvLength_11C030(2.4999998e-09f, v.X, v.Y, v.Z);
+        return new Vector3(GameMath.Ps2Mul(GameMath.Ps2Mul(v.X, k), scale), GameMath.Ps2Mul(GameMath.Ps2Mul(v.Y, k), scale), GameMath.Ps2Mul(GameMath.Ps2Mul(v.Z, k), scale));
+    }
 
-        var pos = node.Position;
-        float usable = node.Radius - _logicalRadius;
-        bool clamp = false;
-        if (F(9) != 0f && RouteNode(current ? (_routeIndex != 0 ? _routeIndex - 1 : -1) : (_routeIndex >= 2 ? _routeIndex - 2 : -1)) is { } after) // Amedo 2026-10-05
+
+    // 2026-12-03
+    private bool RouteStepPosition_20AF58(ref Vector3 position, bool current, float corner, float toward, float scatter, float sideways, float lift)
+    {
+        if (_route is null) return false;
+        if ((current ? RouteNode(_routeIndex) : EdgeEndNode()) is not { } step) return false;
+        var point = step.Position;
+        float room = GameMath.Ps2Sub(step.Radius, _logicalRadius);
+        var here = GamePosition;
+        bool moved = false;
+        if (corner != 0f && RouteNode(current ? (_routeIndex >= 1 ? _routeIndex - 1 : -1) : (_routeIndex >= 2 ? _routeIndex - 2 : -1)) is { } back)
         {
-            var bisector = Unit((Unit(after.Position - pos) + Unit(GamePosition - pos)) * 0.5f);
-            pos += bisector * (usable * F(9));
-            clamp = true;
+            var mid = GameMath.Ps2Mul(GameMath.Ps2Add(ScaleUnit_11C030(GameMath.Ps2Sub(back.Position, point), 1f), ScaleUnit_11C030(GameMath.Ps2Sub(here, point), 1f)), 0.5f);
+            point = GameMath.Ps2Add(point, ScaleUnit_11C030(mid, GameMath.Ps2Mul(room, corner)));
+            moved = true;
         }
-        if (F(10) != 0f)
+        if (scatter != 0f)
         {
-            float Rand() => World.Rng.GetRandFloat__18C130(1f); // Amedo
-            var dir = Unit(new Vector3(Rand(), 0f, Rand()));
-            pos += dir * (usable * F(10));
-            clamp = true;
+            float x = World.Rng.GetRandFloat__18C130(1f);
+            float z = World.Rng.GetRandFloat__18C130(1f);
+            point = GameMath.Ps2Add(point, ScaleUnit_11C030(new Vector3(x, 0f, z), GameMath.Ps2Mul(room, scatter)));
+            moved = true;
         }
-        if (0f < F(13) || 0f < F(14) || 0f < F(15)) // Amedo 2026-10-05
+        if (0f < sideways || 0f < lift || 0f < toward)
         {
-            var toMe = Unit(GamePosition - pos);
-            pos += new Vector3(toMe.X, pos.Y, toMe.Z) * (usable * F(15)) + new Vector3(-toMe.Z, 0f, toMe.X) * (usable * F(13)) + new Vector3(0f, 4.5f * F(14), 0f);
+            var d = GameMath.Ps2Sub(here, point);
+            float k = GameMath.InvLength_11C030(2.4999998e-09f, d.X, d.Y, d.Z);
+            var way = new Vector3(GameMath.Ps2Mul(d.X, k), point.Y, GameMath.Ps2Mul(d.Z, k));
+            var move = GameMath.Ps2Mul(GameMath.Ps2Mul(way, room), toward);
+            var across = new Vector3(GameMath.Ps2Sub(GameMath.Ps2Mul(way.Y, 0f), GameMath.Ps2Mul(way.Z, 1f)),
+                                     GameMath.Ps2Sub(GameMath.Ps2Mul(way.Z, 0f), GameMath.Ps2Mul(way.X, 0f)),
+                                     GameMath.Ps2Sub(GameMath.Ps2Mul(way.X, 1f), GameMath.Ps2Mul(way.Y, 0f)));
+            move = GameMath.Ps2Add(move, GameMath.Ps2Mul(GameMath.Ps2Mul(across, room), sideways));
+            move = GameMath.Ps2Add(move, GameMath.Ps2Mul(GameMath.Ps2Mul(Vector3.UnitY, 4.5f), lift));
+            point = GameMath.Ps2Add(point, move);
+            moved = true;
         }
-        if (clamp)
+        if (moved)
         {
-            float dx = pos.X - node.Position.X, dz = pos.Z - node.Position.Z;
-            if (usable * usable < dx * dx + dz * dz)
-                pos = node.Position + Unit(pos - node.Position) * usable;
+            var at = step.Position;
+            float dx = GameMath.Ps2Sub(at.X, point.X), dz = GameMath.Ps2Sub(at.Z, point.Z);
+            if (GameMath.Ps2Mul(room, room) < GameMath.Ps2Add(GameMath.Ps2Mul(dx, dx), GameMath.Ps2Mul(dz, dz)))
+                point = GameMath.Ps2Add(ScaleUnit_11C030(GameMath.Ps2Sub(point, at), room), at);
         }
-        return pos;
+        position = point;
+        return true;
     }
 
     private void NowMoveForwards(uint valueWord)
     {
-        var m = LocalMatrix;
-        SetLocalPosition(m.Translation + new Vector3(m.M31, m.M32, m.M33) * (FloatValueOf(valueWord) * (float)World.Dt));
+        float step = GameMath.Ps2Mul(FloatValueOf(valueWord), (float)World.Dt); // 2026-12-07
+        if (Place.MovePlaceLocally_19A430(new Vector4(0f, 0f, step, 1f)) == 0) return; // 2026-12-07
+        ShowPlace(); // Amedo 2026-12-07
+        MarkMoved_197048(); // 2026-12-07
     }
 }

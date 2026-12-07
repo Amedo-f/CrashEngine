@@ -5,7 +5,7 @@ namespace CrashEngine.Runtime.AgentLab;
 // Amedo
 public sealed partial class AgentLabAgent
 {
-    private uint _motion14;
+    private uint _motion14 = 2; // 2026-12-05
     private Vector4 _velocity60 = new(0f, 0f, 0f, 1f);
 
     public uint Motion14 => _motion14;
@@ -55,15 +55,5 @@ public sealed partial class AgentLabAgent
         var p = new Vector3(start.X + ray.X, start.Y + ray.Y + lift, start.Z + ray.Z);
         if (p != pos) SetLocalPosition(p);
         return true;
-    }
-
-    private float FloatProp_2618B8(int index)
-    {
-        var own = Instance.Source.ParamList2;
-        int count = own?.Count ?? 0;
-        if (index < count) return FloatParams is { } runtime && index < runtime.Length ? runtime[index] : own![index];
-        var defaults = GameObject?.InstFloats;
-        int k = index - count;
-        return defaults is not null && k < defaults.Count ? defaults[k] : 0f;
     }
 }

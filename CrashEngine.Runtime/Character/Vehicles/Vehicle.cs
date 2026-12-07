@@ -40,6 +40,7 @@ public abstract class Vehicle
     public virtual bool UpdateFrames() => false;
     public virtual void Step(float dt) { }
     public virtual void Transfer(Matrix4x4 obj) { }
+    public virtual void RefuseUnloadedCrossing() { } // 2026-12-04
     public virtual void Destroy() { }
     public virtual void SplashSphere_160278(out Vector3 position, out float radius) => Owner.SplashPoint_13F4C0(out position, out radius); // Amedo
 }

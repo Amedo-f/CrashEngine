@@ -10,6 +10,17 @@ public sealed partial class AgentLabAgent
     private string? _textStyleKey; // Amedo 2026-10-01
     private string TextStyleKey => _textStyleKey ??= Screen.TextStyles.ObjectKey(Chunk.Name, Instance.Source.GetID());
 
+    // 2026-12-02
+    private void RunObjectPack_2511E0()
+    {
+        if (GameObject?.BehaviourPack is not { } pack) return;
+        foreach (var c in pack.Commands)
+            if (c is PS2BehaviourCommand cmd && cmd.CommandIndex is < 187 or > 191)
+                Execute(cmd, ObjectPackLevel);
+    }
+
+    private static readonly Level ObjectPackLevel = new(); // 2026-12-02
+
     private void Execute(PS2BehaviourCommand cmd, Level ctx)
     {
         var a = cmd.Arguments;
@@ -112,6 +123,8 @@ public sealed partial class AgentLabAgent
                 if ((Arg(0) & 0xFF) != 6 && World.PlayerSlot_570((int)(Arg(0) & 0xFF)) is { } slotPlayer) FocusOn(slotPlayer);
                 return;
             case 647: SetGlobalProgression2_120590(Arg(0), Arg(1)); return;
+            case 648: SetCountedValue_11FA08(F(0)); return; // 2026-12-03
+            case 649: ClearCountedValue_11FA60(); return; // 2026-12-03
             case 63: ctx.Stopped = true; PacketEnded_23D8B0(); _pendingDefault = true; return; // Amedo
             case 531: ctx.Stopped = true; _pendingDefault = true; return;
             case 66: Message = NoMessage; _messageSource = null; MessageTime = double.NegativeInfinity; return; // Amedo 2026-09-28
@@ -119,9 +132,7 @@ public sealed partial class AgentLabAgent
             case 69: ModifyCounter(Arg(0), Arg(1), Arg(2)); return; // Amedo
             case 163: UnlinkFromTarget_210DB8(Arg(0)); return; // Amedo
             case 164: AddToLinkedObjectsByte_218FD8(Arg(0), Arg(1), Arg(2)); return; // Amedo
-            case 85:
-                if ((Arg(0) & 7) < 3) DestroySelf(); // Amedo 2026-10-01
-                return;
+            case 85: DestroyMe_220A38(Arg(0)); return; // 2026-12-04
             case 86: // Amedo 2026-10-05
                 if (Chunk is { } scene)
                     scene.Sounds[Arg(6) & 1] = new SceneSound((byte)Arg(0), (Arg(0) & 0x100) != 0, (Arg(0) & 0x200) != 0,
@@ -132,7 +143,7 @@ public sealed partial class AgentLabAgent
             case 146: // Amedo 2026-09-27
             case 154:
             case 155: AssignFromLinks(Arg(0)); return;
-            case 4: SetKey(Arg(0)); return;
+            case 4: SetKey(cmd); return;
             case 5: (_controller ?? this).NextKey(); return;
             case 147: PrevKey(); return;
             case 27: StoreSpace(Arg(0)); return;
@@ -196,7 +207,7 @@ public sealed partial class AgentLabAgent
                 if (RootController().Slot((int)(Arg(0) & 0xFFFF)) is { Graph: { } g } r) // Amedo
                 {
                     var entered = EnterChannel((int)((Arg(0) >> 16) & 1)); // Amedo 2026-10-05
-                    _pendingBehaviour = (g, r.Starter, this, null);
+                    _pendingBehaviour = (g, r.Starter, this, this); // 2026-12-04
                     LeaveChannel(entered);
                 }
                 return;
@@ -230,12 +241,8 @@ public sealed partial class AgentLabAgent
                 if (World.PlayerCharacter is { } resetLock)
                     resetLock.MotionFlagsHigh = (Arg(0) & 1) != 0 ? resetLock.MotionFlagsHigh & ~(1u << 25) : resetLock.MotionFlagsHigh | (1u << 25);
                 return;
-            case 516: // Amedo
-            {
-                bool level = ((Arg(0) >> 8) & 0xFF) != 0;
-                if (World.SetRespawn(this, level) && level) World.Autosave_176F28((ushort)Instance.Source.GetID());
-                return;
-            }
+            case 516: World.SetPlayerRespawnPosition_11AB68(this, ((Arg(0) >> 8) & 0xFF) != 0); return; // 2026-12-06
+            case 618: World.GameOver_17B768(); return; // 2026-12-06
             case 517: // Amedo
                 World.Log?.Invoke($"[AgentLab {World.Now:0.00}s] ResetGame by {Entity.Name} in '{Behaviour?.Name ?? "-"}'");
                 World.RestartFromCheckpoint_17B6C0();
@@ -275,9 +282,11 @@ public sealed partial class AgentLabAgent
             case 660: Revive_122D08(); return;
             case 194: SetContactSounds_224BA8(Arg(0), Arg(1)); return;
             case 514: // Amedo 2026-09-28
-            case 546:
-            case 563: CreateDamage(a); return;
+            case 546: CreateDamage(a); return;
+            case 563: DamageOriginator_11FBE8(a); return; // 2026-12-04
             case 33: TriggerLinkedObjects(Arg(0)); return;
+            case 551:
+            case 552: TriggerLinkedGenericObjects_129040(); return; // 2026-12-04
             case 77: AgentFlags &= ~0x40u; return;
             case 519: TriggerBalancedCrateFalling(); return;
             case 166: TouchAround_22E888(FloatValueOf(Arg(0))); return; // Amedo 2026-10-05
@@ -382,33 +391,6 @@ public sealed partial class AgentLabAgent
     public ushort IconOgi_261548(uint slot) =>
         slot != 0xFFFFFFFF && RootController().GameObject is { } obj && slot < obj.OGISlots.Count ? obj.OGISlots[(int)slot] : (ushort)0xFFFF;
 
-    private int ValueOf(uint word) =>
-        (word & 6) != 0 ? 0 : (word & 1) != 0 ? Var((int)(word >> 3)) : (int)word >> 3;
-
-    private float FloatValueOf(uint word) =>
-        ((word >> 1) & 3) != 2 ? 0f
-        : (word & 1) != 0 ? FloatVar((int)(word >> 3))
-        : BitConverter.Int32BitsToSingle((int)(word & ~7u));
-
-    // Amedo
-    private int AngleValue_209320(uint word)
-    {
-        if (((word >> 1) & 3) != 1) return GameMath.FromValue_11BFA0(0f, 0);
-        if ((word & 1) == 0) return GameMath.FromValue_11BFA0(BitConverter.UInt32BitsToSingle(word & ~7u), 0);
-        return AngleVariable_261778((int)(word >> 3));
-    }
-
-    // Amedo
-    private int AngleVariable_261778(int index)
-    {
-        var own = Instance.Source.ParamList1;
-        int count = own?.Count ?? 0;
-        if (index < count) return (int)own![index];
-        var defaults = GameObject?.InstFlags;
-        int k = index - count;
-        return GameMath.FromValue_11BFA0(defaults is not null && k < defaults.Count ? BitConverter.UInt32BitsToSingle(defaults[k]) : 0f, 0);
-    }
-
     // Amedo
     private void ClearAnimation_221558(uint joint, uint time)
     {
@@ -434,6 +416,7 @@ public sealed partial class AgentLabAgent
             {
                 Trace($"slot {slot} from {root.Entity.Name}: model only (OGI {foreign.Ogi.GetID():X})");
                 Anim!.ShowModel(foreign, blend);
+                AttachCollision_1A11D0(); // 2026-12-06
                 if (!Rendered) ApplyRendered();
                 return;
             }
@@ -451,6 +434,7 @@ public sealed partial class AgentLabAgent
             {
                 Trace($"slot {slot}: model only (OGI {model.Ogi.GetID():X})");
                 Anim.ShowModel(model, blend);
+                AttachCollision_1A11D0(); // 2026-12-06
                 if (!Rendered) ApplyRendered();
             }
             else if (GameObject is { } go && (slot >= go.AnimationSlots.Count || go.AnimationSlots[slot] == 0xFFFF)) Anim.RequestNone(blend);
@@ -465,6 +449,7 @@ public sealed partial class AgentLabAgent
         if (Anim is null) return;
         float speed = RequestSpeed(arg0, args, AnimatedObject.NaturalDuration(group)); // Amedo 2026-11-18
         Anim.Request(group, arg0, blend, speed, BitConverter.UInt32BitsToSingle(args[4])); // Amedo 2026-09-27
+        AttachCollision_1A11D0(); // 2026-12-06
         if (!Rendered) ApplyRendered(); // Amedo 2026-09-27
     }
 
@@ -555,5 +540,13 @@ public sealed partial class AgentLabAgent
         }
         c.AutomaticInput = (flags & 1) != 0; // Amedo 2026-09-28
         c.State70 = (flags & 2) != 0 ? c.State70 | 0x8000ul : c.State70 & ~0x8000ul;
+    }
+
+    // 2026-12-04
+    private void DestroyMe_220A38(uint way)
+    {
+        if ((way & 7) >= 3) return;
+        ReleaseParts_23CF38();
+        Sleep_197508();
     }
 }

@@ -28,6 +28,7 @@ public sealed partial class AgentLabAgent
 
     private void AddSensor_23D9E8(IReadOnlyList<uint> a)
     {
+        _keep88 |= 0x400000; // 2026-12-02
         _sensors110 ??= new List<Sensor_23F718>(MaxSensors);
         if (_sensors110.Count == MaxSensors || FindSensor_23F910((int)(SensorArg(a, 0) & 7)) is not null) return;
         _sensors110.Add(new Sensor_23F718 { Args = a });

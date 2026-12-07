@@ -105,7 +105,7 @@ public sealed partial class AgentLabAgent
             if ((old & 2) == 0 || (A0 & Attached) == 0) Enable_237530();
         }
 
-        public void SetTarget_237620(float weight, AgentLabAgent target, bool persistent)
+        public void SetTarget_237620(float weight, AgentLabAgent? target, bool persistent)
         {
             D0 &= ~4UL;
             if (!Whole) A0 &= ~Returning;
@@ -302,7 +302,7 @@ public sealed partial class AgentLabAgent
         {
             if ((arg0 & 0x400) != 0) target = FocusObject;
             else if ((arg0 & 0x100) != 0) target = World.Player;
-            else if ((arg0 & 0x200) != 0) target = Alive(ref _slot11C);
+            else if ((arg0 & 0x200) != 0) target = AwakeSlot11C();
         }
         else target = Participant((int)(arg0 & 0xFF));
         if (target is null) return;
@@ -324,6 +324,8 @@ public sealed partial class AgentLabAgent
     {
         if (_lookAt is not { } look || look.LooksAway || !look.Active) return null;
         if (Alive(ref look.Target) is not { } t) return null;
-        return t.LookPoint_262DD8(); // Amedo
+        if (t.HasCharacterController && t.JointPosition_22DA00(1, out var head)) return head; // 2026-12-02
+        var (min, max) = t.WorldBox();
+        return (min + max) * 0.5f;
     }
 }

@@ -128,6 +128,7 @@ public sealed partial class AgentLabAgent
     // Amedo 2026-10-01
     internal void CrateGroup_17A9A0()
     {
+        if (!_destroyed && !Chunk.Drew_800000 && (AgentFlags & 0x200) != 0) SetDrawn_200(false); // 2026-12-03
         if (_destroyed || !Entity.Active || ControllerType != 13) return;
         CrateStep((int)Math.Round(World.Dt * 9000.0) * (1f / 9000f));
     }
@@ -146,6 +147,7 @@ public sealed partial class AgentLabAgent
             shown.Active = Rendered;
             return;
         }
+        if (Anim is { NoModel: true }) return; // 2026-12-03
         foreach (var child in Entity.Children) child.Active = Rendered;
     }
 
@@ -160,6 +162,7 @@ public sealed partial class AgentLabAgent
             {
                 Trace($"slot {slot}: model only (OGI {model.Ogi.GetID():X})");
                 Anim.ShowModel(model, blend);
+                AttachCollision_1A11D0(); // 2026-12-06
             }
             else Anim.RequestNone(blend);
             if (!Rendered) ApplyRendered();
@@ -168,6 +171,7 @@ public sealed partial class AgentLabAgent
         bool blends = 0f < blend && (int)(blend * 9000f) != 0; // Amedo
         uint flags = (loop ? AnimatedObject.LoopFlag : 0u) | (blends ? AnimatedObject.BlendFlag : 0u) | AnimatedObject.AppendFlag;
         Anim.Request(group, flags, blend, 1f);
+        AttachCollision_1A11D0(); // 2026-12-06
         if (!Rendered) ApplyRendered();
     }
 }

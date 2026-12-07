@@ -15,6 +15,7 @@ public sealed partial class CharacterController
     public VehicleBinding? Binding;
     public Action<bool>? SetCollidable;
     public Action<(Vector3 Min, Vector3 Max)?>? SetInstanceBox;
+    public Action? InstanceHullBounds_1EB158; // 2026-12-03
     public Action<int>? TriggerForced;
     public Action<int, int>? TriggerOnChannel;
 
@@ -82,6 +83,13 @@ public sealed partial class CharacterController
             other.AutomaticInput = false;
         }
         Log?.Invoke($"[vehicle] enter kind {kind}{(other is not null ? " + passenger 8" : "")}, velocity {v}");
+    }
+
+    // 2026-12-05
+    public void ControlsNodeStep_17B258()
+    {
+        Binding = null;
+        AutomaticInput = false;
     }
 
     public void Attach_13B6F8(Vehicle vehicle)

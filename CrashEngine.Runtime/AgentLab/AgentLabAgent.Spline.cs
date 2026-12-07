@@ -62,7 +62,7 @@ public sealed partial class AgentLabAgent
 
     private float SplineGap_225338()
     {
-        if (Alive(ref _slot118) is not { } t || CurrentPath is not { } path) return -1f;
+        if (AwakeSlot118() is not { } t || CurrentPath is not { } path) return -1f;
         float along = Clamp_18C2A0(path.Closest(t.GamePosition, out _), 0f, 1f);
         return MathF.Abs((along - _pathAlong) * path.TotalLength);
     }

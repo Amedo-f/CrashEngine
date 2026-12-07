@@ -10,6 +10,7 @@ public sealed partial class CharacterController
     private const int TriggerBoxPoints = 11;
 
     public ConvexHull TriggerHull { get; private set; } = ConvexHull.Box(new Vector3(-1f), new Vector3(1f));
+    internal readonly List<AgentLab.LayoutTrigger> Triggers_110 = new(); // 2026-12-04
 
     // Amedo
     private void MakeBoxOfExitPoints_1395A0()
@@ -32,7 +33,9 @@ public sealed partial class CharacterController
             if (max.Z < local.Z) max.Z = local.Z;
             any = true;
         }
-        if (any) InstanceBox_1F0168((min, max));
+        if (!any) return; // 2026-12-03
+        InstanceBox_1F0168((min, max)); // 2026-12-03
+        InstanceHullBounds_1EB158?.Invoke(); // 2026-12-03
     }
 
     private ConvexHull? _shapeBeforeVehicle; // Amedo 2026-09-29

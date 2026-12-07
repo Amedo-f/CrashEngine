@@ -8,16 +8,6 @@ public sealed partial class AgentLabAgent
 {
     private Vector4 _grapleStart, _grapleEnd;
 
-    internal int ParamInt_2619D8(int index)
-    {
-        var p = Instance.Source.ParamList3;
-        int count = p?.Count ?? 0;
-        if (index < count) return (int)p![index];
-        var d = GameObject?.InstIntegers;
-        int k = index - count;
-        return d is not null && k < d.Count ? (int)d[k] : 0;
-    }
-
     internal bool IsGrabbable => ControllerType == 17;
     internal bool IsHookGrabbable_17AAB0 => ParamInt_2619D8(0) == 1;
 

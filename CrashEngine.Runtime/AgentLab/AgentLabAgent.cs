@@ -61,6 +61,9 @@ public sealed partial class AgentLabAgent : Component
             if (ControllerType >= 0 && Instance is { } inst) inst.RuntimeFlags = value; // Amedo 2026-10-01
         }
     }
+
+    // 2026-12-07
+    internal void AddCreationFlags_25D828(uint creationFlags) => AgentFlags |= creationFlags;
     public ushort Message { get; private set; } = NoMessage; // Amedo 2026-09-28
     public double MessageTime { get; private set; } = double.NegativeInfinity;
     public const ushort NoMessage = 0xFFFF;
@@ -82,6 +85,7 @@ public sealed partial class AgentLabAgent : Component
         Anim       = anim;
         Chunk      = world.RootChunk; // Amedo 2026-09-28
         anim?.MarkExitPoints_295690(); // Amedo
+        if (StartsWithoutModel_260DB8) anim?.HideDefault(); // 2026-12-03
     }
 
     private WorldChunk _chunk = null!; // Amedo
@@ -114,15 +118,20 @@ public sealed partial class AgentLabAgent : Component
     {
         _initPosition = WorldPosition;
         _initMatrix   = LocalMatrix;
+        SetOwner_23CFC0(); // 2026-12-04
         LoadKeys();
         LoadPaths();
         LoadLinks();
         LoadBox();
         InitController(); // Amedo 2026-09-27
+        if (ControllerType == 13) AgentFlags |= 0x8000; // 2026-12-04
         bool custom = CreateCustomAgent(); // Amedo 2026-09-27
         var p3 = Instance.Source.ParamList3;
         SetActivityRadius(p3.Count > 1 ? p3[1] & 0xFF : 0);
         _animExtra = _extra; // Amedo 2026-10-01
+        RunObjectPack_2511E0(); // 2026-12-02
+        Place.RotateAndTranslate_18AFA8(); // 2026-12-07
+        Place.RotateAndTranslate_18AFA8(); // 2026-12-07
         _wakeOnce = true;
         if (!custom) RestartSpawnBehaviour();
         MarkMoved_197048(); // Amedo
@@ -191,7 +200,7 @@ public sealed partial class AgentLabAgent : Component
             World.Log?.Invoke($"[AgentLab {World.Now:0.00}s] {Entity.Name} (not the player) starts '{graph.Name}' (by {(requester ?? originator)?.Entity.Name ?? "-"})");
         if (Behaviour is not null) Cleanup_23D820(); // Amedo 2026-09-30
         EndPacket();
-        AssignParticipants(starter, originator ?? this);
+        AssignParticipants(starter, originator); // 2026-12-04
         Requester = requester; // Amedo 2026-09-27
         Levels.Clear();
         Levels.Add(new Level { Graph = graph, Current = graph.StartState, EnterTime = World.Now });
@@ -202,6 +211,7 @@ public sealed partial class AgentLabAgent : Component
         _startedPriority = (starter?.Priority ?? graph.Priority) & 0x7F;
         Priority         = -1;
         Restartable      = false;
+        _timer5C         = 0; // 2026-12-02
     }
 
     public void Deliver(ushort message, AgentLabAgent? sender = null) => World.PostMessage_197A30(this, message, sender); // Amedo 2026-09-30
@@ -215,7 +225,7 @@ public sealed partial class AgentLabAgent : Component
         Trace($"message {message} from {sender?.Entity.Name ?? "-"}"); // Amedo
         if (GameObject is null) return;
         foreach (var tb in GameObject.TriggerBehaviours)
-            if (tb.MessageID == (message & 0x3FF) && World.ResolveBehaviour(tb.TriggerBehaviour) is { Graph: { } g } r)
+            if (tb.MessageID == message && World.ResolveBehaviour(tb.TriggerBehaviour) is { Graph: { } g } r)
             {
                 var entered = EnterChannel(tb.BehaviourCallerIndex & 1); // Amedo 2026-09-30
                 if (CanRequest(g, r.Starter)) _pendingBehaviour = (g, r.Starter, sender, sender); // Amedo 2026-09-28
@@ -260,7 +270,7 @@ public sealed partial class AgentLabAgent : Component
         else
         {
             Trace($"event slot 0x{slot:X} -> '{g.Name}'{(channel != 0 ? $" on channel {channel}" : "")}");
-            _pendingBehaviour = (g, r.Starter, originator ?? this, originator); // Amedo 2026-09-27
+            _pendingBehaviour = (g, r.Starter, originator, originator); // 2026-12-04
         }
         LeaveChannel(entered);
     }
@@ -285,10 +295,10 @@ public sealed partial class AgentLabAgent : Component
     {
         if (World.ResolveBehaviour(id) is not { Graph: { } g } r) return;
         Trace($"behaviour 0x{id:X} -> '{g.Name}'");
-        _pendingBehaviour = (g, r.Starter, originator ?? this, originator);
+        _pendingBehaviour = (g, r.Starter, originator, originator); // 2026-12-04
     }
 
-    private void AssignParticipants(TwinBehaviourStarter? starter, AgentLabAgent originator)
+    private void AssignParticipants(TwinBehaviourStarter? starter, AgentLabAgent? originator)
     {
         Participants.Clear();
         if (starter is null) { Participants.Add(this); return; }
@@ -321,6 +331,7 @@ public sealed partial class AgentLabAgent : Component
         EndPacket();
         Behaviour = null;
         Levels.Clear();
+        _timer5C = 0; // 2026-12-02
     }
 
     private bool Tracing => World.TraceFilter is not null && World.TraceMatches(Entity.Name); // Amedo 2026-10-05

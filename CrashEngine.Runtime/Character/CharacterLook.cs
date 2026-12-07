@@ -228,6 +228,7 @@ public sealed class CharacterLook
     // Amedo
     public bool Transform_148148(int reactId, ref Matrix4x4 model, Matrix4x4 node)
     {
+        if (Started && Kind == 5 && reactId == 0x12) return true; // 2026-12-02
         if (!Started || Kind != 5 || reactId != 0xE) return false;
         var arm = Arm;
         if (CrashEngine.Importer.AnimatedObject.InLogicCompose)

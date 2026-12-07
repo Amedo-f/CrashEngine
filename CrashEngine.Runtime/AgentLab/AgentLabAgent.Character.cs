@@ -13,12 +13,16 @@ public sealed partial class AgentLabAgent
     internal bool EventsHeld_18 { get; set; } // Amedo
 
     // Amedo
-    internal void CharacterRestart_17A950()
+    internal void AgentNodeStep_17A950() // 2026-12-05
     {
-        if (OwnCharacter is not { } c) return;
-        c.ApplyState_131B58();
+        var c = OwnCharacter; // 2026-12-05
+        InitController(); // 2026-12-05
+        c?.ApplyState_131B58(); // 2026-12-05
         EventsHeld_18 = false;
-        c.LastDamage = default;
+        ConstructContact_11C278(); // 2026-12-07
+        SetAgentModel_260DB8(); // 2026-12-05
+        RestartDefaultBehaviour(); // 2026-12-05
+        Counters.Clear(); // 2026-12-05
     }
 
     public bool IsCharacterObject => GameObject?.Type == ITwinObject.ObjectType.Character;
@@ -61,7 +65,7 @@ public sealed partial class AgentLabAgent
     internal void ClearAgentFlags(uint bits) => AgentFlags &= ~bits; // Amedo 2026-10-05
     internal void SetAgentFlags(uint bits) => AgentFlags |= bits; // Amedo 2026-10-05
 
-    internal AgentLabAgent? Held11C => Alive(ref _slot11C); // Amedo 2026-10-05
+    internal AgentLabAgent? Held11C => AwakeSlot11C(); // Amedo 2026-10-05
 
     // Amedo 2026-10-05
     private void LinkToFocusCharacter_11AD48(uint arg0)

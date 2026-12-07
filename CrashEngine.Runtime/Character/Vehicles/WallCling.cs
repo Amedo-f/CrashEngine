@@ -52,7 +52,7 @@ public sealed class WallCling : Vehicle
         FaceWall_150910();
         if (UpdateFrames()) Owner.SetNode_18AF40(_driver);
         if (done) Owner.ExitVehicle_13BCF0(false);
-        else Owner.Trigger(0x22);
+        else Owner.TriggerSelf(0x22); // 2026-12-04
     }
 
     private void Move_150358(float dt)

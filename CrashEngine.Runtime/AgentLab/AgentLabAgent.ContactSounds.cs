@@ -152,8 +152,8 @@ public sealed partial class AgentLabAgent
     // Amedo
     private void ContactParticle(ushort pid, Vector3 point, Vector3 velocity)
     {
-        if (World.Particles is not { } fx || fx.Spawn(pid, 1, true, Vector3.Zero) is not (var h and >= 0)) return;
-        var m = Along_185A40(velocity * GameMath.InverseLength(velocity));
+        if (World.Particles is not { } fx || fx.Spawn(pid, 1, true, Vector3.Zero, Chunk.DrawnNow) is not (var h and >= 0)) return; // 2026-12-03
+        var m = GameMath.Along_185A40(velocity * GameMath.InverseLength(velocity));
         m.Translation = point;
         fx.SetEmitMatrix(h, RootMatrix(m));
     }

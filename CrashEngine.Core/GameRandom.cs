@@ -12,6 +12,7 @@ public sealed class GameRandom
     private const float TwoPow30 = 1073741824f;
 
     public uint State = 1;
+    public int RandomSeed_30A458 = 1; // 2026-12-06
 
     public int GetRand_2C8230()
     {
@@ -25,9 +26,9 @@ public sealed class GameRandom
 
     public int GetRandRange_18C060(int lo, int n) => lo + (n < 2 ? 0 : GetRand_2C8230() % n);
 
-    public float GetRandFloat_18C0B8() => CvtSW(GetRand_2C8230()) * TwoPowMinus31;
+    public float GetRandFloat_18C0B8() => GameMath.CvtSW(GetRand_2C8230()) * TwoPowMinus31;
 
-    public float RandomSigned_18C0F0() => (CvtSW(GetRand_2C8230()) - TwoPow30) * TwoPowMinus30;
+    public float RandomSigned_18C0F0() => (GameMath.CvtSW(GetRand_2C8230()) - TwoPow30) * TwoPowMinus30;
 
     public float GetRandFloat__18C130(float x) => RandomSigned_18C0F0() * x;
 
@@ -45,11 +46,24 @@ public sealed class GameRandom
         return new Vector3(v.X + dx, v.Y + dy, v.Z + dz);
     }
 
-    public static float CvtSW(int v)
+    // 2026-12-06
+    public int RandomNext_2C67E8() => ParkMiller(ref RandomSeed_30A458);
+
+    // 2026-12-06
+    public static int RandomNext_2C67E8(ref int seed)
     {
-        uint m = v < 0 ? (uint)(-(long)v) : (uint)v;
-        int bits = 32 - BitOperations.LeadingZeroCount(m);
-        if (bits > 24) m = (m >> (bits - 24)) << (bits - 24);
-        return v < 0 ? -(float)m : m;
+        if (seed == 0) seed = 1;
+        return ParkMiller(ref seed);
+    }
+
+    // 2026-12-06
+    private static int ParkMiller(ref int seed)
+    {
+        int next = seed ^ 0x075BD924;
+        int high = next / 0x1F31D;
+        next = (next - high * 0x1F31D) * 0x41A7 - high * 0xB14;
+        if (next < 0) next += 0x7FFFFFFF;
+        seed = next ^ 0x075BD924;
+        return seed;
     }
 }

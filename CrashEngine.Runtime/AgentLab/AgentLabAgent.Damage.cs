@@ -14,7 +14,7 @@ public sealed partial class AgentLabAgent
 
     public int CreatureHitPoints { get; private set; }
 
-    private void InitCreatureHitPoints() => CreatureHitPoints = IntVariable((2u << 3) | 1u) & 0xFF;
+    private void InitCreatureHitPoints() => CreatureHitPoints = ValueOf((2u << 3) | 1u) & 0xFF;
 
     private void ReduceHitPoints(int amount)
     {
@@ -52,6 +52,14 @@ public sealed partial class AgentLabAgent
             if (lift) j += d * ((F(6) - F(5)) / radius);
             body.ApplyImpulse_289CC0(j, lift ? new Vector3(0f, 3f, 0f) : Vector3.Zero);
         }
+    }
+
+    // 2026-12-04
+    private void DamageOriginator_11FBE8(List<uint> a)
+    {
+        if (Requester is not { } originator) return;
+        uint Arg(int i) => i < a.Count ? a[i] : 0u;
+        originator.ReceiveDamage(Arg(9), ValueOf(Arg(10)) & 0xFF, 1f, this, false);
     }
 
     private void CreateDamage(List<uint> a)
@@ -176,9 +184,9 @@ public sealed partial class AgentLabAgent
     // Amedo
     internal void MakeNoise_209BC8(float radius, float loudness, Vector3 center)
     {
-        var hits = World.QuerySphere(center, radius, NoiseMask_309D80, 1, this); // Amedo
+        var hits = World.QuerySphere(center, radius, NoiseMask_309D80, 1, this, cap: 0x80); // 2026-12-06
         Trace($"noise r {radius} loudness {loudness} -> {hits.Count} hit(s)");
-        for (int i = 0; i < hits.Count && i < 0x80; i++)
+        for (int i = 0; i < hits.Count; i++)
             if (hits[i] is AgentLabAgent hit) World.PostNoise_209900(hit, loudness, this);
     }
 
@@ -200,6 +208,7 @@ public sealed partial class AgentLabAgent
     // Amedo
     internal void NoiseEvent_209A30(float loudness, AgentLabAgent? source)
     {
+        if (Pickup is not null || Projectile is not null) return; // 2026-12-06
         if (_lookAt is { } look && (look.D0 & 0x20) == 0 && (look.D0 & 2) != 0 && source is not null) look.HearNoise_237380(loudness, source);
         if (((_node150 >> 40) & 1) != 0) World.PostMessage_197A30(this, (ushort)((_node150 >> 42) & 0xFFFF), source); // Amedo
     }
@@ -239,6 +248,14 @@ public sealed partial class AgentLabAgent
             Trace($"TriggerLinkedObjects -> {link.Entity.Name} slot 1");
             link.TriggerEventSlot(1, sender);
         }
+    }
+
+    // 2026-12-04
+    private void TriggerLinkedGenericObjects_129040()
+    {
+        if (!_hasLinkList) return;
+        foreach (var link in Links.ToList())
+            if (link is not null && (link.ComponentMask & (1u << 16)) != 0) link.TriggerEventSlot(1, this);
     }
 
     private void TriggerAllNitroCrates()
@@ -367,12 +384,15 @@ public sealed partial class AgentLabAgent
     }
 
     // Amedo 2026-09-30
-    private void ClearDamage_220B18()
+    private void ClearDamage_220B18() => ConstructContact_11C278(); // 2026-12-07
+
+    // 2026-12-07
+    internal void ConstructContact_11C278()
     {
         if (OwnCharacter is { } c)
         {
             c.LastDamage.Kind = 0;
-            c.LastDamage.Source = new Vector4(0f, 0f, 0f, c.LastDamage.Source.W);
+            c.LastDamage.Source = new Vector4(0f, 0f, 0f, 1f);
             return;
         }
         _damageKind = 0;

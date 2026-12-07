@@ -1,4 +1,3 @@
-using System.Numerics;
 using CrashEngine.Runtime.Screen.Oleg;
 using CrashEngine.Core;
 
@@ -8,29 +7,18 @@ namespace CrashEngine.Runtime.AgentLab;
 public sealed partial class AgentLabWorld
 {
     public const int ModeGameOver = 0x12, ModeResetFade = 0x15, ModeReset = 0x16; // Amedo
-    public const int ResetKindDeath = 3;
 
     private bool _sceneResetPending; // Amedo
+    public Func<string, bool>? ChunkLoaderIsLoaded { get; set; } // Amedo 2026-12-04
+    public Action<InstancePlace, AgentLabAgent>? ApplyPlacement_1954A8 { get; set; } // Amedo 2026-12-06
 
     public int Lives { get => Progress.Lives; set => Progress.Lives = value; } // Amedo
-    public Matrix4x4? RespawnMatrix { get; private set; }
-    public AgentLabAgent? RespawnAgent { get; private set; }
-    public string? RespawnChunkName { get; private set; } // Amedo 2026-09-29
-    public Matrix4x4 RespawnToAnchor { get; private set; } = Matrix4x4.Identity;
     public float FadeAlpha => 0f; // Amedo
     public int RespawnMode => GameMode is ModeResetFade or ModeReset ? GameMode : 0; // Amedo
     public int Respawns { get; private set; }
     public int ResetKind { get; private set; }
     public bool ResetPending => _sceneResetPending; // Amedo
     public int RestartKind => (int)((Word_00 >> 23) & 0xF); // Amedo
-
-    // Amedo
-    public void MoveRespawn(Matrix4x4 move, string? anchor)
-    {
-        foreach (var cp in new[] { Temp_588, Level_590 })
-            if (cp.Set_00 && cp.Chunk_04 != anchor) cp.ToAnchor *= move;
-        if (RespawnChunkName is { } name && name != anchor) RespawnToAnchor *= move;
-    }
 
     // Amedo
     public bool RestartFromCheckpoint_17B6C0()
@@ -65,7 +53,6 @@ public sealed partial class AgentLabWorld
     {
         if (Frame == _modeEnteredFrame)
         {
-            PauseChunkClocks_1918A8();
             PauseRun_181400();
             Oleg.Fader_13B8.HiddenColour_40 = Colour.GetColor_11BF10(0);
             Oleg.Fader_13B8.ShownColour_44 = Colour.GetColor_11BF10(8);
@@ -83,9 +70,7 @@ public sealed partial class AgentLabWorld
     private int Restarting_175618()
     {
         int kind = RestartKind;
-        Progress.Reset_167D38(kind, GcNowTicks);
-        ChooseRespawn_167D38(kind); // Amedo 2026-11-09
-        if (RespawnChunkName is { } chunk) StartChunk_500 = chunk;
+        if (GameProgressReset_167D38(kind) is { } checkpoint) StartChunk_500 = checkpoint.Chunk_04; // 2026-12-06
         if (kind == 2)
         {
             SaveController_594.Lives = 5;
@@ -101,6 +86,7 @@ public sealed partial class AgentLabWorld
     // Amedo 2026-11-09
     private bool ChunkObjectsLoaded_2AC8B0(string name)
     {
+        if (ChunkLoaderIsLoaded is { } loaderLoaded) return loaderLoaded(name); // 2026-12-04
         string wanted = Streaming.StreamLink.Normalize(name);
         foreach (var c in Chunks)
             if (string.Equals(c.Name, wanted, StringComparison.OrdinalIgnoreCase)) return true;
@@ -126,8 +112,7 @@ public sealed partial class AgentLabWorld
             int kind = RestartKind;
             Oleg.Reset_179E60();
             if (StartChunk_500.Length != 0) StreamLoadStartChunk_2AA3E8(kind);
-            Progress.Reset_167D38(kind, GcNowTicks);
-            ChooseRespawn_167D38(kind);
+            GameProgressReset_167D38(kind); // 2026-12-06
             if (kind == 2) SaveController_594.Restore_1685C0(true, Progress, RestoreChunkStates_263B38, GcNowTicks, this);
             Log?.Invoke($"[AgentLab {Now:0.00}s gc {GcNowTicks / 9000.0:0.00}s] loading level (kind {kind}) from {StartChunk_500}, lives {Lives}");
             return -1;
@@ -139,12 +124,12 @@ public sealed partial class AgentLabWorld
     // Amedo
     private void ResetGame_173040(int kind)
     {
-        PauseChunkClocks_1918A8();
         PauseRun_181400();
+        Clocks.ResetClockSpeeds_1917A8(); // 2026-12-06
         ResetKind = kind;
         _sceneResetPending = true;
-        Progress.Reset_167D38(kind, GcNowTicks);
-        ChooseRespawn_167D38(kind); // Amedo
+        GameProgressReset_167D38(kind); // 2026-12-06
+        ResetHud_179E60(); // 2026-12-05
         Log?.Invoke($"[AgentLab {Now:0.00}s] mode 0x16: scene reset (0x173040, kind {kind})");
     }
 
@@ -171,7 +156,6 @@ public sealed partial class AgentLabWorld
             high = (high & 0xFFFE01FFu) | ((uint)picture << 9);
             Oleg.Picture_318 = (Oleg.Picture_318 & 0xFFFFFFFFul) | ((ulong)high << 32);
         }
-        PauseChunkClocks_1918A8();
         PauseRun_181400();
         return -1;
     }
@@ -183,171 +167,216 @@ public sealed partial class AgentLabWorld
         Log?.Invoke($"[AgentLab {Now:0.00}s] lives {(n < 0 ? "" : "+")}{n} -> {Lives}");
     }
 
-    // Amedo
+    // 2026-12-06
     public sealed class Checkpoint
     {
-        public bool Set_00, Restored_02;
-        public uint PlayerMode;
+        public uint Bits_00;
         public string Chunk_04 = "";
-        public string? Instance_10; // Amedo 2026-11-16
-        public AgentLabAgent? Agent;
-        public Matrix4x4 Placement_20, ToAnchor;
+        public ushort Id_10 = 0xFFFF;
+        public readonly InstancePlace Character_20 = new(), Second_50 = new();
     }
 
     public readonly Checkpoint Temp_588 = new(), Level_590 = new(); // Amedo
     public readonly Checkpoint Start_58C = new(); // Amedo 2026-11-21
 
-    // Amedo
-    public bool SetRespawn(AgentLabAgent checkpoint, bool level)
+    // 2026-12-06
+    public bool SetPlayerRespawnPosition_11AB68(AgentLabAgent instance, bool saves)
     {
-        Release_17A770(level ? Temp_588 : Level_590, level, checkpoint);
-        int mode = (int)(Progression >> 4) & 0xF;
-        if (mode is < 1 or > 6) return false;
-        return Set_172070(level ? Level_590 : Temp_588, checkpoint);
+        uint pairing = (Progression >> 4) & 0xF;
+        Checkpoint checkpoint;
+        if (saves)
+        {
+            Release_17A770(Temp_588, true, instance);
+            checkpoint = Level_590;
+        }
+        else
+        {
+            Release_17A770(Level_590, false, instance);
+            checkpoint = Temp_588;
+        }
+        bool set = false;
+        switch (pairing)
+        {
+            case 1:
+            case 6:
+                set = Set_172070(checkpoint, pairing, instance, CharacterInstance((Progression >> 8) & 0xF), null);
+                break;
+            case 2:
+            case 3:
+            case 4:
+            case 5:
+                set = Set_172070(checkpoint, pairing, instance, CharacterInstance((Progression >> 8) & 0xF), CharacterInstance((Progression >> 12) & 0xF));
+                break;
+        }
+        if (saves && set) Autosave_176F28(checkpoint.Id_10);
+        return set;
     }
 
-    // Amedo
-    private bool Release_17A770(Checkpoint cp, bool clear, AgentLabAgent? instance)
+    // 2026-12-06
+    private AgentLabAgent? CharacterInstance(uint character) => character == 6 ? null : PlayerSlot_570((int)character);
+
+    // 2026-12-06
+    private AgentLabAgent? FindChunkInstance_2638C8(string name, ushort id)
     {
-        var held = Resolve(cp); // Amedo 2026-11-16
-        bool other = held is not null && !ReferenceEquals(held, instance);
-        if (other && held is { ControllerType: 13 } crate) crate.TriggerEventSlot(15);
-        if (clear) Forget(cp);
-        cp.Restored_02 = false;
-        return other;
+        if (id == 0xFFFF || ChunkNamed_1F0F58(name) is not { } chunk) return null;
+        foreach (var agent in Agents)
+            if (!agent.Destroyed && !agent.Asleep && ReferenceEquals(agent.ChunkA0, chunk) && agent.Instance.Source.GetID() == id) return agent;
+        return null;
     }
 
-    internal void ForgetCheckpointAgent(AgentLabAgent agent)
-    {
-        foreach (var cp in (ReadOnlySpan<Checkpoint>)[Temp_588, Level_590, Start_58C]) // Amedo 2026-11-21
-            if (ReferenceEquals(cp.Agent, agent)) cp.Agent = null;
-    }
+    // 2026-12-06
+    private AgentLabAgent? InstanceAt(Checkpoint checkpoint, bool chunks) => chunks ? FindChunkInstance_2638C8(checkpoint.Chunk_04, checkpoint.Id_10) : null;
 
-    // Amedo 2026-11-16
-    private AgentLabAgent? Resolve(Checkpoint cp)
+    // 2026-12-06
+    private static uint CharacterOf(AgentLabAgent? character) => character is { ControllerType: 12 } ? (uint)character.ParamInt_2619D8(0) & 0xF : 6u;
+
+    // 2026-12-06
+    private bool Release_17A770(Checkpoint checkpoint, bool forget, AgentLabAgent? keep)
     {
-        if (cp.Agent is not null || cp.Instance_10 is not { } name) return cp.Agent;
-        return cp.Agent = Agents.FirstOrDefault(a => a.Chunk.Name == cp.Chunk_04 && a.Entity.Name == name);
+        var current = InstanceAt(checkpoint, true);
+        bool released = current is not null && !ReferenceEquals(current, keep);
+        if (released && current is { ControllerType: 13 }) current.TriggerEventSlot(15);
+        if (forget)
+        {
+            checkpoint.Id_10 = 0xFFFF;
+            checkpoint.Bits_00 = 0;
+        }
+        checkpoint.Bits_00 &= ~2u;
+        return released;
     }
 
     // Amedo 2026-11-09
     private void CarryCheckpoints(AgentLabWorld from)
     {
-        string root = RootChunk.Name;
-        Matrix4x4? oldRoot = from.Temp_588.Set_00 && from.Temp_588.Chunk_04 == root ? from.Temp_588.ToAnchor
-                           : from.Level_590.Set_00 && from.Level_590.Chunk_04 == root ? from.Level_590.ToAnchor
-                           : from.RespawnChunkName == root ? from.RespawnToAnchor : null;
-        var rebase = oldRoot is { } r && Matrix4x4.Invert(r, out var inv) ? inv * RootChunk.ToAnchor : (Matrix4x4?)null;
         foreach (var (cp, old) in new[] { (Temp_588, from.Temp_588), (Level_590, from.Level_590), (Start_58C, from.Start_58C) }) // Amedo 2026-11-21
         {
-            cp.Set_00 = old.Set_00;
-            cp.Restored_02 = old.Restored_02;
-            cp.PlayerMode = old.PlayerMode;
+            cp.Bits_00 = old.Bits_00; // 2026-12-06
             cp.Chunk_04 = old.Chunk_04;
-            cp.Placement_20 = old.Placement_20;
-            cp.ToAnchor = old.Chunk_04 == root ? RootChunk.ToAnchor : rebase is { } m ? old.ToAnchor * m : old.ToAnchor;
-            string? name = old.Agent?.Entity.Name ?? old.Instance_10; // Amedo 2026-11-16
-            cp.Instance_10 = name; // Amedo 2026-11-16
-            cp.Agent = name is null ? null : Agents.FirstOrDefault(a => a.Chunk.Name == old.Chunk_04 && a.Entity.Name == name);
-            if (cp.Set_00) Log?.Invoke($"[AgentLab {Now:0.00}s] level switch keeps the {CheckpointName(cp)} respawn point {name ?? "-"} in {cp.Chunk_04}{(cp.Agent is null && name is not null ? " (not in this level yet)" : "")}");
+            cp.Id_10 = old.Id_10; // 2026-12-04
+            cp.Character_20.Assign_195218(old.Character_20); // 2026-12-06
+            cp.Second_50.Assign_195218(old.Second_50); // 2026-12-06
+            if ((cp.Bits_00 & 1) != 0) Log?.Invoke($"[AgentLab {Now:0.00}s] level switch keeps the {CheckpointName(cp)} respawn point {cp.Id_10} in {cp.Chunk_04}{(InstanceAt(cp, true) is null ? " (not in this level yet)" : "")}"); // Amedo 2026-12-04
         }
     }
 
-    // Amedo
-    private static void Forget(Checkpoint cp)
+    // 2026-12-06
+    private bool Set_172070(Checkpoint checkpoint, uint pairing, AgentLabAgent? instance, AgentLabAgent? first, AgentLabAgent? other)
     {
-        cp.Set_00 = false;
-        cp.Agent = null;
-        cp.Instance_10 = null; // Amedo 2026-11-16
-        cp.Chunk_04 = "";
-    }
-
-    // Amedo
-    private bool Set_172070(Checkpoint cp, AgentLabAgent checkpoint)
-    {
-        if (ReferenceEquals(Resolve(cp), checkpoint)) return !cp.Restored_02; // Amedo 2026-11-16
-        Release_17A770(cp, false, checkpoint);
-        cp.Set_00 = true;
-        cp.Agent = checkpoint;
-        cp.Instance_10 = checkpoint.Entity.Name; // Amedo 2026-11-16
-        cp.Placement_20 = checkpoint.GameMatrix;
-        cp.Chunk_04 = checkpoint.Chunk.Name;
-        cp.ToAnchor = checkpoint.Chunk.ToAnchor;
-        cp.PlayerMode = PlayerModeWord_172070();
-        Log?.Invoke($"[AgentLab {Now:0.00}s] respawn point ({CheckpointName(cp)}) = {checkpoint.Entity.Name} at {checkpoint.GamePosition} in {checkpoint.Chunk.Name}");
+        if (ReferenceEquals(InstanceAt(checkpoint, true), instance)) return instance is not null && (checkpoint.Bits_00 & 2) == 0;
+        if (instance is null) return false; // Amedo 2026-12-06
+        string focus = CurrentChunk_309738 ?? "";
+        Release_17A770(checkpoint, false, instance);
+        checkpoint.Bits_00 = ((checkpoint.Bits_00 | 1) & ~0x3Cu) | ((pairing & 0xF) << 2);
+        instance.Take_195278(checkpoint.Character_20, 0);
+        checkpoint.Chunk_04 = focus;
+        checkpoint.Id_10 = (ushort)instance.Instance.Source.GetID();
+        checkpoint.Bits_00 = (checkpoint.Bits_00 & ~0x3C0u) | (CharacterOf(first) << 6);
+        checkpoint.Bits_00 = (checkpoint.Bits_00 & ~0x3C00u) | (CharacterOf(other) << 10);
+        Log?.Invoke($"[AgentLab {Now:0.00}s] respawn point ({CheckpointName(checkpoint)}) = {instance.Entity.Name} (id {checkpoint.Id_10}) at {checkpoint.Character_20.Position} in {checkpoint.Character_20.Chunk}, checkpoint chunk {checkpoint.Chunk_04}, bits 0x{checkpoint.Bits_00:X} (0x172070)"); // Amedo 2026-12-07
         return true;
     }
 
     // Amedo 2026-11-21
     private string CheckpointName(Checkpoint cp) => ReferenceEquals(cp, Level_590) ? "level" : ReferenceEquals(cp, Start_58C) ? "start" : "temporary";
 
-    // Amedo
-    private void Clear_17A6A0(Checkpoint cp)
+    // 2026-12-06
+    private void Clear_17A6A0(Checkpoint checkpoint, bool chunks = true)
     {
-        if (Resolve(cp) is { ControllerType: 13 } crate) SetZoneState(crate, false); // Amedo 2026-11-16
-        Forget(cp);
+        if (InstanceAt(checkpoint, chunks) is { ControllerType: 13 } crate) SetZoneState(crate, false);
+        checkpoint.Id_10 = 0xFFFF;
+        checkpoint.Bits_00 = 0;
     }
 
-    // Amedo
-    private void ChooseRespawn_167D38(int kind)
+    // 2026-12-06
+    private bool Restore_171E90(Checkpoint checkpoint)
     {
-        for (int i = 0; i < 6; i++) PlayerSlot_570(i)?.ClearComebackPlacement_23CD30(); // Amedo 2026-11-21
-        Checkpoint? chosen = null;
+        if ((checkpoint.Bits_00 & 1) == 0) return false;
+        var instance = InstanceAt(checkpoint, true);
+        var first = CharacterInstance((checkpoint.Bits_00 >> 6) & 0xF);
+        if (instance is { ControllerType: 13 } crate) SetZoneState(crate, true);
+        checkpoint.Bits_00 |= 2;
+        if (first is null) return true;
+        var other = CharacterInstance((checkpoint.Bits_00 >> 10) & 0xF);
+        first.SetComebackPlacement_23CD80(checkpoint.Character_20);
+        ApplyPlacement_1954A8?.Invoke(checkpoint.Character_20, first);
+        if (other is not null)
+        {
+            checkpoint.Second_50.Assign_195218(checkpoint.Character_20);
+            other.SetComebackPlacement_23CD80(checkpoint.Second_50);
+            ApplyPlacement_1954A8?.Invoke(checkpoint.Second_50, other);
+        }
+        Log?.Invoke($"[AgentLab {Now:0.00}s] checkpoint restore ({CheckpointName(checkpoint)}): {first.Entity.Name} comes back at {checkpoint.Character_20.Position} in {checkpoint.Character_20.Chunk}{(other is null ? "" : $", {other.Entity.Name} with it")} (0x171E90)"); // Amedo 2026-12-07
+        return true;
+    }
+
+    // 2026-12-06
+    private Checkpoint? GameProgressReset_167D38(int kind, bool chunks = true)
+    {
+        Progress.Reset_167D38(kind, GcNowTicks);
+        for (int i = 0; i < 6; i++) PlayerSlot_570(i)?.ClearComebackPlacement_23CD30();
+        Checkpoint? start = null;
         switch (kind)
         {
-            case 3:
-                chosen = Temp_588.Set_00 ? Temp_588 : Level_590.Set_00 ? Level_590 : Start_58C.Set_00 ? Start_58C : null; // Amedo 2026-11-21
+            case 0:
+            case 1:
+                bool started;
+                if (kind == 1) started = Restore_171E90(Start_58C);
+                else if (!chunks)
+                {
+                    Clear_17A6A0(Start_58C, false);
+                    started = false;
+                }
+                else
+                {
+                    var character = CharacterInstance((Progression >> 8) & 0xF);
+                    started = Set_172070(Start_58C, 1, character, character, CharacterInstance((Progression >> 12) & 0xF));
+                }
+                if (started) start = Start_58C;
+                Clear_17A6A0(Temp_588, chunks);
+                Clear_17A6A0(Level_590, chunks);
                 break;
             case 2:
-                if (Level_590.Set_00)
+                if (Restore_171E90(Level_590))
                 {
-                    chosen = Level_590;
                     Clear_17A6A0(Temp_588);
+                    start = Level_590;
                 }
-                else if (Start_58C.Set_00) chosen = Start_58C; // Amedo 2026-11-21
+                else if (Restore_171E90(Start_58C)) start = Start_58C;
                 break;
-            case 1:
-                chosen = Start_58C.Set_00 ? Start_58C : null; // Amedo 2026-11-21
-                Clear_17A6A0(Temp_588);
-                Clear_17A6A0(Level_590);
-                break;
-            case 0:
-                Forget(Start_58C); // Amedo 2026-11-21
-                Clear_17A6A0(Temp_588);
-                Clear_17A6A0(Level_590);
+            case 3:
+                if (Restore_171E90(Temp_588)) start = Temp_588;
+                else if (Restore_171E90(Level_590)) start = Level_590;
+                else if (Restore_171E90(Start_58C)) start = Start_58C;
                 break;
         }
-        if (chosen is not null) Progression = (Progression & 0xFFFF000Fu) | (chosen.PlayerMode << 4); // Amedo 2026-11-21
-        UseRespawn(chosen);
-        if (chosen is not null && Resolve(chosen) is { ControllerType: 13 } crate) SetZoneState(crate, true); // Amedo 2026-11-16
+        if (start is null) return null;
+        uint bits = start.Bits_00;
+        Progression = (Progression & 0xFFFF000Fu) | (((bits >> 2) & 0xF) << 4) | (((bits >> 6) & 0xF) << 8) | (((bits >> 10) & 0xF) << 12);
+        return start;
     }
 
-    // Amedo
-    private void UseRespawn(Checkpoint? chosen)
+    // 2026-12-06
+    private Checkpoint? GameProgressEnter_167B60(int kind, string chunkName, ushort place)
     {
-        RespawnAgent = chosen?.Agent;
-        RespawnMatrix = chosen?.Placement_20;
-        RespawnChunkName = chosen?.Chunk_04;
-        RespawnToAnchor = chosen?.ToAnchor ?? Matrix4x4.Identity;
-        RespawnPlayerMode = chosen?.PlayerMode;
-        _restoring = chosen;
-    }
-
-    private Checkpoint? _restoring; // Amedo
-
-    // Amedo 2026-09-29
-    public uint? RespawnPlayerMode { get; private set; }
-
-    // Amedo 2026-09-29
-    private uint PlayerModeWord_172070()
-    {
-        int mode = (int)(Progression >> 4) & 0xF;
-        int a = (int)(Progression >> 8) & 0xF, b = (int)(Progression >> 12) & 0xF;
-        var first = a == 6 ? null : PlayerSlot_570(a)?.OwnCharacter;
-        var second = mode is 1 or 6 || b == 6 ? null : PlayerSlot_570(b)?.OwnCharacter;
-        uint ka = first is null ? 6u : (uint)(first.Bones.Kind & 0xF);
-        uint kb = second is null ? 6u : (uint)(second.Bones.Kind & 0xF);
-        return (uint)mode | (ka << 4) | (kb << 8);
+        Checkpoint? start;
+        if (kind == 2)
+        {
+            uint pairing = (Progression >> 4) & 0xF;
+            var character = CharacterInstance((Progression >> 8) & 0xF);
+            var second = CharacterInstance((Progression >> 12) & 0xF);
+            var instance = FindChunkInstance_2638C8(chunkName, place);
+            Clear_17A6A0(Start_58C);
+            Clear_17A6A0(Level_590);
+            Clear_17A6A0(Temp_588);
+            Set_172070(Start_58C, pairing, character, character, second);
+            if (instance is not null) start = Set_172070(Level_590, pairing, instance, character, second) ? Level_590 : Start_58C;
+            else start = Start_58C;
+        }
+        else start = GameProgressReset_167D38(kind);
+        if (start is null) return null;
+        Restore_171E90(start);
+        Log?.Invoke($"[mode {Now:0.00}s] GameProgress::Enter (kind {kind}): starts from the {CheckpointName(start)} point {start.Id_10} in {start.Chunk_04} (0x167B60)"); // Amedo 2026-12-06
+        return start;
     }
 
     // Amedo
@@ -360,64 +389,63 @@ public sealed partial class AgentLabWorld
         }
     }
 
-    internal void ClearForReset()
+    // 2026-12-04
+    internal void ChunkListMakeGlobalWhere_1F1038(int way)
     {
+        ChunkMakeGlobalWhere_1F1BF0(RootChunk, way);
+        foreach (var chunk in Chunks.ToList())
+            if (!ReferenceEquals(chunk, RootChunk)) ChunkMakeGlobalWhere_1F1BF0(chunk, way);
+    }
+
+    // 2026-12-04
+    private void ChunkMakeGlobalWhere_1F1BF0(WorldChunk chunk, int way)
+    {
+        chunk.RigidBodies_164?.Release_2524F8();
+        foreach (var agent in Agents.Concat(_pendingAgents).ToList())
+        {
+            if (!ReferenceEquals(agent.ChunkA0, chunk) || agent.Destroyed) continue;
+            if (Spawned.Contains(agent) || _pendingAgents.Contains(agent))
+            {
+                agent.Sleep_197508();
+                Spawned.Remove(agent);
+                ReleaseSpawned(agent);
+                continue;
+            }
+            agent.Sleep_197508();
+            if (agent.Destroyed) continue;
+            agent.MakeGlobal_198EA0(way);
+        }
+    }
+
+    // 2026-12-04
+    internal void FreeAll_198EE0()
+    {
+        _messages.Clear(); // Amedo 2026-09-30
         StepQueuedObjects_1985C0(); // Amedo
         ResetPhysicsBodies(); // Amedo
-        foreach (var agent in Agents.Concat(_pendingAgents))
-        {
-            agent.LeaveTree();
-            agent.InChunk_A0 = false; // Amedo
-        }
-        foreach (var chunk in Chunks) chunk.RigidBodies_164?.Release_2524F8(); // Amedo
-        _attachmentsGroup.Clear(); // Amedo
-        Agents.Clear();
-        _pendingAgents.Clear();
-        _global.Clear(); // Amedo
-        ClearInstanceIds(); // Amedo
-        _messages.Clear(); // Amedo 2026-09-30
+        RecycleSpawned();
+        Current = null;
         _orderDirty = true; // Amedo 2026-10-01
+    }
+
+    // 2026-12-04
+    internal void ResetChunks_2687E0(int kind)
+    {
         BottomShown = false; // Amedo
         BottomHideTicks = 0;
-        ResetHud_179E60(); // Amedo
-        Spawned.Clear();
-        _byInstance.Clear();
-        Player = null;
-        PlayerCharacter = null;
-        Current = null;
-        _nextPhase = 0;
-        _nextRegister = 0; // Amedo
         ResetTriggers();
-        ResetCutsceneMode();
         _lifeStates.Clear();
-        if (ResetKind < 2) _keptStates.Clear();
+        if (kind < 2) _keptStates.Clear();
+        GlobalCounters.Clear(); // 2026-12-05
     }
+
 
     internal void FinishReset()
     {
         Respawns++;
-        foreach (var cp in (ReadOnlySpan<Checkpoint>)[Temp_588, Level_590, Start_58C]) // Amedo 2026-11-21
-            if (cp.Agent is { } was) cp.Agent = Find(was.Instance.Section, was.Instance.Source.GetID());
-        if (RespawnAgent is { } old) RespawnAgent = Find(old.Instance.Section, old.Instance.Source.GetID());
-        if (_restoring is { } cpRestored) cpRestored.Restored_02 = true; // Amedo
-        _restoring = null; // Amedo
-        if (PutPlayerAtRespawn() is { } m && Player is { } p) // Amedo 2026-11-17
-        {
-            Log?.Invoke($"[AgentLab {Now:0.00}s] scene reset #{Respawns}: {Agents.Count} agents rebuilt, {p.Entity.Name} at {m.Translation} " +
-                        $"({(RespawnAgent is { } r ? r.Entity.Name : "level start")}), hp {PlayerCharacter?.HitPoints}, states kept {_keptStates.Count}");
-        }
+        if (Player is { } p) // Amedo 2026-12-06
+            Log?.Invoke($"[AgentLab {Now:0.00}s] scene reset #{Respawns}: {Agents.Count} agents kept, {p.Entity.Name} at {p.GameMatrix.Translation} in {p.Chunk.Name}, hp {PlayerCharacter?.HitPoints}, states kept {_keptStates.Count}");
         _sceneResetPending = false; // Amedo
-    }
-
-    // Amedo 2026-11-17
-    internal Matrix4x4? PutPlayerAtRespawn()
-    {
-        if (Player is not { } p) return null;
-        if (RestartKind == 2) return p.GameMatrix; // Amedo 2026-11-21
-        var m = RespawnMatrix ?? p.GameMatrix;
-        p.GameMatrix = m;
-        if (RespawnMatrix is { } comeback) p.SetComebackPlacement_23CD80(comeback); // Amedo
-        return m;
     }
 
     // Amedo 2026-09-29

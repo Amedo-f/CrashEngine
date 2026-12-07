@@ -26,7 +26,7 @@ public sealed partial class AgentLabAgent
             case 9: return MeToInitPosSqrDist_2518B8(); // Amedo
             case 10: return MeToFocusSqrDist();
             case 29: return HeightAboveFocus_226B30(); // Amedo
-            case 45: return FocusObject is not null || FocusIsCamera || _hasFocusPosition ? 1f : 0f; // Amedo
+            case 45: return _hasFocusObject || _hasFocusPosition ? 1f : 0f; // 2026-12-04
             case 48: return (AgentFlags & 0x40) != 0 ? 1f : 0f; // Amedo
             case 55: return AttachedAtExit(c.Parameter);
             case 65: return _busy ? 1f : 0f;
@@ -46,7 +46,7 @@ public sealed partial class AgentLabAgent
             case 160: return NavDistance_225450(); // Amedo 2026-10-05
             case 111: return SensorValue_22B140(); // Amedo 2026-10-05
             case 86: return Impact_229220; // Amedo 2026-10-05
-            case 159: return World.Music is not { Available: true } speech || speech.IsReady(1) ? 1f : 0f;
+            case 159: return World.Music is not { Available: true } || World.Video.VideoReady_29E050() ? 1f : 0f; // 2026-12-03
             case 628: return PartnerDead_128C00() ? 1f : 0f;
             case 621: return CharacterHasHomeChunk_12C898(); // Amedo
             case 547: return EdgeNeedsJump() ? 1f : 0f;
@@ -73,15 +73,15 @@ public sealed partial class AgentLabAgent
             case 68:
             case 69: return MeToKeySqrDist(c.Parameter);
             case 88:
-            case 123: return Alive(ref _slot118) is { } s118 ? GameMath.DistanceSq(GamePosition, s118.GamePosition) : 1e30f;
-            case 77: return Alive(ref _slot118) is not null ? 1f : 0f;
-            case 79: return Alive(ref _slot118) is { } s79 && s79.Instance.ObjectId != 0xFFFF && (s79.Instance.ObjectId & 0x7FFF) == c.Parameter ? 1f : 0f; // Amedo 2026-10-05
-            case 122: return Alive(ref _slot118) is not { } b118 || b118._busy ? 1f : 0f; // Amedo 2026-09-30
+            case 123: return AwakeSlot118() is { } s118 ? GameMath.DistanceSq(GamePosition, s118.GamePosition) : 1e30f;
+            case 77: return AwakeSlot118() is not null ? 1f : 0f;
+            case 79: return AwakeSlot118() is { } s79 && s79.Instance.ObjectId != 0xFFFF && (s79.Instance.ObjectId & 0x7FFF) == c.Parameter ? 1f : 0f; // Amedo 2026-10-05
+            case 122: return AwakeSlot118() is not { } b118 || b118._busy ? 1f : 0f; // Amedo 2026-09-30
             case 126: return FocusAhead_225988(); // Amedo 2026-09-30
             case 128: return Side_2285C0(FocusTarget(), 1);
             case 129: return Side_2285C0(FocusTarget(), 0);
-            case 130: return Side_2285C0(Alive(ref _slot118)?.GamePosition, 1);
-            case 78: return Alive(ref _slot11C) is not null ? 1f : 0f; // Amedo 2026-09-30
+            case 130: return Side_2285C0(AwakeSlot118()?.GamePosition, 1);
+            case 78: return AwakeSlot11C() is not null ? 1f : 0f; // Amedo 2026-09-30
             case 124: return _attachedTo is not null ? 1f : 0f;
             case 53: return TouchingTerrain(c);
             case 147: return OnGround_228F58(); // Amedo 2026-09-30
@@ -90,9 +90,9 @@ public sealed partial class AgentLabAgent
             case 76: return Cycle_22AC40(2); // Amedo
             case 103: return _route is not null ? _routeIndex & 0xFF : 0f; // Amedo
             case 117: return MessageOnce_22A028(c, ctx); // Amedo
-            case 131: return Side_2285C0(Alive(ref _slot118)?.GamePosition, 0); // Amedo
+            case 131: return Side_2285C0(AwakeSlot118()?.GamePosition, 0); // Amedo
             case 139: return FocusTarget() is { } fromStart ? GameMath.DistanceSq(_initMatrix.Translation, fromStart) : 0f; // Amedo
-            case 140: return Alive(ref _slot118) is { } above ? GamePosition.Y - above.GamePosition.Y : 0f; // Amedo
+            case 140: return AwakeSlot118() is { } above ? GamePosition.Y - above.GamePosition.Y : 0f; // Amedo
             case 144: return SlotAlongAxisSq_2421D8(0); // Amedo
             case 145: return SlotAlongAxisSq_2421D8(1); // Amedo
             case 146: return SlotAlongAxisSq_2421D8(2); // Amedo
@@ -103,7 +103,7 @@ public sealed partial class AgentLabAgent
             case 155: return FocusTarget() is { } fromExit && JointPosition_22DA00(c.Parameter & 0xFF, out var exitAt) ? GameMath.DistanceSq(fromExit, exitAt) : 0f; // Amedo
             case 157: return GameMatrix.M22; // Amedo
             case 158: return (ParamInt_2619D8(0) & 1) != 0 ? 0f : 1f; // Amedo
-            case 161: return FocusObject is { } focusOne && ReferenceEquals(focusOne, Alive(ref _slot118)) ? 1f : 0f; // Amedo
+            case 161: return FocusObject is { } focusOne && ReferenceEquals(focusOne, AwakeSlot118()) ? 1f : 0f; // Amedo
             case 550: return EdgeHasFlag(8) ? 1f : 0f; // Amedo
             case 551: return EdgeHasFlag(0x10) ? 1f : 0f; // Amedo
             case 568: return PlayerInView_1276A0(c); // Amedo
@@ -139,6 +139,8 @@ public sealed partial class AgentLabAgent
             case 532: return LastHitType == 9 && HitWithin(c.CheckInterval) ? 1f : 0f; // Amedo 2026-10-05
             case 120: return GamePosition.Y; // Amedo 2026-10-05
             case 168: return LedgeDrop_2405F0(c.Parameter); // Amedo 2026-10-05
+            case 169: return World.CountedInstances_309D5C; // 2026-12-03
+            case 170: return _countedValue174; // 2026-12-03
             case 37: // Amedo 2026-10-05
             {
                 var (bmin, bmax) = TreeBox;
@@ -385,7 +387,7 @@ public sealed partial class AgentLabAgent
     private float FocusToSlotSqrDist() // Amedo 2026-09-27
     {
         Vector3? focus = _hasFocusObject ? FocusObjectPosition : FocusPosition; // Amedo
-        var slot = Alive(ref _slot118);
+        var slot = AwakeSlot118();
         return focus is { } f && slot is not null ? GameMath.DistanceSq(f, slot.GamePosition) : 0f;
     }
 
@@ -395,8 +397,6 @@ public sealed partial class AgentLabAgent
         Vector3? key = parameter is 0 or 0xFF ? owner.Key(owner._keyCurrent) : owner.Key(parameter - 1);
         return key is { } k ? GameMath.DistanceSq(GamePosition, k) : 0f;
     }
-
-    private int Var(int index) => ParamInt_2619D8(index);
 
     // Amedo 2026-10-05
     private bool NonPlayerRequester_12C3C8()
@@ -442,7 +442,7 @@ public sealed partial class AgentLabAgent
     {
         var m = GameMatrix;
         var me = GamePosition;
-        if (Alive(ref _slot118) is not { } slot) return 0f;
+        if (AwakeSlot118() is not { } slot) return 0f;
         var axis = row == 0 ? new Vector3(m.M11, m.M12, m.M13) : row == 1 ? new Vector3(m.M21, m.M22, m.M23) : new Vector3(m.M31, m.M32, m.M33);
         var d = slot.GamePosition - me;
         float along = Dot3(axis, d);
@@ -453,7 +453,7 @@ public sealed partial class AgentLabAgent
     // Amedo
     private float SlotAhead_2257E0()
     {
-        if (Alive(ref _slot118) is not { } slot) return 0f;
+        if (AwakeSlot118() is not { } slot) return 0f;
         var s = slot.GamePosition;
         var me = GamePosition;
         var d = new Vector3(s.X - me.X, s.Y + 0.8f - me.Y, s.Z - me.Z);
@@ -465,7 +465,7 @@ public sealed partial class AgentLabAgent
     // Amedo
     private float SlotVisible_226360(TwinBehaviourCondition c)
     {
-        if (Alive(ref _slot118) is not { } slot) return 0f;
+        if (AwakeSlot118() is not { } slot) return 0f;
         var from = slot.GamePosition;
         var (bmin, bmax) = TreeBox;
         var mid = new Vector3((bmin.X + bmax.X) * 0.5f, (bmin.Y + bmax.Y) * 0.5f, (bmin.Z + bmax.Z) * 0.5f);
@@ -477,7 +477,7 @@ public sealed partial class AgentLabAgent
     // Amedo
     private float SlotInViewCone_227C20(TwinBehaviourCondition c)
     {
-        if (Alive(ref _slot118) is not { } slot) return 0f;
+        if (AwakeSlot118() is not { } slot) return 0f;
         var target = slot.GamePosition;
         if (!ExitPointPlace_23C900(c.Parameter & 0xFF, out var pos, out var dir)) return 0f;
         target.Y += 0.8f;

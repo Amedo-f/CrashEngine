@@ -126,7 +126,7 @@ public sealed partial class AgentLabAgent
         if (d.X == 0f && d.Z == 0f) d.X = 0.01f;
         float inv = GameMath.InverseLength(d);
         d = new Vector3(d.X * inv, d.Y * inv, d.Z * inv);
-        int yaw = GameMath.AngleBetween_187EE0(new Vector4(bodyForward, 1f), new Vector4(d, 1f), 1);
+        int yaw = GameMath.SignedAngleAboutY_18DDD0(new Vector4(bodyForward, 1f), new Vector4(d, 1f)); // 2026-12-06
         body.Torque += new Vector3(0f, yaw * 9.58738e-5f * pull, 0f);
         var w = Vector3.Cross(Vector3.Cross(Vector3.UnitY, d), d);
         float iw = GameMath.InverseLength(w);
@@ -160,7 +160,7 @@ public sealed partial class AgentLabAgent
         next = new Vector3(next.X * k, next.Y * k, next.Z * k);
         float turn = 1f - (forward.X * next.X + forward.Y * next.Y + forward.Z * next.Z);
         Matrix4x4 rot;
-        if (banking == 0f && upright) rot = Along_185A40(next);
+        if (banking == 0f && upright) rot = GameMath.Along_185A40(next);
         else
         {
             var right = Vector3.Cross(wanted, next);

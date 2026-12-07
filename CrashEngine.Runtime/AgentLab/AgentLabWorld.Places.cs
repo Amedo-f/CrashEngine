@@ -11,8 +11,7 @@ public sealed partial class AgentLabWorld
     private readonly List<AgentLabAgent> _globalStep = new();
 
     public WorldChunk? UnloadingChunk { get; set; }
-    public Action<AgentLabAgent, InstancePlace>? RestartGlobal_197428 { get; set; }
-    public Action<AgentLabAgent>? ReleaseGlobal_197570 { get; set; }
+    public Action<AgentLabAgent>? StepGlobal_197428 { get; set; } // 2026-12-05
 
     // Amedo
     internal WorldChunk? ChunkNamed_1F0F58(string? name)
@@ -30,7 +29,7 @@ public sealed partial class AgentLabWorld
     internal void AddGlobal_198EA0(AgentLabAgent agent)
     {
         agent.InChunk_A0 = false; // Amedo 2026-11-28
-        if (!_global.Contains(agent)) _global.Add(agent);
+        if (!_global.Contains(agent)) _global.Insert(0, agent); // 2026-12-03
     }
 
     // Amedo
@@ -50,7 +49,7 @@ public sealed partial class AgentLabWorld
     }
 
     // Amedo
-    private void UpdateGlobalInstances_198F90()
+    internal void UpdateGlobalInstances_198F90() // 2026-12-04
     {
         if (_global.Count == 0) return;
         _globalStep.Clear();
@@ -59,10 +58,7 @@ public sealed partial class AgentLabWorld
         foreach (var agent in _globalStep)
         {
             if (agent.Destroyed || agent.Released || !agent.Global) continue; // Amedo 2026-11-10
-            var info = Information_40.GetValueOrDefault(agent.Instance);
-            if (info is not null && ChunkNamed_1F0F58(info.Chunk) is not null) RestartGlobal_197428?.Invoke(agent, info);
-            else if (info is null || (info.Flags & 1) == 0) ReleaseGlobal_197570?.Invoke(agent);
-            else Log?.Invoke($"[AgentLab {Now:0.00}s] {agent.Entity.Name}: global, its place chunk {info.Chunk} is not loaded (left out of every list, 0x1954A8 flag 1)");
+            StepGlobal_197428?.Invoke(agent); // 2026-12-05
         }
         _globalStep.Clear();
     }

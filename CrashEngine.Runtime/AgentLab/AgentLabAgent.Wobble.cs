@@ -104,6 +104,7 @@ public sealed partial class AgentLabAgent
             _springRest_88 = false; // Amedo 2026-11-13
         }
         AgentFlags &= ~0x8000u;
+        StopSound_23D4D8(); // 2026-12-03
     }
 
     // Amedo
@@ -113,7 +114,7 @@ public sealed partial class AgentLabAgent
         var root = RootController();
         uint axes = WArg(a, 3);
         for (int i = 0; i < 3; i++)
-            if (((axes >> i) & 1) != 0) w.PhaseOffset[i] = (int)(root.SoundVariable(WArg(a, i)) * 182.04445f);
+            if (((axes >> i) & 1) != 0) w.PhaseOffset[i] = (int)(root.FloatValueOf(WArg(a, i)) * 182.04445f);
     }
 
     // Amedo
@@ -123,7 +124,7 @@ public sealed partial class AgentLabAgent
         var root = RootController();
         uint axes = WArg(a, 3);
         for (int i = 0; i < 3; i++)
-            if (((axes >> i) & 1) != 0) w.Amp[i] = root.SoundVariable(WArg(a, i));
+            if (((axes >> i) & 1) != 0) w.Amp[i] = root.FloatValueOf(WArg(a, i));
     }
 
     internal void PreWobble()
@@ -208,7 +209,7 @@ public sealed partial class AgentLabAgent
     {
         if (subMode == 2) return LinkAt(0);
         if (!_hasFocusObject || _focusObject is not { } focus) return null;
-        if (!focus.Asleep) return focus;
+        if (!focus.Asleep && !focus.Destroyed) return focus; // 2026-12-04
         _focusObject = null;
         _hasFocusObject = _hasFocusPosition = false;
         return null;
@@ -252,14 +253,13 @@ public sealed partial class AgentLabAgent
 
     private void EndWobble() => _wobble = null;
 
-    // Amedo
-    private static Quaternion Rotate_19A5B8(Quaternion q, Quaternion node)
+    // 2026-12-07
+    private static uint TurnAboutAxes(ObjectPlace place, int[] angles)
     {
-        const float E = 5e-05f; // Amedo 2026-11-21
-        if (MathF.Abs(q.X) <= E && MathF.Abs(q.Y) <= E && MathF.Abs(q.Z) <= E && (MathF.Abs(GameMath.Ps2Sub(q.W, 1f)) <= E || MathF.Abs(GameMath.Ps2Add(q.W, 1f)) <= E)) return node;
-        var r = GameMath.Mul_18D558(q, node);
-        float k = GameMath.QuatInvLength_11C0B8(r, 0f, 1e-10f);
-        return new Quaternion(GameMath.Ps2Mul(r.X, k), GameMath.Ps2Mul(r.Y, k), GameMath.Ps2Mul(r.Z, k), GameMath.Ps2Mul(r.W, k));
+        uint turned = place.TurnPlaceAboutX_19A788(angles[0]) != 0 ? 1u : 0u;
+        turned |= place.TurnPlaceAboutY_19A840(angles[1]) != 0 ? 1u : 0u;
+        turned |= place.TurnPlaceAboutZ_19A8F8(angles[2]) != 0 ? 1u : 0u;
+        return turned;
     }
 
     // Amedo
@@ -270,33 +270,40 @@ public sealed partial class AgentLabAgent
         uint a = WArg(args, 26);
         if ((WArg(args, 12) & 0xFF) != 0xFF) return;
         int space = (int)(a & 7);
-        var rotation = LocalRotation;
-        var position = LocalMatrix.Translation;
+        var place = Place; // 2026-12-07
         if (((a >> 12) & 1) != 0)
         {
-            Quaternion LocalAxes(Quaternion from) // Amedo
-            {
-                if (w.Angles[0] != 0) from = GameMath.Mul_18D558(from, GameMath.RotationX_18D590(w.Angles[0]));
-                if (w.Angles[1] != 0) from = GameMath.Mul_18D558(from, GameMath.RotationY_18D620(w.Angles[1]));
-                if (w.Angles[2] != 0) from = GameMath.Mul_18D558(from, GameMath.RotationZ_18D6B0(w.Angles[2]));
-                return from;
-            }
             if (space == 1 && _attachedTo is not null) // Amedo
             {
                 w.AttachedTurn = GameMath.QuatToMatrix_18E620(GameMath.Euler_186780(w.Angles[0], w.Angles[1], w.Angles[2]));
                 return;
             }
             w.AttachedTurn = null;
-            Quaternion result = space switch
+            uint turned;
+            switch (space) // 2026-12-07
             {
-                1 => LocalAxes(RotationOf(_initMatrix)), // Amedo
-                2 => LocalAxes(rotation),
-                7 when _storedSpace is { } stored => LocalAxes(RotationOf(stored)),
-                _ => Rotate_19A5B8(w.Rotation, rotation), // Amedo
-            };
-            SetLocalRotation(result);
+                case 1:
+                    place.SyncRotation();
+                    if (InformationPointer is { } information && place.TurnTo(information.Rotation)) MarkMoved_197048();
+                    turned = TurnAboutAxes(place, w.Angles);
+                    break;
+                case 2:
+                    turned = TurnAboutAxes(place, w.Angles);
+                    break;
+                case 7 when _storedSpace is { } stored:
+                    place.SyncRotation();
+                    if (place.TurnTo(ObjectPlace.AsVector(RotationOf(stored)))) MarkMoved_197048(); // Amedo
+                    turned = TurnAboutAxes(place, w.Angles);
+                    break;
+                default:
+                    turned = place.TurnPlace_19A5B8(ObjectPlace.AsVector(w.Rotation));
+                    break;
+            }
+            ShowPlace(); // Amedo 2026-12-07
+            if (turned != 0) MarkMoved_197048(); // 2026-12-07
             return;
         }
+        var rotation = LocalRotation;
         var offset = space switch
         {
             1 => Vector3.Transform(w.Offset, RotationOf(_initMatrix)), // Amedo
@@ -305,7 +312,8 @@ public sealed partial class AgentLabAgent
             _ => w.Offset,
         };
         if ((a & 0x0C008000) != 0) World.Unimplemented("command", 12, "position wobble flags 0x0C008000");
-        if (MathF.Abs(offset.X) <= 5e-5f && MathF.Abs(offset.Y) <= 5e-5f && MathF.Abs(offset.Z) <= 5e-5f) return;
-        SetLocalPosition(position + offset);
+        if (!place.MoveBy(new Vector4(offset, 0f))) return; // 2026-12-07
+        ShowPlace(); // Amedo 2026-12-07
+        MarkMoved_197048(); // 2026-12-07
     }
 }

@@ -232,6 +232,7 @@ public sealed partial class AgentLabWorld
         int hp = c.HitPoints;
         if (!leader && reset)
         {
+            who.ResetBasicPart_141838(); // 2026-12-05
             c.MotionPartReset_140230();
             if (ClassicAku) GoldenExit_23F1D4(c);
             else c.Reset_131888();
@@ -263,9 +264,6 @@ public sealed partial class AgentLabWorld
     }
 
     public Action? EnableCharacters_17C0C8 { get; set; } // Amedo
-    public Action? PlaceRespawn_171E90 { get; set; } // Amedo 2026-11-17
-    public Action<WorldChunk>? MovePlayer_1954A8 { get; set; } // Amedo 2026-11-21
-    public Action<WorldChunk>? PlaceSecondOnLoad_171E90 { get; set; } // Amedo 2026-11-21
     private int _modeEnteredFrame = -1; // Amedo
 
     // Amedo
@@ -284,7 +282,6 @@ public sealed partial class AgentLabWorld
                     goto case ModeCredits;
                 case ModeCredits:
                 case ModeReset:
-                    ResumeChunkClocks_1917E0();
                     ResumeRun_181438();
                     goto case ModeCutscene;
                 case ModeCutscene:
@@ -293,6 +290,7 @@ public sealed partial class AgentLabWorld
                     BottomShown = false; // Amedo
                     break;
             }
+            CountedInstances_309D5C = 0; // 2026-12-03
             return -1;
         }
         if (PreviousMode is not (ModeCutscene or ModeMovie)) ApplyPlayerMode_1745D0();
@@ -300,47 +298,9 @@ public sealed partial class AgentLabWorld
         CutsceneCamera?.Prepare_27DEC0();
         Oleg.Hide_259BC0(ulong.MaxValue, Seconds(0.25f), 0); // Amedo
         BottomHideTicks = Seconds(0.25f);
+        StartChunk_500 = Progress.Chunk_1C = Progress.Chunk_28 = ""; // 2026-12-04
         Log?.Invoke($"[mode {Now:0.00}s] 0xB -> 0xC (play, after 0x{PreviousMode:X})");
         return ModePlay;
-    }
-
-    // Amedo
-    private void GameProgressEnter_167B60(int kind, string chunkName, ushort instance)
-    {
-        if (kind != 2) // Amedo 2026-11-21
-        {
-            Progress.Reset_167D38(kind, GcNowTicks);
-            ChooseRespawn_167D38(kind);
-            PlaceRespawn_171E90?.Invoke();
-            if (_restoring is { } restored) restored.Restored_02 = true;
-            _restoring = null;
-            Log?.Invoke($"[mode {Now:0.00}s] GameProgress::Enter (kind {kind}): respawn point chosen again, player placed (0x167D38 + 0x171E90)");
-            return;
-        }
-        if (kind != 2) return;
-        Clear_17A6A0(Temp_588);
-        Clear_17A6A0(Level_590);
-        UseRespawn(null);
-        _restoring = null;
-        if (Player is { } start && (int)(Progression >> 4 & 0xF) is >= 1 and <= 6) Set_172070(Start_58C, start); // Amedo 2026-11-21
-        var chunk = Chunks.Find(c => c.Name == chunkName);
-        var target = chunk is null || instance == 0xFFFF ? null : Agents.FirstOrDefault(a => ReferenceEquals(a.Chunk, chunk) && a.Instance.Source.GetID() == instance);
-        int mode = (int)(Progression >> 4) & 0xF;
-        if (target is null || mode is < 1 or > 6 || Player is not { } p)
-        {
-            Log?.Invoke($"[mode {Now:0.00}s] GameProgress::Enter (kind 2): saved checkpoint {instance} in {chunkName} not here -> player stays");
-            return;
-        }
-        Set_172070(Level_590, target);
-        UseRespawn(Level_590);
-        Level_590.Restored_02 = true;
-        _restoring = null;
-        if (target is { ControllerType: 13 }) SetZoneState(target, true);
-        MovePlayer_1954A8?.Invoke(target.Chunk); // Amedo 2026-11-21
-        p.GameMatrix = target.GameMatrix;
-        p.SetComebackPlacement_23CD80(target.GameMatrix);
-        PlaceSecondOnLoad_171E90?.Invoke(target.Chunk); // Amedo 2026-11-21
-        Log?.Invoke($"[mode {Now:0.00}s] GameProgress::Enter (kind 2): player at the saved checkpoint {target.Entity.Name} {target.GamePosition}");
     }
 
     private (int End, Character.CharacterController? Ctrl) _goldenResume_23F184; // Amedo
@@ -382,10 +342,6 @@ public sealed partial class AgentLabWorld
         return true;
     }
 
-    private void ResetCutsceneMode()
-    {
-    }
-
     private readonly HashSet<int> _reportedModes = new();
 
     // Amedo
@@ -425,7 +381,6 @@ public sealed partial class AgentLabWorld
             case ModeMovie: // Amedo
                 if (Frame == _modeEnteredFrame)
                 {
-                    PauseChunkClocks_1918A8();
                     PauseRun_181400();
                 }
                 if (PlayMovie_172B60(MovieFade_54, Movie_58)) MovieEnded_17B980();

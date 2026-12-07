@@ -103,7 +103,7 @@ public sealed partial class CharacterController
     public uint MotionFlagsHigh;
     public int TurnRate;
     public float Forward, Side, Vertical, AccelScale;
-    public float Efficiency = 1f;
+    public float Efficiency; // 2026-12-05
 
     public Vector3 Move;
     public float MoveTurn, MoveZ, MoveX;
@@ -174,12 +174,13 @@ public sealed partial class CharacterController
     // Amedo 2026-09-29
     public Action? SetVideoModel_29E988; // Amedo
 
-    private void CreateComponents_134F18()
+    private void CreateComponents_134F18(bool made = false)
     {
         LinkTicks = 0; // Amedo 2026-10-05
         Link = null;
         State70 &= ~0xC000UL;
         SetVideoModel_29E988?.Invoke(); // Amedo
+        if (made && InstanceInt_2619D8?.Invoke(0) is { } kind && kind != 4) Bones.Setup(kind); // 2026-12-04
         NewComponents();
         KindSetUp_134F18(); // Amedo
     }
@@ -1272,6 +1273,7 @@ public sealed partial class CharacterController
                 State70 &= ~0xF00ul;
                 StandingOn = null; // Amedo 2026-09-27
                 StandingPart = -1;
+                SupportModel = null; // 2026-12-04
             }
             return;
         }
@@ -1287,8 +1289,9 @@ public sealed partial class CharacterController
                 if (rec.Owner is { } body && InstanceFlagsOf is { } flagsOf && (flagsOf(body) & 0x4000) != 0 && PartMatrix is { } partOf)
                 {
                     var m = partOf(body, rec.Part);
-                    if (Rigid(m) && Matrix4x4.Invert(m, out var inverse))
+                    if (Rigid(m))
                     {
+                        var inverse = GameMath.RigidInverse_18E808(m); // 2026-12-04
                         State70 = (State70 & ~0xF00ul) | 0x300;
                         SupportInverse = inverse;
                         SupportLocal = Vector3.Transform(newPos, inverse);
@@ -1301,12 +1304,17 @@ public sealed partial class CharacterController
                 GroundTriangle = rec.Triangle;
                 StandingOn = null; // Amedo 2026-09-27
                 StandingPart = -1;
+                SupportModel = null; // 2026-12-04
             }
         }
         GroundNormal = normal;
         if (disp.Y < 0.001f) MotionFlags |= Grounded;
         else MotionFlags &= ~Grounded;
-        if (!IsGrounded) State70 &= ~0xF00ul;
+        if (IsGrounded) return;
+        State70 &= ~0xF00ul; // 2026-12-04
+        StandingOn = null;
+        StandingPart = -1;
+        SupportModel = null;
     }
 
     private void FallAndLand()
@@ -1387,7 +1395,7 @@ public sealed partial class CharacterController
     public void StartFall(bool trigger)
     {
         FallStart = Position;
-        if (trigger) _trigger(0x21);
+        if (trigger) TriggerSelf(0x21); // 2026-12-04
         MotionFlagsHigh = (MotionFlagsHigh & ~(1u << 14)) | (1u << 13);
         MotionFlags |= Falling;
     }
@@ -1402,12 +1410,12 @@ public sealed partial class CharacterController
             {
                 if (10f <= h)
                 {
-                    _trigger(0x22);
+                    TriggerSelf(0x22); // 2026-12-04
                     MotionFlagsHigh = (MotionFlagsHigh | (1u << 14)) & ~(1u << 13);
                     if (Kind != 4) Bones.Look.DeathTimer = 3f; // Amedo
                 }
             }
-            else if ((MotionFlagsHigh & (1u << 24)) == 0 && 20f <= h) _trigger(0xB);
+            else if ((MotionFlagsHigh & (1u << 24)) == 0 && 20f <= h) TriggerSelf(0xB); // 2026-12-04
         }
         if (IsGrounded) Land(true);
     }
@@ -1421,7 +1429,7 @@ public sealed partial class CharacterController
                 : (MotionFlagsHigh & (1u << 14)) != 0 ? 0x29
                 : (MotionFlags & Moving) != 0 ? 0x28 : 0x27;
             if (slot == 0x29 && Kind != 4) Bones.Look.DeathTimer = 2f; // Amedo
-            _trigger(slot);
+            TriggerSelf(slot); // 2026-12-04
         }
         MotionFlagsHigh &= ~(1u << 24);
         MotionFlags &= ~Falling;
@@ -1503,7 +1511,8 @@ public sealed partial class CharacterController
         var rot = m;
         rot.Translation = Vector3.Zero;
         var qNode = GameMath.MatrixToQuat_186900(rot); // Amedo
-        var moved = GameMath.RotateByQuat_186D98(qNode * delta, new Vector4(0f, 0f, len, 1f), false); // Amedo
+        var turned = qNode * delta; // Amedo 2026-12-06
+        var moved = GameMath.RotateByQuat_186D98(ref turned, new Vector4(0f, 0f, len, 1f), false); // Amedo
         var vec = new Vector3(moved.X, moved.Y, moved.Z);
         float vecLen = MathF.Sqrt(vec.X * vec.X + vec.Y * vec.Y + vec.Z * vec.Z); // Amedo
         int angle = GameMath.AxisAngle_186B50(ref delta, out var axis);
@@ -1526,4 +1535,14 @@ public sealed partial class CharacterController
                                                          forward.X, forward.Y, forward.Z, 0f, 0f, 0f, 0f, 1f));
 
     public void Trigger(int slot) => _trigger(slot);
+
+    // 2026-12-04
+    public void TriggerSelf(int slot) => TriggerBy(slot, this);
+
+    // 2026-12-04
+    public void TriggerBy(int slot, CharacterController by)
+    {
+        if (TriggerFrom is { } from) from(slot, ReferenceEquals(by, this) ? this : by.Self);
+        else _trigger(slot);
+    }
 }

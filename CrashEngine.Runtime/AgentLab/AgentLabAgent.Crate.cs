@@ -34,6 +34,23 @@ public sealed partial class AgentLabAgent
         Trace($"crate wumpa {_crateWumpa} (-{n})");
     }
 
+    // 2026-12-03
+    private void CrateApplyState_140520()
+    {
+        _crateVy = 0f;
+        _crateMode = 0xF;
+        _crateRequest = 0;
+        _brokenByBody = false; // 2026-12-04
+    }
+
+    // 2026-12-05
+    private void CratePartReset_140898()
+    {
+        _crateFalling = false;
+        _crateOnGround = false;
+        _crateWumpa = 0;
+    }
+
     private void CrateStep(float dt)
     {
         if (_crateRequest != 3)

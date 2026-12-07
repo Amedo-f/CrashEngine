@@ -192,7 +192,7 @@ public sealed partial class AgentLabAgent
                 UpdateSpring_194608(node, anchor);
                 return true;
             case 5:
-                World.Unimplemented("attachment", node.Mode, "hold in place (0x193948)");
+                HoldInPlaceStep_193948(node); // 2026-12-04
                 return true;
             case 6:
                 HoldOnSpringStep_193B70(node, anchor);
@@ -387,6 +387,43 @@ public sealed partial class AgentLabAgent
         return true;
     }
 
+    // 2026-12-04
+    private bool HoldInPlace_1961C8(float length, float stiffness)
+    {
+        if (Add_195E48(null) is not { } node) return false;
+        HoldAttachmentInPlace_193258(node, length, stiffness);
+        return true;
+    }
+
+    // 2026-12-04
+    private void HoldAttachmentInPlace_193258(Attachment node, float length, float stiffness)
+    {
+        node.Damping = 0f;
+        node.Stiffness = stiffness;
+        node.Length = length;
+        var held = Matrix4x4.CreateFromQuaternion(LocalRotation);
+        held.Translation = GamePosition;
+        node.Relative = held;
+        node.Mode = 5;
+        node.Flags &= ~HoldSettled;
+    }
+
+    // 2026-12-04
+    private void HoldInPlaceStep_193948(Attachment node)
+    {
+        var held = node.Relative ?? Matrix4x4.Identity;
+        if (Component5 is { } body)
+        {
+            body.SetMatrix_291460(held);
+            return;
+        }
+        if (held.Translation != GamePosition) SetLocalPosition(held.Translation);
+        var turn = held;
+        turn.Translation = Vector3.Zero;
+        var rotation = Quaternion.CreateFromRotationMatrix(turn);
+        if (rotation != LocalRotation) SetLocalRotation(rotation);
+    }
+
     // Amedo
     private Attachment? Add_195E48(AgentLabAgent? child)
     {
@@ -503,6 +540,7 @@ public sealed partial class AgentLabAgent
         _pathAllocated = false;
         _pathFreed_20 = false;
         _links.Clear();
+        Array.Clear(_leftLinkFlags); // 2026-12-04
         _linkCursor = 0;
         _attachPush1C = 0f;
     }
@@ -565,7 +603,8 @@ public sealed partial class AgentLabAgent
     private bool FollowPath_196D58()
     {
         if (!_pathAllocated) return true;
-        if (UpdatePath_195048() is { } failed) UnlinkInstance_196520(failed);
+        if (UpdatePath_195048() is not { } failed) return false; // 2026-12-02
+        UnlinkInstance_196520(failed);
         return !_pathAllocated;
     }
 
@@ -863,6 +902,13 @@ public sealed partial class AgentLabAgent
         if (hits.Count > 0) hits[0].DestroySelf();
     }
 
+    // 2026-12-04
+    internal void TriggerInstanceGone()
+    {
+        _destroyed = true;
+        Entity.Active = false;
+    }
+
     // Amedo 2026-10-01
     private void DestroySelf()
     {
@@ -901,7 +947,7 @@ public sealed partial class AgentLabAgent
                     if ((w & 0x800000) != 0) { owner = FocusObject; child = this; } // Amedo 2026-09-29
                     else child = FocusObject;
                     break;
-                case 1: child = Alive(ref _slot118); break;
+                case 1: child = AwakeSlot118(); break;
                 case 2: child = CachedTemplate(); break;
                 default: return;
             }
@@ -912,14 +958,8 @@ public sealed partial class AgentLabAgent
         Matrix4x4? matrix = null;
         if ((w & 0x18000) != 0)
         {
-            var m = Matrix4x4.Identity;
-            if ((w & 0x10000) != 0) // Amedo 2026-09-27
-            {
-                const float unit = 9.58738e-5f;
-                m = Matrix4x4.CreateRotationX((int)Arg(5) * unit) * Matrix4x4.CreateRotationY((int)Arg(6) * unit)
-                  * Matrix4x4.CreateRotationZ((int)Arg(7) * unit);
-            }
-            m.Translation = new Vector3(F(1), F(2), F(3));
+            var m = (w & 0x10000) != 0 ? GameMath.RotXYZ_183220((int)Arg(5), (int)Arg(6), (int)Arg(7)) : Matrix4x4.Identity; // 2026-12-03
+            m.M41 = F(1); m.M42 = F(2); m.M43 = F(3); m.M44 = F(4); // 2026-12-03
             matrix = m;
         }
         owner.AttachmentsOf_196E20();

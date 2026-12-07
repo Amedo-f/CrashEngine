@@ -1,4 +1,5 @@
 using System.Numerics;
+using CrashEngine.Core;
 
 namespace CrashEngine.Runtime.AgentLab;
 
@@ -40,7 +41,7 @@ public sealed partial class AgentLabAgent
         _pathDirection = forward;
         target = closest;
         if (!hasRaw) return true;
-        target += Vector3.TransformNormal(raw, Along_185A40(forward)); // Amedo
+        target += Vector3.TransformNormal(raw, GameMath.Along_185A40(forward)); // Amedo
         return true;
     }
 }

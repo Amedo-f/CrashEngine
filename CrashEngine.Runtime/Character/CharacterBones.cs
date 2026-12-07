@@ -180,8 +180,6 @@ public sealed class CharacterBones : MeshDecoder.IJointControllers
         else if (nx < 0.5f) NoseScale = 0.5f;
     }
 
-    private static float Decay(float halfLife, float dt) => MathF.Exp(dt * -0.6931472f / halfLife);
-
     private static int Slot(int i) => i is 1 or 2 ? i : 0;
 
     private static float Axis(Vector4 v, int i) => i switch { 1 => v.Y, 2 => v.Z, 3 => v.W, _ => v.X };
@@ -234,7 +232,7 @@ public sealed class CharacterBones : MeshDecoder.IJointControllers
         }
         var delta = p - rec.Tip;
         rec.Tip = p;
-        float k1 = Decay(rec.HalfLife, dt), k2 = Decay(rec.HalfLife2, dt);
+        float k1 = GameMath.HalfLifeShare_18C900(rec.HalfLife, dt), k2 = GameMath.HalfLifeShare_18C900(rec.HalfLife2, dt); // Amedo 2026-12-06
         rec.Velocity = rec.Velocity * k1 + delta * (1f - k1);
         rec.Smoothed = rec.Smoothed * k2 + rec.Velocity * (1f - k2);
         var diff = rec.Velocity - rec.Smoothed;

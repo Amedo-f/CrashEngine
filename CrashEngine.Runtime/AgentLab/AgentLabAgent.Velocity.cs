@@ -56,7 +56,7 @@ public sealed partial class AgentLabAgent
     private void NowGoBackCollidable_11F270(uint scaleWord)
     {
         if (OwnCharacter is not { } c) return;
-        float gravity = SoundVariable((1u << 3) | 5u);
+        float gravity = FloatValueOf((1u << 3) | 5u);
         c.Launch(_velocity * FloatValueOf(scaleWord), false, gravity, 0x6F);
     }
 

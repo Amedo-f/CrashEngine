@@ -38,7 +38,6 @@ public sealed partial class AgentLabWorld
     private int Boot_1772C8()
     {
         if (StreamState_309738 == 1) return ModeExitCutscene;
-        PauseChunkClocks_1918A8();
         PauseRun_181400();
         return ModeLogo;
     }
@@ -204,6 +203,8 @@ public sealed partial class AgentLabWorld
     public void ContinueLevelSwitch(AgentLabWorld from)
     {
         const ulong states = (0x3Ful << 50) | (0x3Ful << 44) | (0x3Ful << 38);
+        Clocks = from.Clocks; // 2026-12-06
+        Now = ClockTicks / 9000.0; // 2026-12-06
         ulong loading = (ulong)from.GameMode; // Amedo 2026-11-09
         Word_00 = (from.Word_00 & ~states) | ((ulong)NoMode << 50) | (loading << 44) | (loading << 38);
         GalleryWord_08 = from.GalleryWord_08;
@@ -213,6 +214,7 @@ public sealed partial class AgentLabWorld
         Progress.CopyFrom(from.Progress);
         CarryCheckpoints(from); // Amedo 2026-11-09
         CarryKeptStates(from); // Amedo 2026-11-16
+        foreach (var (counter, value) in from.GlobalCounters) GlobalCounters[counter] = value; // 2026-12-05
         SaveController_594.CopyFrom(from.SaveController_594);
         if (SaveManager_309724 is { } manager && from.SaveManager_309724 is { } old) manager.CopyStateFrom(old); // Amedo
         if (AutosaveState == 2)
@@ -220,11 +222,10 @@ public sealed partial class AgentLabWorld
             SetAutosaveState(1);
             AutosaveTime_20 = 0;
         }
-        Oleg.ContinueFrom(from.Oleg, GcNowTicks - from.GcNowTicks); // Amedo
+        Oleg.ContinueFrom(from.Oleg); // Amedo
         PictureHold_14 = 0;
         _modeEnteredFrame = Frame;
         _snapshotTaken = true;
-        PauseChunkClocks_1918A8();
         PauseRun_181400();
         Log?.Invoke($"[mode {Now:0.00}s] level switch: continuing the load of {StartChunk_500} (mode 0x{loading:X}, kind {RestartKind}, autosave {SaveManager_309724?.Autosave})");
     }
@@ -239,7 +240,6 @@ public sealed partial class AgentLabWorld
         if (Frame == _modeEnteredFrame)
         {
             ulong w = Word_00;
-            PauseChunkClocks_1918A8();
             PauseRun_181400();
             if (((w >> 38) & 0x3F) == ModeMovie)
             {
@@ -273,11 +273,9 @@ public sealed partial class AgentLabWorld
         {
             for (int i = 0; i < 6; i++) DisableCharacter_177F28(i);
             Oleg.Hide_259BC0(ulong.MaxValue, Seconds(0.5f), 0);
-            Progress.Reset_167D38(0, GcNowTicks);
-            ChooseRespawn_167D38(0);
-            SaveController_594.Take_168810(Progress, CurrentChunk_309738, SaveChunkStates_2686B0, null, GcNowTicks, this);
+            var checkpoint = GameProgressReset_167D38(0, chunks: false); // 2026-12-06
+            SaveController_594.Take_168810(Progress, CurrentChunk_309738, SaveChunkStates_2686B0, checkpoint?.Id_10, GcNowTicks, this); // 2026-12-06
             if (!(SwitchCharacter_177A90?.Invoke(4, true) ?? false)) EnableCharacters_17C0C8?.Invoke();
-            ResumeChunkClocks_1917E0();
             ResumeRun_181438();
             Log?.Invoke($"[mode {Now:0.00}s gc {GcNowTicks / 9000.0:0.00}s] title");
             return -1;
@@ -304,7 +302,6 @@ public sealed partial class AgentLabWorld
         {
             Oleg.Hide_259BC0(ulong.MaxValue, Seconds(0.25f), 0);
             Oleg.Show_259B20(Oleg.Groups_08[Oleg.MainMenuGroup], Seconds(0.25f), 0);
-            PauseChunkClocks_1918A8();
             PauseRun_181400();
             Log?.Invoke($"[mode {Now:0.00}s gc {GcNowTicks / 9000.0:0.00}s] main menu");
             return -1;
@@ -354,7 +351,6 @@ public sealed partial class AgentLabWorld
             uint high = (uint)(Oleg.Picture_318 >> 32);
             high = (high & 0xFFFE01FFu) | ((uint)CreditsPicture << 9);
             Oleg.Picture_318 = (Oleg.Picture_318 & 0xFFFFFFFFul) | ((ulong)high << 32);
-            PauseChunkClocks_1918A8();
             PauseRun_181400();
             _creditsTrack_7E08 = 0;
             _creditsTimer_7E04 = 19f;
@@ -393,7 +389,8 @@ public sealed partial class AgentLabWorld
     // Amedo
     public void Draw_177908(OverlayQueue overlay)
     {
-        if (GameMode == ModeCredits) Credits_4F50?.Draw_25C5F0(overlay);
+        if (MoviePlaying) { } // 2026-12-02
+        else if (GameMode == ModeCredits) Credits_4F50?.Draw_25C5F0(overlay);
         else if (GameMode == ModeTitle && !BottomShown && _modeEnteredFrame + 0x32 < Frame) QueuePressStart(overlay, Oleg.Font_394, Oleg.CodeTexts_309770);
         Oleg.Draw_17A0B8(overlay);
     }

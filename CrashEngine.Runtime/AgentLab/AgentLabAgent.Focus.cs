@@ -38,14 +38,14 @@ public sealed partial class AgentLabAgent
     private int _keyLast;
     private bool _endReached;
 
-    public Vector3 GamePosition => LocalMatrix.Translation;
+    public Vector3 GamePosition => GameMatrix.Translation; // Amedo 2026-12-07
 
     public AgentLabAgent? FocusObject
     {
         get
         {
             if (!_hasFocusObject || _focusObject is null) return null;
-            if (!_focusObject.Destroyed) return _focusObject;
+            if (!_focusObject.Destroyed && !_focusObject.Asleep) return _focusObject; // 2026-12-04
             _hasFocusObject = _hasFocusPosition = false;
             _focusObject = null;
             return null;
@@ -115,6 +115,7 @@ public sealed partial class AgentLabAgent
         if (_slot11C is { Released: true }) _slot11C = null;
         if (_controller is { Released: true }) _controller = null;
         if (Requester is { Released: true }) Requester = null;
+        if (_lookAt is { Last.Released: true }) _lookAt.Last = null; // Amedo 2026-12-06
         if (_focusObject is { Released: true })
         {
             _focusObject = null;
@@ -126,6 +127,20 @@ public sealed partial class AgentLabAgent
     {
         if (slot is { Destroyed: true }) slot = null;
         return slot;
+    }
+
+    // 2026-12-04
+    private AgentLabAgent? AwakeSlot118()
+    {
+        if (_slot118 is { } held && (held.Destroyed || held.Asleep)) _slot118 = null;
+        return _slot118;
+    }
+
+    // 2026-12-04
+    private AgentLabAgent? AwakeSlot11C()
+    {
+        if (_slot11C is { } held && (held.Destroyed || held.Asleep) && !_keepCached) _slot11C = null;
+        return _slot11C;
     }
 
     private AgentLabAgent? Participant(int index) => index < Participants.Count ? Participants[index] : null;
@@ -174,8 +189,10 @@ public sealed partial class AgentLabAgent
         _keyCurrent = _keyLast;
     }
 
-    private void SetKey(uint w)
+    private void SetKey(PS2BehaviourCommand cmd)
     {
+        uint w = cmd.Arguments.Count > 0 ? cmd.Arguments[0] : 0u;
+        if (World.KeyRangeFromZero_219890.Contains(cmd)) w &= ~0xFF00u; // 2026-12-04
         var owner = _controller ?? this;
         int count = owner._keys.Count;
         int key = (int)(w & 0xFF), lo = (int)((w >> 8) & 0xFF), hi = (int)((w >> 16) & 0xFF);
@@ -198,7 +215,11 @@ public sealed partial class AgentLabAgent
         }
         else if ((w & 0x04000000) != 0)
         {
-            if (lo == 0xFF) lo = 0;
+            if (lo == 0xFF)
+            {
+                lo = 0;
+                World.KeyRangeFromZero_219890.Add(cmd); // 2026-12-04
+            }
             var here = GamePosition;
             float best = 1e8f;
             pick = 0;
@@ -239,8 +260,8 @@ public sealed partial class AgentLabAgent
                 case RefPlayer: target = World.Player; break;
                 case 0xF4: World.Unimplemented("focus source", key, "[ctx+0x20] object"); break;
                 case RefStored: if (_hasStoredPosition) { pos = _storedPosition; found = true; } break;
-                case RefSlot11C: target = Alive(ref _slot11C); break;
-                case RefSlot118: target = Alive(ref _slot118); break;
+                case RefSlot11C: target = AwakeSlot11C(); break;
+                case RefSlot118: target = AwakeSlot118(); break;
                 case RefRouteNode: if (RouteNode(_routeIndex) is { } rn) { pos = rn.Position; found = true; } break;
                 case RefFocusObject:
                     if (FocusIsCamera && FocusObjectPosition is { } cam) { pos = cam; found = true; }
@@ -288,7 +309,7 @@ public sealed partial class AgentLabAgent
                     if (Alive(ref _slotAC) is { } facing)
                     {
                         var d = facing.GamePosition - GamePosition;
-                        pos += Vector3.TransformNormal(o, Along_185A40(d * GameMath.InverseLength(d)));
+                        pos += Vector3.TransformNormal(o, GameMath.Along_185A40(d * GameMath.InverseLength(d)));
                     }
                     break;
                 case 5: if (_physics?.RideObject_80 is { } rideOn) pos += Vector3.TransformNormal(o, SupportMatrix(rideOn)); break; // Amedo
@@ -346,8 +367,8 @@ public sealed partial class AgentLabAgent
 
         if (key is RefRouteNode or 0xEF)
         {
-            pos = RouteFocus(key == RefRouteNode, a);
-            if ((flags & 0x200000) != 0) pos += offset;
+            RouteStepPosition_20AF58(ref pos, key == RefRouteNode, F(9), F(15), F(10), F(13), F(14)); // 2026-12-03
+            if ((flags & 0x200000) != 0) pos = GameMath.Ps2Add(pos, offset); // 2026-12-03
         }
         else
         {
@@ -537,7 +558,7 @@ public sealed partial class AgentLabAgent
         switch ((int)(w & 0xFF))
         {
             case RefSlot118:
-                if (Alive(ref _slot118) is { } slot) target = slot.GamePosition;
+                if (AwakeSlot118() is { } slot) target = slot.GamePosition;
                 break;
             case RefStored:
                 if (_hasStoredPosition) target = _storedPosition;
@@ -661,8 +682,8 @@ public sealed partial class AgentLabAgent
                 World.Unimplemented("agent ref", sel, "body relation");
                 return null;
             case 0xDF: return _spawnedBy;
-            case RefSlot11C: return Alive(ref _slot11C);
-            case RefSlot118: return Alive(ref _slot118);
+            case RefSlot11C: return AwakeSlot11C();
+            case RefSlot118: return AwakeSlot118();
             case RefFocusObject: return FocusObject;
             default: return Participant(sel);
         }
@@ -685,7 +706,7 @@ public sealed partial class AgentLabAgent
         AgentLabAgent? target;
         if ((w & 0x100) != 0)
         {
-            var owner = (w & 0x400) != 0 ? FocusObject : (w & 0x800) != 0 ? Alive(ref _slot118) : _controller ?? this;
+            var owner = (w & 0x400) != 0 ? FocusObject : (w & 0x800) != 0 ? AwakeSlot118() : _controller ?? this;
             if (owner is null) return;
             int index;
             if ((w & 0x200) != 0) index = owner._linkCursor; // Amedo
@@ -722,7 +743,7 @@ public sealed partial class AgentLabAgent
     {
         var owner = _controller ?? this; // Amedo 2026-09-28
         if ((w & 0x1000) != 0) owner = FocusObject ?? owner;
-        else if ((w & 0x2000) != 0) owner = Alive(ref _slot118) ?? owner;
+        else if ((w & 0x2000) != 0) owner = AwakeSlot118() ?? owner;
 
         int key = (int)(w & 0xFF);
         if (key == RefNextKey) owner.NextKey();
@@ -750,8 +771,8 @@ public sealed partial class AgentLabAgent
         AgentLabAgent? current = mode switch
         {
             0 => FocusObject,
-            1 => Alive(ref _slot118),
-            2 => Alive(ref _slot11C),
+            1 => AwakeSlot118(),
+            2 => AwakeSlot11C(),
             _ => null,
         };
 
@@ -868,11 +889,19 @@ public sealed partial class AgentLabAgent
             case RefSlot118: return _slot118;
             case RefFocusObject: return FocusObject;
             case 0xDF: return _spawnedBy;
-            case 0xF5:
-                World.Unimplemented("agent code", code, "object");
-                return null;
+            case 0xF5: return HeadTarget(); // 2026-12-04
         }
         return null;
+    }
+
+    // 2026-12-04
+    private AgentLabAgent? HeadTarget() => _lookAt?.Target is { Destroyed: false } target ? target : null;
+
+    // 2026-12-04
+    private static void MoveInstanceTo(AgentLabAgent moved, Vector3 position)
+    {
+        if (moved.GamePosition == position) return;
+        moved.SetLocalPosition(position);
     }
 
     private bool CodePosition(int code, out Vector3 pos)
@@ -884,11 +913,11 @@ public sealed partial class AgentLabAgent
                 pos = _storedPosition;
                 return _hasStoredPosition;
             case RefSlot11C:
-                if (Alive(ref _slot11C) is null || _slot118 is not { } bugged) return false;
+                if (AwakeSlot11C() is null || _slot118 is not { } bugged) return false;
                 pos = bugged.GamePosition;
                 return true;
             case RefSlot118:
-                if (Alive(ref _slot118) is not { } s) return false;
+                if (AwakeSlot118() is not { } s) return false;
                 pos = s.GamePosition;
                 return true;
             case RefFocusObject:
@@ -898,9 +927,10 @@ public sealed partial class AgentLabAgent
             case RefFocusPosition:
                 pos = _focusPosition;
                 return _hasFocusPosition;
-            case 0xF5:
-                World.Unimplemented("agent code", code, "position");
-                return false;
+            case 0xF5: // 2026-12-04
+                if (HeadTarget() is null || _slot118 is not { } tracked) return false;
+                pos = tracked.GamePosition;
+                return true;
         }
         return false;
     }
@@ -916,9 +946,10 @@ public sealed partial class AgentLabAgent
                 return true;
             case RefSlot118: _slot118 = obj; return true;
             case RefSlot11C: _slot11C = obj; return true;
-            case 0xF5:
-                World.Unimplemented("agent code", code, "set object");
-                return false;
+            case 0xF5: // 2026-12-04
+                if (_lookAt is null) return false;
+                _lookAt.SetTarget_237620(1f, obj, false);
+                return true;
         }
         return false;
     }
@@ -929,11 +960,17 @@ public sealed partial class AgentLabAgent
         {
             case RefFocusPosition: FocusAt(pos); break;
             case RefStored: Store(pos); break;
-            case 0xF5:
-            case RefSlot11C:
+            case RefFocusObject: // 2026-12-04
+                if (FocusObject is { } focus) MoveInstanceTo(focus, pos);
+                break;
             case RefSlot118:
-            case RefFocusObject:
-                World.Unimplemented("agent code", code, "move object");
+                if (AwakeSlot118() is { } held) MoveInstanceTo(held, pos);
+                break;
+            case RefSlot11C:
+                if (AwakeSlot11C() is not null && _slot118 is { } bugged) MoveInstanceTo(bugged, pos);
+                break;
+            case 0xF5:
+                if (HeadTarget() is not null && _slot118 is { } tracked) MoveInstanceTo(tracked, pos);
                 break;
         }
     }
@@ -995,7 +1032,7 @@ public sealed partial class AgentLabAgent
                 _hasFocusObject = other._hasFocusObject;
                 _hasFocusPosition = !other._hasFocusObject && other._hasFocusPosition;
                 break;
-            case 1: _slot118 = Alive(ref other._slot118); break;
+            case 1: _slot118 = other.AwakeSlot118(); break;
             case 2: _slot11C = other.CachedTemplate(); break;
             case 3: if (other._hasStoredPosition) Store(other._storedPosition); break;
         }
@@ -1005,7 +1042,7 @@ public sealed partial class AgentLabAgent
     private void SetFocusCounter_212AA8(uint arg0, uint from, uint valueWord)
     {
         if (!_hasFocusObject || _focusObject is null) return;
-        if (_focusObject.Destroyed)
+        if (_focusObject.Destroyed || _focusObject.Asleep) // 2026-12-04
         {
             _focusObject = null;
             _hasFocusObject = _hasFocusPosition = false;
@@ -1019,14 +1056,14 @@ public sealed partial class AgentLabAgent
     private void ModifyFocusCounter_212870(uint arg0, uint valueWord)
     {
         if (!_hasFocusObject || _focusObject is null) return;
-        if (_focusObject.Destroyed)
+        if (_focusObject.Destroyed || _focusObject.Asleep) // 2026-12-04
         {
             _focusObject = null;
             _hasFocusObject = _hasFocusPosition = false;
             return;
         }
         int index = (int)(arg0 & 0xFF);
-        int value = _focusObject.Counters.GetValueOrDefault(index) + RootController().IntVariable(valueWord);
+        int value = _focusObject.Counters.GetValueOrDefault(index) + RootController().ValueOf(valueWord);
         _focusObject.Counters[index] = value >= 0x100 ? 0xFF : value < 0 ? 0 : value;
     }
 }

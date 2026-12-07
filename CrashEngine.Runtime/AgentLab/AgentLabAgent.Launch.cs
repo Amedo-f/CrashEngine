@@ -31,7 +31,7 @@ public sealed partial class AgentLabAgent
         float speed = FloatValueOf(Arg(41));
         float t = hd / speed;
         var v = new Vector3(d.X * (speed / hd), (d.Y + F(8) * t * 0.5f * t) / t, d.Z * (speed / hd));
-        if ((flags & (1UL << 39)) != 0) bomb._slot118 = Alive(ref _slot118);
+        if ((flags & (1UL << 39)) != 0) bomb._slot118 = AwakeSlot118();
         Trace($"launch {bomb.Entity.Name} at {target} v {v}");
         bomb.Launch_2331F8(a.GetRange(5, Math.Max(0, a.Count - 5)), v, F(44), F(43));
     }
@@ -114,7 +114,7 @@ public sealed partial class AgentLabAgent
         else
         {
             var p = GamePosition;
-            if ((flags & 0xFF000) is 0xFA000 or 0xEF000) World.Unimplemented("command", 72, "launch at a route position (0x20AF58)");
+            if ((flags & 0xFF000) is 0xFA000 or 0xEF000) RouteStepPosition_20AF58(ref target, true, F(11), F(12), F(13), 0f, 0f); // 2026-12-03
             else
             {
                 Vector3? offset = (flags & 0x200000) != 0 ? new Vector3(F(1), F(2), F(3)) : null;
@@ -189,7 +189,7 @@ public sealed partial class AgentLabAgent
             {
                 var m = LocalMatrix;
                 var z = new Vector3(m.M31, m.M32, m.M33);
-                body.SetOrientation_291588(Along_185A40(z * GameMath.InverseLength(z)));
+                body.SetOrientation_291588(GameMath.Along_185A40(z * GameMath.InverseLength(z)));
             }
             else
             {
@@ -197,14 +197,14 @@ public sealed partial class AgentLabAgent
                 if (0f < WFloat(r, 15))
                 {
                     _launched = false;
-                    World.Unimplemented("physics", 0x2403D8, "projectile lands: hold in place (0x2403D8 / 0x1961C8)");
+                    HoldWithAttachments_2403D8(w, WFloat(r, 15)); // 2026-12-04
                 }
             }
             return;
         }
         var other = body.LastContact;
         _launched = false;
-        var owner = Alive(ref _slot118);
+        var owner = AwakeSlot118();
         float grip; // Amedo
         if (0f < WFloat(r, 16) && owner is not null && ReferenceEquals(owner, other)) grip = WFloat(r, 16);
         else if (other is not null && 0f < WFloat(r, 15)) grip = WFloat(r, 15);
@@ -220,13 +220,20 @@ public sealed partial class AgentLabAgent
         if (ctrl.Body is { } bounced) bounced.Decel = ctrl.Damping;
     }
 
+    // 2026-12-04
+    private void HoldWithAttachments_2403D8(WobbleState w, float length)
+    {
+        AttachmentsOf_196E20();
+        HoldInPlace_1961C8(length, WFloat(w.Args, 9));
+    }
+
     // Amedo
     private void GrabTouched_2402E8(WobbleState w, AgentLabAgent other, float length)
     {
         _launched = false;
         uint bits = WArg(w.Args, 27);
         float stiffness = WFloat(w.Args, 9);
-        bool holdsOther = ((bits >> 11) & 1) != 0 || (((bits >> 12) & 1) != 0 && ReferenceEquals(other, Alive(ref _slot118)));
+        bool holdsOther = ((bits >> 11) & 1) != 0 || (((bits >> 12) & 1) != 0 && ReferenceEquals(other, AwakeSlot118()));
         Trace($"grab {(holdsOther ? $"holds {other.Entity.Name}" : $"held by {other.Entity.Name}")} on a spring (length {length}, stiffness {stiffness}) (0x2402E8)");
         if (holdsOther)
         {
@@ -236,31 +243,5 @@ public sealed partial class AgentLabAgent
         }
         other.AttachmentsOf_196E20();
         other.HoldOnSpring_196130(this, length, stiffness);
-    }
-
-    internal static Matrix4x4 Along_185A40(Vector3 d) // Amedo 2026-10-06
-    {
-        var m = Matrix4x4.Identity;
-        m.M31 = d.X; m.M32 = d.Y; m.M33 = d.Z;
-        float k = GameMath.Ps2Sub(1f, GameMath.Ps2Mul(d.Y, d.Y)); // Amedo 2026-11-21
-        Vector3 up, side;
-        if (k == 0f)
-        {
-            float s = 0f < d.Y ? 1f : -1f;
-            up = new Vector3(s, 0f, 0f);
-            side = new Vector3(0f, 0f, s);
-        }
-        else
-        {
-            up = new Vector3(GameMath.Ps2Mul(-d.X, d.Y), k, GameMath.Ps2Mul(-d.Y, d.Z));
-            float ku = GameMath.InverseLength(up);
-            up = new Vector3(GameMath.Ps2Mul(up.X, ku), GameMath.Ps2Mul(up.Y, ku), GameMath.Ps2Mul(up.Z, ku));
-            side = new Vector3(GameMath.Ps2Sub(GameMath.Ps2Mul(up.Y, d.Z), GameMath.Ps2Mul(up.Z, d.Y)), GameMath.Ps2Sub(GameMath.Ps2Mul(up.Z, d.X), GameMath.Ps2Mul(up.X, d.Z)), GameMath.Ps2Sub(GameMath.Ps2Mul(up.X, d.Y), GameMath.Ps2Mul(up.Y, d.X)));
-            float ks = GameMath.InverseLength(side);
-            side = new Vector3(GameMath.Ps2Mul(side.X, ks), GameMath.Ps2Mul(side.Y, ks), GameMath.Ps2Mul(side.Z, ks));
-        }
-        m.M11 = side.X; m.M12 = side.Y; m.M13 = side.Z;
-        m.M21 = up.X; m.M22 = up.Y; m.M23 = up.Z;
-        return m;
     }
 }

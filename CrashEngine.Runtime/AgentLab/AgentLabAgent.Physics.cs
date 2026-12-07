@@ -95,19 +95,31 @@ public sealed partial class AgentLabAgent
             lists.TakeFirst_252488(ctrl);
             lists.TakeSecond_252610(ctrl);
         }
+        if (_contactResponse is null) AgentFlags &= ~0x8000u; // 2026-12-04
         _physics = null;
     }
 
     // Amedo
     internal void CanChangeChunk_23D060(WorldChunk target)
     {
-        if (_physics is not { } ctrl) return;
-        var to = target.ChunkRigidBodiesOf_1F1CF0();
-        var from = ctrl.Lists_D8;
-        bool first = from?.TakeFirst_252488(ctrl) ?? false;
-        bool second = from?.TakeSecond_252610(ctrl) ?? false;
-        if (first) to.PutFirst_252430(ctrl);
-        if (second) to.PutSecond_2525B8(ctrl);
+        if (_physics is { } ctrl) // 2026-12-03
+        {
+            var to = target.ChunkRigidBodiesOf_1F1CF0();
+            var from = ctrl.Lists_D8;
+            bool first = from?.TakeFirst_252488(ctrl) ?? false;
+            bool second = from?.TakeSecond_252610(ctrl) ?? false;
+            if (first) to.PutFirst_252430(ctrl);
+            if (second) to.PutSecond_2525B8(ctrl);
+        }
+        ChangeChunk_23FEB8(target); // 2026-12-03
+    }
+
+    // 2026-12-03
+    private void ChangeChunk_23FEB8(WorldChunk target)
+    {
+        if (_trails is null || World.Particles is not { } fx) return;
+        foreach (var t in _trails)
+            if (t.Handle >= 0) fx.SetEmitterChunk_1B97B0(t.Handle, target.DrawnNow);
     }
 
     internal bool RigidGate_242C58 => SteppedNow || _attachedTo is not null; // Amedo
@@ -165,7 +177,7 @@ public sealed partial class AgentLabAgent
 
     private List<ConvexHull>? BuildHulls() // Amedo 2026-09-27
     {
-        var ogi = Ogi;
+        var ogi = CollisionOgi_70; // 2026-12-06
         if (ogi is null || _physics?.Body is not { } body) return null;
         var hulls = new List<ConvexHull>();
         for (int i = 0; i < OgiHulls.Count(ogi); i++) // Amedo
@@ -549,13 +561,13 @@ public sealed partial class AgentLabAgent
     private void SurfaceParticles_21A5B0(CollisionWorld.Surface s, Vector3 at)
     {
         ushort pid = s.ParticleAt(0);
-        var dir = new Vector3(0.9f, 0f, 0f);
-        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 3f);
+        var dir = new Vector4(0.9f, 0f, 0f, 1f); // 2026-12-03
         for (int i = 0; i < 6; i++)
         {
             ScatterDecal_2231B0(at);
-            if (pid != 0xFFFF) World.Particles?.Spawn(pid, 1, true, RootPoint(new Vector3(at.X + dir.X, at.Y + dir.Y - 0.2f, at.Z + dir.Z)));
-            dir = Vector3.Transform(dir, turn);
+            if (pid == 0xFFFF) continue; // 2026-12-03
+            World.Particles?.Spawn(pid, 1, true, RootPoint(new Vector3(at.X + dir.X, at.Y + dir.Y - 0.2f, at.Z + dir.Z)), Chunk.DrawnNow); // 2026-12-03
+            dir = GameMath.RotateAxis_18DE00(dir, new Vector4(0f, 1f, 0f, 1f), GameMath.FromValue_11BFA0(60f, 1), true); // 2026-12-03
         }
     }
 
@@ -717,6 +729,7 @@ public sealed partial class AgentLabAgent
                             }
                         }
                         w.Settle = 0;
+                        StopSound_23D4D8(); // 2026-12-03
                         _springRest_88 = false; // Amedo
                         body.Flags |= RigidBody.Asleep;
                         body.Momentum = Vector3.Zero;
@@ -880,7 +893,7 @@ public sealed partial class AgentLabAgent
             SetRigidBodyGravity_253988(ctrl, g); // Amedo
             SetPairType_246480(ctrl, 1); // Amedo
             SetTerrainType_2467E0(ctrl, 1); // Amedo
-            if (Ogi is { } hullOgi && OgiHulls.Of(hullOgi) is { Count: > 0 } launchHulls && launchHulls[0].Points is { Length: > 0 } pts) // Amedo
+            if (CollisionOgi_70 is { } hullOgi && OgiHulls.Of(hullOgi) is { Count: > 0 } launchHulls && launchHulls[0].Points is { Length: > 0 } pts) // Amedo 2026-12-06
             {
                 var min = pts[0];
                 var max = min;
@@ -983,6 +996,7 @@ public sealed partial class AgentLabAgent
             GameMatrix = m; // Amedo
         }
         body.IdleFrames = (body.Flags2 & 0x30) != 0 ? (byte)0 : (byte)Math.Min(255, body.IdleFrames + 1);
+        if (body.IdleFrames > (body.IsBox ? 5 : 2)) StopSound_23D4D8(); // 2026-12-03
     }
 
     private void RaycastFocusPosition(List<uint> a) // Amedo 2026-09-27

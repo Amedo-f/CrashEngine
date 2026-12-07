@@ -53,6 +53,13 @@ public static partial class GameMath
             Ps2Add(Ps2Add(Ps2Add(Ps2Mul(m.M13, v.X), Ps2Mul(m.M23, v.Y)), Ps2Mul(m.M33, v.Z)), m.M43),
             Ps2Add(Ps2Add(Ps2Add(Ps2Mul(m.M14, v.X), Ps2Mul(m.M24, v.Y)), Ps2Mul(m.M34, v.Z)), m.M44));
 
+    // 2026-12-06
+    public static Vector4 TransformByRows_18E530(Matrix4x4 rows, Vector4 p) =>
+        new(Ps2Add(Ps2Add(Ps2Add(Ps2Mul(rows.M11, p.X), Ps2Mul(rows.M21, p.Y)), Ps2Mul(rows.M31, p.Z)), Ps2Mul(rows.M41, p.W)),
+            Ps2Add(Ps2Add(Ps2Add(Ps2Mul(rows.M12, p.X), Ps2Mul(rows.M22, p.Y)), Ps2Mul(rows.M32, p.Z)), Ps2Mul(rows.M42, p.W)),
+            Ps2Add(Ps2Add(Ps2Add(Ps2Mul(rows.M13, p.X), Ps2Mul(rows.M23, p.Y)), Ps2Mul(rows.M33, p.Z)), Ps2Mul(rows.M43, p.W)),
+            Ps2Add(Ps2Add(Ps2Add(Ps2Mul(rows.M14, p.X), Ps2Mul(rows.M24, p.Y)), Ps2Mul(rows.M34, p.Z)), Ps2Mul(rows.M44, p.W)));
+
     public static Matrix4x4 RotY_18BBC0(int yaw)
     {
         if (yaw == 0) return Matrix4x4.Identity;
@@ -78,11 +85,58 @@ public static partial class GameMath
         return new Matrix4x4(cy, 0f, -sy, 0f, Ps2Mul(sy, sp), cp, Ps2Mul(sp, cy), 0f, Ps2Mul(sy, cp), -sp, Ps2Mul(cp, cy), 0f, 0f, 0f, 0f, 1f); // Amedo 2026-11-21
     }
 
-    public static Matrix4x4 RotXYZ_183220(int pitch, int yaw, int roll, Action<string>? unimplemented = null)
+    // 2026-12-03
+    public static Matrix4x4 RotXZ_182D40(int pitch, int roll)
     {
+        if (pitch == 0)
+        {
+            if (roll == 0) return Matrix4x4.Identity;
+            var (s, c) = SinCos(Ps2Mul(roll, UnitToRad));
+            return new Matrix4x4(c, s, 0f, 0f, -s, c, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f);
+        }
+        if (roll == 0)
+        {
+            var (s, c) = SinCos(Ps2Mul(pitch, UnitToRad));
+            return new Matrix4x4(1f, 0f, 0f, 0f, 0f, c, s, 0f, 0f, -s, c, 0f, 0f, 0f, 0f, 1f);
+        }
+        var (sr, cr) = SinCos(Ps2Mul(roll, UnitToRad));
+        var (sp, cp) = SinCos(Ps2Mul(pitch, UnitToRad));
+        return new Matrix4x4(cr, sr, 0f, 0f, Ps2Mul(-cp, sr), Ps2Mul(cp, cr), sp, 0f, Ps2Mul(sp, sr), Ps2Mul(-sp, cr), cp, 0f, 0f, 0f, 0f, 1f);
+    }
+
+    // 2026-12-03
+    public static Matrix4x4 RotYZ_182FB0(int yaw, int roll)
+    {
+        if (yaw == 0)
+        {
+            if (roll == 0) return Matrix4x4.Identity;
+            var (s, c) = SinCos(Ps2Mul(roll, UnitToRad));
+            return new Matrix4x4(c, s, 0f, 0f, -s, c, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f);
+        }
+        if (roll == 0)
+        {
+            var (s, c) = SinCos(Ps2Mul(yaw, UnitToRad));
+            return new Matrix4x4(c, 0f, -s, 0f, 0f, 1f, 0f, 0f, s, 0f, c, 0f, 0f, 0f, 0f, 1f);
+        }
+        var (sr, cr) = SinCos(Ps2Mul(roll, UnitToRad));
+        var (sy, cy) = SinCos(Ps2Mul(yaw, UnitToRad));
+        return new Matrix4x4(Ps2Mul(cy, cr), Ps2Mul(cy, sr), -sy, 0f, -sr, cr, 0f, 0f, Ps2Mul(sy, cr), Ps2Mul(sy, sr), cy, 0f, 0f, 0f, 0f, 1f);
+    }
+
+    // 2026-12-03
+    public static Matrix4x4 RotXYZ_183220(int pitch, int yaw, int roll)
+    {
+        if (pitch == 0) return RotYZ_182FB0(yaw, roll);
+        if (yaw == 0) return RotXZ_182D40(pitch, roll);
         if (roll == 0) return RotXY_182AD0(pitch, yaw);
-        unimplemented?.Invoke("0x183220 with roll");
-        return RotXY_182AD0(pitch, yaw);
+        var (sp, cp) = SinCos(Ps2Mul(pitch, UnitToRad));
+        var (sr, cr) = SinCos(Ps2Mul(roll, UnitToRad));
+        var (sy, cy) = SinCos(Ps2Mul(yaw, UnitToRad));
+        float cpcr = Ps2Mul(cp, cr), cpsr = Ps2Mul(cp, sr), spsr = Ps2Mul(sp, sr), spcr = Ps2Mul(sp, cr);
+        return new Matrix4x4(Ps2Mul(cy, cr), Ps2Mul(cy, sr), -sy, 0f,
+                             Ps2Sub(Ps2Mul(sy, spcr), cpsr), Ps2Add(Ps2Mul(sy, spsr), cpcr), Ps2Mul(sp, cy), 0f,
+                             Ps2Add(Ps2Mul(sy, cpcr), spsr), Ps2Sub(Ps2Mul(sy, cpsr), spcr), Ps2Mul(cp, cy), 0f,
+                             0f, 0f, 0f, 1f);
     }
 
     public static Quaternion MatrixToQuat_186900(Matrix4x4 m)
@@ -175,7 +229,7 @@ public static partial class GameMath
         return MatrixAboutAxis_185058(perp, false, 0f, -1f);
     }
 
-    public static Vector4 RotateByQuat_186D98(Quaternion q, Vector4 v, bool normalized)
+    public static Vector4 RotateByQuat_186D98(ref Quaternion q, Vector4 v, bool normalized) // 2026-12-06
     {
         if (!normalized)
         {
@@ -220,6 +274,14 @@ public static partial class GameMath
         if (units == 0) return Quaternion.Identity;
         var (s, c) = SinCos(Ps2Mul(Ps2Mul(units, UnitToRad), 0.5f));
         return new Quaternion(0f, s, 0f, c);
+    }
+
+    // 2026-12-03
+    public static Quaternion SnapToYaw_1874B8(Quaternion q, float step)
+    {
+        AnglesOfRotation_18D740(q, out _, out int yaw, out _);
+        float steps = Ps2Div(Ps2Add(Ps2Mul(yaw, UnitToRad), Ps2Mul(step, 0.5f)), step);
+        return RotationY_18D620(FromValue_11BFA0(Ps2Mul(step, Trunc(steps)), 0));
     }
 
     // Amedo
@@ -303,51 +365,68 @@ public static partial class GameMath
     public static void AnglesOfRotation_18D740(Quaternion q, out int pitch, out int yaw, out int roll) =>
         EulerAngles_185180(QuatToMatrix_18E620(q), out pitch, out yaw, out roll);
 
-    // Amedo
+    // 2026-12-06
     public static int VectorAngle_187BC8(Vector3 a, Vector3 b)
     {
-        float len = MathF.Sqrt((a.X * a.X + a.Y * a.Y + a.Z * a.Z) * (b.X * b.X + b.Y * b.Y + b.Z * b.Z));
-        float k = len == 0f ? len : 1f / len;
-        float cos = (a.X * b.X + a.Y * b.Y + a.Z * b.Z) * k;
-        float ac = MathF.Abs(cos);
-        float rest = 1f - ac;
-        if (rest < 0f) rest = 0f;
-        float theta = (((ac * -0.0187293f + 0.074261f) * ac - 0.2121144f) * ac + 1.5707288f) * MathF.Sqrt(rest);
-        if (cos < 0f) theta = 3.1415927f - theta;
-        int angle = Trunc(theta * RadToUnit);
+        float la = Ps2Add(Ps2Add(Ps2Mul(a.X, a.X), Ps2Mul(a.Y, a.Y)), Ps2Mul(a.Z, a.Z));
+        float lb = Ps2Add(Ps2Add(Ps2Mul(b.X, b.X), Ps2Mul(b.Y, b.Y)), Ps2Mul(b.Z, b.Z));
+        float len = Ps2Sqrt(Ps2Mul(la, lb));
+        if (len != 0f) len = Ps2Div(1f, len);
+        int angle = Acos_18B738(Ps2Mul(Ps2Add(Ps2Add(Ps2Mul(a.X, b.X), Ps2Mul(a.Y, b.Y)), Ps2Mul(a.Z, b.Z)), len));
         if (angle == 0 || angle == 0x8000) return angle;
         const float eps = 5e-05f;
-        float cx = a.Y * b.Z - a.Z * b.Y, cy = a.Z * b.X - a.X * b.Z, cz = a.X * b.Y - a.Y * b.X;
+        float cx = Ps2Sub(Ps2Mul(a.Y, b.Z), Ps2Mul(a.Z, b.Y)), cy = Ps2Sub(Ps2Mul(a.Z, b.X), Ps2Mul(a.X, b.Z)), cz = Ps2Sub(Ps2Mul(a.X, b.Y), Ps2Mul(a.Y, b.X));
         if (MathF.Abs(cx) <= eps && MathF.Abs(cy) <= eps && MathF.Abs(cz) <= eps)
-            return angle < 0x4000 ? 0 : Trunc(3.1415927f * RadToUnit);
-        float s = !(MathF.Abs(cy) <= eps) ? cy : !(MathF.Abs(cx) <= eps) ? cx : cz;
-        return Trunc(angle * (s < 0f ? -1f : 1f));
+            return FromValue_11BFA0(angle < 0x4000 ? 0f : 3.1415927f, 0);
+        float by = cy;
+        if (MathF.Abs(cy) <= eps) by = MathF.Abs(cx) <= eps ? cz : cx;
+        return Trunc(Ps2Mul(angle, by < 0f ? -1f : 1f));
     }
 
     // Amedo 2026-09-29
-    public static Quaternion AxisAngle_18D798(Vector3 axis, int angle)
+    public static Quaternion AxisAngle_18D798(Vector3 axis, int angle, bool unitAxis = false) // 2026-12-06
     {
         // Amedo 2026-11-21
         float half = Ps2Mul(Trunc(Ps2Mul(angle, 0.5f)), UnitToRad);
         var (s, cos) = SinCos(half);
-        float len = Ps2Add(Ps2Add(Ps2Mul(axis.X, axis.X), Ps2Mul(axis.Y, axis.Y)), Ps2Mul(axis.Z, axis.Z));
-        s = 2.4999998e-09f < len ? Ps2Mul(s, Ps2Div(1f, Ps2Sqrt(len))) : Ps2Mul(s, 0f);
-        return new Quaternion(Ps2Mul(s, axis.X), Ps2Mul(s, axis.Y), Ps2Mul(s, axis.Z), cos);
+        return RotationFromAxisSine_18D818(s, cos, axis, unitAxis); // 2026-12-06
+    }
+
+    // 2026-12-06
+    public static Quaternion RotationFromAxisSine_18D818(float sine, float cosine, Vector3 axis, bool unitAxis)
+    {
+        float scale = sine;
+        if (!unitAxis)
+        {
+            float len = Ps2Add(Ps2Add(Ps2Mul(axis.X, axis.X), Ps2Mul(axis.Y, axis.Y)), Ps2Mul(axis.Z, axis.Z));
+            scale = 2.4999998e-09f < len ? Ps2Mul(sine, Ps2Div(1f, Ps2Sqrt(len))) : Ps2Mul(sine, 0f);
+        }
+        return new Quaternion(Ps2Mul(scale, axis.X), Ps2Mul(scale, axis.Y), Ps2Mul(scale, axis.Z), cosine);
     }
 
     // Amedo 2026-11-21
     public static Matrix4x4 Mul_18E5A0(Matrix4x4 a, Matrix4x4 b)
     {
-        Vector4 Row(float x, float y, float z, float w) => new(
-            Ps2Add(Ps2Add(Ps2Add(Ps2Mul(b.M11, x), Ps2Mul(b.M21, y)), Ps2Mul(b.M31, z)), Ps2Mul(b.M41, w)),
-            Ps2Add(Ps2Add(Ps2Add(Ps2Mul(b.M12, x), Ps2Mul(b.M22, y)), Ps2Mul(b.M32, z)), Ps2Mul(b.M42, w)),
-            Ps2Add(Ps2Add(Ps2Add(Ps2Mul(b.M13, x), Ps2Mul(b.M23, y)), Ps2Mul(b.M33, z)), Ps2Mul(b.M43, w)),
-            Ps2Add(Ps2Add(Ps2Add(Ps2Mul(b.M14, x), Ps2Mul(b.M24, y)), Ps2Mul(b.M34, z)), Ps2Mul(b.M44, w)));
-        var r0 = Row(a.M11, a.M12, a.M13, a.M14);
-        var r1 = Row(a.M21, a.M22, a.M23, a.M24);
-        var r2 = Row(a.M31, a.M32, a.M33, a.M34);
-        var r3 = Row(a.M41, a.M42, a.M43, a.M44);
+        var r0 = TransformByRows_18E530(b, new Vector4(a.M11, a.M12, a.M13, a.M14)); // Amedo 2026-12-06
+        var r1 = TransformByRows_18E530(b, new Vector4(a.M21, a.M22, a.M23, a.M24)); // Amedo 2026-12-06
+        var r2 = TransformByRows_18E530(b, new Vector4(a.M31, a.M32, a.M33, a.M34)); // Amedo 2026-12-06
+        var r3 = TransformByRows_18E530(b, new Vector4(a.M41, a.M42, a.M43, a.M44)); // Amedo 2026-12-06
         return new Matrix4x4(r0.X, r0.Y, r0.Z, r0.W, r1.X, r1.Y, r1.Z, r1.W, r2.X, r2.Y, r2.Z, r2.W, r3.X, r3.Y, r3.Z, r3.W);
+    }
+
+    // 2026-12-06
+    public static Vector4 TransformVectorThroughLink_1E9A60(Vector4 v, Matrix4x4 obj, bool whole)
+    {
+        if (!whole) { obj.M41 = 0f; obj.M42 = 0f; obj.M43 = 0f; obj.M44 = 1f; }
+        return TransformByRows_18E530(obj, v);
+    }
+
+    // 2026-12-06
+    public static Quaternion TransformRotationThroughLink_1EFA40(Quaternion q, Matrix4x4 obj)
+    {
+        var turn = QuatToMatrix_18E620(q);
+        turn.M41 = 0f; turn.M42 = 0f; turn.M43 = 0f; turn.M44 = 1f;
+        return MatrixToQuat_186900(Mul_18E5A0(turn, obj));
     }
 
     public static Matrix4x4 AxisAngle_18CEA8(Vector3 axis, int angle, bool normalized) // Amedo 2026-11-21
@@ -357,12 +436,15 @@ public static partial class GameMath
         return MatrixAboutAxis_185058(new Vector4(axis, 1f), normalized, s, c); // Amedo 2026-11-21
     }
 
-    public static int AxisAngle_186B50(ref Quaternion q, out Vector3 axis)
+    public static int AxisAngle_186B50(ref Quaternion q, out Vector3 axis, bool unit = false) // 2026-12-06
     {
-        // Amedo 2026-11-21
-        float l = Ps2Add(Ps2Add(Ps2Add(Ps2Mul(q.X, q.X), Ps2Mul(q.Y, q.Y)), Ps2Mul(q.Z, q.Z)), Ps2Mul(q.W, q.W));
-        float k = 1.00000005e-20f < l ? Ps2Rsqrt(1f, l) : 0f;
-        q = new Quaternion(Ps2Mul(q.X, k), Ps2Mul(q.Y, k), Ps2Mul(q.Z, k), Ps2Mul(q.W, k));
+        if (!unit) // 2026-12-06
+        {
+            // Amedo 2026-11-21
+            float l = Ps2Add(Ps2Add(Ps2Add(Ps2Mul(q.X, q.X), Ps2Mul(q.Y, q.Y)), Ps2Mul(q.Z, q.Z)), Ps2Mul(q.W, q.W));
+            float k = 1.00000005e-20f < l ? Ps2Rsqrt(1f, l) : 0f;
+            q = new Quaternion(Ps2Mul(q.X, k), Ps2Mul(q.Y, k), Ps2Mul(q.Z, k), Ps2Mul(q.W, k));
+        }
         float aw = MathF.Abs(q.W);
         if (!(aw < 1f))
         {
@@ -418,6 +500,23 @@ public static partial class GameMath
         return Ps2Mul(eps, eps) < l ? Ps2Rsqrt(1f, l) : fallback;
     }
 
+    // 2026-12-06
+    public static int AngleBetweenRotations_186F38(ref Quaternion a, ref Quaternion b)
+    {
+        float ra = QuatInvLength_11C0B8(a, 0f, 1e-10f);
+        a = new Quaternion(Ps2Mul(a.X, ra), Ps2Mul(a.Y, ra), Ps2Mul(a.Z, ra), Ps2Mul(a.W, ra));
+        float rb = QuatInvLength_11C0B8(b, 0f, 1e-10f);
+        b = new Quaternion(Ps2Mul(b.X, rb), Ps2Mul(b.Y, rb), Ps2Mul(b.Z, rb), Ps2Mul(b.W, rb));
+        float dot = Ps2Add(Ps2Add(Ps2Add(Ps2Mul(a.X, b.X), Ps2Mul(a.Y, b.Y)), Ps2Mul(a.Z, b.Z)), Ps2Mul(a.W, b.W));
+        if (dot < 0f) dot = -dot;
+        float ad = MathF.Abs(dot);
+        float rest = Ps2Sub(1f, ad);
+        if (rest < 0f) rest = 0f;
+        float angle = Ps2Mul(Ps2Add(Ps2Mul(Ps2Sub(Ps2Mul(Ps2Add(Ps2Mul(ad, -0.0187293f), 0.074261f), ad), 0.2121144f), ad), 1.5707288f), Ps2Sqrt(rest));
+        if (dot < 0f) angle = Ps2Sub(3.1415927f, angle);
+        return Trunc(Ps2Mul(angle, RadToUnit));
+    }
+
     public static bool QuatNear_1861A0(in Quaternion a, in Quaternion b, float tol)
     {
         bool same = MathF.Abs(a.X - b.X) <= tol && MathF.Abs(a.Y - b.Y) <= tol && MathF.Abs(a.Z - b.Z) <= tol && MathF.Abs(a.W - b.W) <= tol;
@@ -441,27 +540,31 @@ public static partial class GameMath
         return r;
     }
 
+    // 2026-12-06
     public static int AngleBetween_187EE0(Vector4 a, Vector4 b, int axis)
     {
-        float len = MathF.Sqrt(LengthSq3(a) * LengthSq3(b));
-        if (len != 0f) len = 1f / len;
-        float c = (a.X * b.X + a.Y * b.Y + a.Z * b.Z) * len;
-        float ac = MathF.Abs(c), rest = 1f - ac;
-        if (rest < 0f) rest = 0f;
-        float ang = (((ac * -0.0187293f + 0.074261f) * ac - 0.2121144f) * ac + 1.5707288f) * MathF.Sqrt(rest);
-        if (c < 0f) ang = 3.1415927f - ang;
-        int units = Trunc(ang * RadToUnit);
+        float la = Ps2Add(Ps2Add(Ps2Mul(a.X, a.X), Ps2Mul(a.Y, a.Y)), Ps2Mul(a.Z, a.Z));
+        float lb = Ps2Add(Ps2Add(Ps2Mul(b.X, b.X), Ps2Mul(b.Y, b.Y)), Ps2Mul(b.Z, b.Z));
+        float len = Ps2Sqrt(Ps2Mul(la, lb));
+        if (len != 0f) len = Ps2Div(1f, len);
+        int units = Acos_18B738(Ps2Mul(Ps2Add(Ps2Add(Ps2Mul(a.X, b.X), Ps2Mul(a.Y, b.Y)), Ps2Mul(a.Z, b.Z)), len));
         if (units == 0 || units == 0x8000) return units;
-        float cx = a.Y * b.Z - a.Z * b.Y, cy = a.Z * b.X - a.X * b.Z, cz = a.X * b.Y - a.Y * b.X;
+        float cx = Ps2Sub(Ps2Mul(a.Y, b.Z), Ps2Mul(a.Z, b.Y)), cy = Ps2Sub(Ps2Mul(a.Z, b.X), Ps2Mul(a.X, b.Z)), cz = Ps2Sub(Ps2Mul(a.X, b.Y), Ps2Mul(a.Y, b.X));
         if (MathF.Abs(cx) <= 5e-5f && MathF.Abs(cy) <= 5e-5f && MathF.Abs(cz) <= 5e-5f)
-            return 0x3FFF < units ? FromValue_11BFA0(3.1415927f, 0) : 0;
-        float pick = axis switch { 0 => cx, 1 => cy, _ => cz };
-        if (5e-5f < MathF.Abs(pick)) return Trunc(units * (pick < 0f ? -1f : 1f));
-        return 0;
+            return FromValue_11BFA0(units < 0x4000 ? 0f : 3.1415927f, 0);
+        float along = axis switch { 0 => cx, 1 => cy, 2 => cz, _ => a.W };
+        if (MathF.Abs(along) <= 5e-5f) return FromValue_11BFA0(0f, 0);
+        return Trunc(Ps2Mul(units, along < 0f ? -1f : 1f));
     }
 
-    public static int Yaw_18C830(Vector4 v) => AngleBetween_187EE0(new Vector4(0f, 0f, 1f, 1f), new Vector4(v.X, 0f, v.Z, 1f), 1);
-    public static int Pitch_18C898(Vector4 v) => AngleBetween_187EE0(new Vector4(0f, 0f, 1f, 1f), new Vector4(0f, v.Y, v.Z, 1f), 0);
+    // 2026-12-06
+    public static int SignedAngleAboutX_18DDA0(Vector4 a, Vector4 b) => AngleBetween_187EE0(a, b, 0);
+
+    // 2026-12-06
+    public static int SignedAngleAboutY_18DDD0(Vector4 a, Vector4 b) => AngleBetween_187EE0(a, b, 1);
+
+    public static int Yaw_18C830(Vector4 v) => SignedAngleAboutY_18DDD0(new Vector4(0f, 0f, 1f, 1f), new Vector4(v.X, 0f, v.Z, 1f)); // 2026-12-06
+    public static int Pitch_18C898(Vector4 v) => SignedAngleAboutX_18DDA0(new Vector4(0f, 0f, 1f, 1f), new Vector4(0f, v.Y, v.Z, 1f)); // 2026-12-06
 
     public static bool Parallel_18DE78(float eps, in Vector4 a, in Vector4 b, out float dot)
     {
@@ -471,21 +574,80 @@ public static partial class GameMath
         return MathF.Abs(Ps2Sub(Ps2Mul(la, lb), dd)) <= Ps2Mul(Ps2Mul(eps, eps), dd);
     }
 
+    // 2026-12-06
     public static Matrix4x4 LookAt_185668(Vector4 eye, Vector4 target, Vector4? up)
     {
-        var f = target - eye;
-        float k = InvLength_11C030(2.4999998e-09f, f);
-        f = new Vector4(f.X * k, f.Y * k, f.Z * k, f.W);
+        float fx = Ps2Sub(target.X, eye.X), fy = Ps2Sub(target.Y, eye.Y), fz = Ps2Sub(target.Z, eye.Z);
+        float k = InvLength_11C030(2.4999998e-09f, fx, fy, fz);
+        fx = Ps2Mul(fx, k); fy = Ps2Mul(fy, k); fz = Ps2Mul(fz, k);
         var u = up ?? new Vector4(0f, 1f, 0f, 1f);
-        var r = new Vector4(u.Y * f.Z - u.Z * f.Y, u.Z * f.X - u.X * f.Z, u.X * f.Y - u.Y * f.X, 0f);
-        k = InvLength_11C030(2.4999998e-09f, r);
-        r = new Vector4(r.X * k, r.Y * k, r.Z * k, 0f);
-        var n = new Vector4(f.Y * r.Z - f.Z * r.Y, f.Z * r.X - f.X * r.Z, f.X * r.Y - f.Y * r.X, 1f);
-        k = InvLength_11C030(2.4999998e-09f, n);
-        n = new Vector4(n.X * k, n.Y * k, n.Z * k, 0f);
-        return new Matrix4x4(r.X, r.Y, r.Z, 0f, n.X, n.Y, n.Z, 0f, f.X, f.Y, f.Z, 0f,
-                             -(n.X * eye.X + n.Y * eye.Y + n.Z * eye.Z), -(r.X * eye.X + r.Y * eye.Y + r.Z * eye.Z),
-                             f.X * eye.X + f.Y * eye.Y + f.Z * eye.Z, 1f);
+        float sx = Ps2Sub(Ps2Mul(u.Y, fz), Ps2Mul(u.Z, fy)), sy = Ps2Sub(Ps2Mul(u.Z, fx), Ps2Mul(u.X, fz)), sz = Ps2Sub(Ps2Mul(u.X, fy), Ps2Mul(u.Y, fx));
+        k = InvLength_11C030(2.4999998e-09f, sx, sy, sz);
+        sx = Ps2Mul(sx, k); sy = Ps2Mul(sy, k); sz = Ps2Mul(sz, k);
+        float ux = Ps2Sub(Ps2Mul(fy, sz), Ps2Mul(fz, sy)), uy = Ps2Sub(Ps2Mul(fz, sx), Ps2Mul(fx, sz)), uz = Ps2Sub(Ps2Mul(fx, sy), Ps2Mul(fy, sx));
+        k = InvLength_11C030(2.4999998e-09f, ux, uy, uz);
+        ux = Ps2Mul(ux, k); uy = Ps2Mul(uy, k); uz = Ps2Mul(uz, k);
+        float Along(float x, float y, float z) => Ps2Add(Ps2Add(Ps2Mul(x, eye.X), Ps2Mul(y, eye.Y)), Ps2Mul(z, eye.Z));
+        return new Matrix4x4(sx, sy, sz, 0f, ux, uy, uz, 0f, fx, fy, fz, 0f, -Along(ux, uy, uz), -Along(sx, sy, sz), Along(fx, fy, fz), 1f);
+    }
+
+    public static Matrix4x4 Along_185A40(Vector3 d) // Amedo 2026-10-06
+    {
+        var m = Matrix4x4.Identity;
+        m.M31 = d.X; m.M32 = d.Y; m.M33 = d.Z;
+        float k = Ps2Sub(1f, Ps2Mul(d.Y, d.Y)); // Amedo 2026-11-21
+        Vector3 up, side;
+        if (k == 0f)
+        {
+            float s = 0f < d.Y ? 1f : -1f;
+            up = new Vector3(s, 0f, 0f);
+            side = new Vector3(0f, 0f, s);
+        }
+        else
+        {
+            up = new Vector3(Ps2Mul(-d.X, d.Y), k, Ps2Mul(-d.Y, d.Z));
+            float ku = InverseLength(up);
+            up = new Vector3(Ps2Mul(up.X, ku), Ps2Mul(up.Y, ku), Ps2Mul(up.Z, ku));
+            side = new Vector3(Ps2Sub(Ps2Mul(up.Y, d.Z), Ps2Mul(up.Z, d.Y)), Ps2Sub(Ps2Mul(up.Z, d.X), Ps2Mul(up.X, d.Z)), Ps2Sub(Ps2Mul(up.X, d.Y), Ps2Mul(up.Y, d.X)));
+            float ks = InverseLength(side);
+            side = new Vector3(Ps2Mul(side.X, ks), Ps2Mul(side.Y, ks), Ps2Mul(side.Z, ks));
+        }
+        m.M11 = side.X; m.M12 = side.Y; m.M13 = side.Z;
+        m.M21 = up.X; m.M22 = up.Y; m.M23 = up.Z;
+        return m;
+    }
+
+    // Amedo
+    public static Matrix4x4 LookAlong_185920(Vector3 d, Vector3 up)
+    {
+        var r = AxisFrame_185C08(up, 1);
+        static float Dot(Vector3 v, float x, float y, float z) => Ps2Add(Ps2Add(Ps2Mul(v.X, x), Ps2Mul(v.Y, y)), Ps2Mul(v.Z, z)); // Amedo 2026-11-21
+        var local = new Vector3(Dot(d, r.M11, r.M12, r.M13), Dot(d, r.M21, r.M22, r.M23), Dot(d, r.M31, r.M32, r.M33));
+        var m = Mul_18E5A0(Along_185A40(local), r);
+        m.M14 = m.M24 = m.M34 = 0f;
+        m.M41 = m.M42 = m.M43 = 0f;
+        m.M44 = 1f;
+        return m;
+    }
+
+    // Amedo
+    public static Matrix4x4 AxisFrame_185C08(Vector3 axis, int index)
+    {
+        ReadOnlySpan<int> next = [1, 2, 0];
+        Span<Vector3> rows = stackalloc Vector3[3];
+        rows[index] = axis;
+        int i = next[index];
+        var a = PerpendicularOf_18DA40(axis);
+        float ia = InverseLength(a); // Amedo 2026-11-21
+        a = new Vector3(Ps2Mul(a.X, ia), Ps2Mul(a.Y, ia), Ps2Mul(a.Z, ia));
+        rows[i] = a;
+        var b = new Vector3(Ps2Sub(Ps2Mul(axis.Y, a.Z), Ps2Mul(axis.Z, a.Y)), Ps2Sub(Ps2Mul(axis.Z, a.X), Ps2Mul(axis.X, a.Z)), Ps2Sub(Ps2Mul(axis.X, a.Y), Ps2Mul(axis.Y, a.X)));
+        float ib = InverseLength(b);
+        rows[next[i]] = new Vector3(Ps2Mul(b.X, ib), Ps2Mul(b.Y, ib), Ps2Mul(b.Z, ib));
+        return new Matrix4x4(rows[0].X, rows[0].Y, rows[0].Z, 0f,
+                             rows[1].X, rows[1].Y, rows[1].Z, 0f,
+                             rows[2].X, rows[2].Y, rows[2].Z, 0f,
+                             0f, 0f, 0f, 1f);
     }
 
     public static Quaternion EulerXY_1862A8(int pitch, int yaw)
@@ -506,15 +668,38 @@ public static partial class GameMath
         return new Quaternion(Ps2Mul(sp, cy), Ps2Mul(cp, sy), Ps2Mul(-sp, sy), Ps2Mul(cp, cy)); // Amedo 2026-11-21
     }
 
-    public static Quaternion Euler_186780(int pitch, int yaw, int roll, Action<string>? unimplemented = null)
+    // 2026-12-06
+    public static Quaternion EulerXZ_186448(int pitch, int roll)
     {
-        if (roll == 0) return EulerXY_1862A8(pitch, yaw);
-        // Amedo 2026-09-28
+        if (pitch == 0) return RotationZ_18D6B0(roll);
+        if (roll == 0) return RotationX_18D590(pitch);
         var (sx, cx) = SinCos(Ps2Mul(Ps2Mul(pitch, UnitToRad), 0.5f));
+        var (sz, cz) = SinCos(Ps2Mul(Ps2Mul(roll, UnitToRad), 0.5f));
+        return new Quaternion(Ps2Mul(sx, cz), Ps2Mul(sx, sz), Ps2Mul(cx, sz), Ps2Mul(cx, cz));
+    }
+
+    // 2026-12-06
+    public static Quaternion EulerYZ_1865E0(int yaw, int roll)
+    {
+        if (yaw == 0) return RotationZ_18D6B0(roll);
+        if (roll == 0) return RotationY_18D620(yaw);
         var (sy, cy) = SinCos(Ps2Mul(Ps2Mul(yaw, UnitToRad), 0.5f));
         var (sz, cz) = SinCos(Ps2Mul(Ps2Mul(roll, UnitToRad), 0.5f));
-        return new Quaternion(sx * cy * cz - cx * sy * sz, cx * sy * cz + sx * cy * sz,
-                              cx * cy * sz - sx * sy * cz, cx * cy * cz + sx * sy * sz);
+        return new Quaternion(Ps2Mul(-sy, sz), Ps2Mul(sy, cz), Ps2Mul(cy, sz), Ps2Mul(cy, cz));
+    }
+
+    // 2026-12-06
+    public static Quaternion Euler_186780(int pitch, int yaw, int roll)
+    {
+        if (pitch == 0) return EulerYZ_1865E0(yaw, roll);
+        if (yaw == 0) return EulerXZ_186448(pitch, roll);
+        if (roll == 0) return EulerXY_1862A8(pitch, yaw);
+        var (sx, cx) = SinCos(Ps2Mul(Ps2Mul(pitch, UnitToRad), 0.5f));
+        var (sz, cz) = SinCos(Ps2Mul(Ps2Mul(roll, UnitToRad), 0.5f));
+        var (sy, cy) = SinCos(Ps2Mul(Ps2Mul(yaw, UnitToRad), 0.5f));
+        float cxcz = Ps2Mul(cx, cz), sxsz = Ps2Mul(sx, sz), sxcz = Ps2Mul(sx, cz), cxsz = Ps2Mul(cx, sz);
+        return new Quaternion(Ps2Sub(Ps2Mul(sxcz, cy), Ps2Mul(cxsz, sy)), Ps2Add(Ps2Mul(sxsz, cy), Ps2Mul(cxcz, sy)),
+                              Ps2Sub(Ps2Mul(cxsz, cy), Ps2Mul(sxcz, sy)), Ps2Add(Ps2Mul(cxcz, cy), Ps2Mul(sxsz, sy)));
     }
 
     public static Quaternion Arc_1875E8(Vector4 a, Vector4 b)
@@ -541,6 +726,20 @@ public static partial class GameMath
         float s = Ps2Sqrt(Ps2Mul(Ps2Sub(1f, cos), 0.5f));
         s = 2.4999998e-09f < cross2 ? Ps2Mul(s, Ps2Div(1f, Ps2Sqrt(cross2))) : Ps2Mul(s, 0f);
         return new Quaternion(Ps2Mul(s, cx), Ps2Mul(s, cy), Ps2Mul(s, cz), w);
+    }
+
+    // 2026-12-06
+    public static Vector3 Reflect_18D920(Vector3 v, Vector3 n, bool unitNormal)
+    {
+        float d = Ps2Add(Ps2Add(Ps2Mul(v.X, n.X), Ps2Mul(v.Y, n.Y)), Ps2Mul(v.Z, n.Z));
+        if (d == 0f) return v;
+        d = Ps2Add(d, d);
+        if (!unitNormal)
+        {
+            float nn = Ps2Add(Ps2Add(Ps2Mul(n.X, n.X), Ps2Mul(n.Y, n.Y)), Ps2Mul(n.Z, n.Z));
+            d = Ps2Mul(d, 2.4999998e-09f < nn ? Ps2Div(1f, nn) : 0f);
+        }
+        return new Vector3(Ps2Sub(v.X, Ps2Mul(n.X, d)), Ps2Sub(v.Y, Ps2Mul(n.Y, d)), Ps2Sub(v.Z, Ps2Mul(n.Z, d)));
     }
 
     public static Vector4 PerpendicularOf_18DA40(Vector4 v)
@@ -579,7 +778,7 @@ public static partial class GameMath
 
     public static int PlaneSideOf_18D1D8(in Vector4 plane, in Vector3 point)
     {
-        float d = plane.X * point.X + plane.Y * point.Y + plane.Z * point.Z + plane.W;
+        float d = Ps2Add(Ps2Add(Ps2Add(Ps2Mul(plane.X, point.X), Ps2Mul(plane.Y, point.Y)), Ps2Mul(plane.Z, point.Z)), plane.W); // 2026-12-06
         return 0f < d ? 1 : d < 0f ? 3 : 2;
     }
 

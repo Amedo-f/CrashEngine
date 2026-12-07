@@ -37,46 +37,117 @@ public sealed partial class AgentLabAgent
 
     private bool MotionComplete => _moving && _translationDone && _rotationDone;
 
-    private Matrix4x4 LocalMatrix => Entity.Transform.LocalMatrix ?? Matrix4x4.CreateTranslation(Entity.Transform.Position);
+    private ObjectPlace? _place; // Amedo 2026-12-07
+    private Matrix4x4 _placeMatrix = Matrix4x4.Identity; // Amedo 2026-12-07
+
+    // Amedo 2026-12-07
+    internal ObjectPlace Place
+    {
+        get
+        {
+            if (_place is null)
+            {
+                var m = Entity.Transform.LocalMatrix ?? Matrix4x4.CreateTranslation(Entity.Transform.Position);
+                MakePlace_25D828(new Vector4(m.Translation, 1f), ObjectPlace.AsVector(GameMath.MatrixToQuat_186900(m)));
+            }
+            return _place!;
+        }
+    }
+
+    // 2026-12-07
+    internal void MakePlace_25D828(Vector4 position, Vector4 rotation)
+    {
+        var place = new ObjectPlace().Construct_18AE40();
+        place.Reset_199BE0();
+        place.SyncPosition();
+        place.MoveTo(position);
+        place.SyncRotation();
+        place.TurnTo(rotation);
+        _place = place;
+        ShowPlace(); // Amedo
+    }
+
+    // Amedo 2026-12-07
+    internal static (Vector4 Position, Vector4 Rotation) InstanceRecordPlace_25D828(Entity e, CrashEngine.Importer.InstanceData data)
+    {
+        var s = data.Source;
+        var m = e.Transform.LocalMatrix ?? Matrix4x4.CreateTranslation(e.Transform.Position);
+        if (m == CrashEngine.Importer.ChunkImporter.InstanceMatrix(s))
+        {
+            var q = GameMath.Euler_186780(RawAngle(s.RotationX), RawAngle(s.RotationY), RawAngle(s.RotationZ)); // 2026-12-07
+            return (new Vector4(s.Position.X, s.Position.Y, s.Position.Z, s.Position.W), ObjectPlace.AsVector(q)); // 2026-12-07
+        }
+        return (new Vector4(m.Translation, 1f), ObjectPlace.AsVector(GameMath.MatrixToQuat_186900(m)));
+    }
+
+    private static int RawAngle(Twinsanity.TwinsanityInterchange.Common.TwinIntegerRotation r) => (int)(r.Angle | (uint)r.Fract << 16); // 2026-12-07
+
+    // Amedo 2026-12-07
+    private void ShowPlace()
+    {
+        _placeMatrix = _place!.Rebuilt();
+        Entity.Transform.LocalMatrix = _placeMatrix;
+    }
+
+    // Amedo 2026-12-07
+    internal void TakeEditorMatrix(Matrix4x4 m)
+    {
+        if (_place is null || m == _placeMatrix) return;
+        GameMatrix = m;
+    }
+
+    // Amedo 2026-12-07
+    private Matrix4x4 LocalMatrix
+    {
+        get
+        {
+            _ = Place;
+            return _placeMatrix;
+        }
+    }
 
     // Amedo 2026-09-27
     public Matrix4x4 GameMatrix
     {
-        get => LocalMatrix;
+        get
+        {
+            _ = Place; // Amedo 2026-12-07
+            return Entity.Transform.LocalMatrix ?? _placeMatrix; // Amedo 2026-12-07
+        }
         set
         {
-            Entity.Transform.LocalMatrix = value;
+            Place.SetPlaceMatrix_18AF40(value); // 2026-12-07
+            ShowPlace(); // Amedo 2026-12-07
             MarkMoved_197048(); // Amedo
         }
     }
 
     private void SetLocalPosition(Vector3 position)
     {
-        if (Entity.Transform.LocalMatrix is { } m)
-        {
-            m.Translation = position;
-            Entity.Transform.LocalMatrix = m;
-        }
-        else Entity.Transform.Position = position;
-        MarkMoved_197048(); // Amedo
+        var place = Place;
+        place.SyncPosition(); // 2026-12-07
+        if (!place.MoveTo(new Vector4(position, 1f))) return; // 2026-12-07
+        ShowPlace(); // Amedo 2026-12-07
+        MarkMoved_197048(); // 2026-12-07
     }
 
     private Quaternion LocalRotation
     {
         get
         {
-            var m = LocalMatrix;
-            m.Translation = Vector3.Zero;
-            return Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(m));
+            var place = Place;
+            place.SyncRotation(); // 2026-12-07
+            return ObjectPlace.AsQuaternion(place.Rotation); // 2026-12-07
         }
     }
 
     private void SetLocalRotation(Quaternion rotation)
     {
-        var m = Matrix4x4.CreateFromQuaternion(Quaternion.Normalize(rotation));
-        m.Translation = LocalMatrix.Translation;
-        Entity.Transform.LocalMatrix = m;
-        MarkMoved_197048(); // Amedo
+        var place = Place;
+        place.SyncRotation(); // 2026-12-07
+        if (!place.TurnTo(ObjectPlace.AsVector(rotation))) return; // 2026-12-07
+        ShowPlace(); // Amedo 2026-12-07
+        MarkMoved_197048(); // 2026-12-07
     }
 
     // Amedo
@@ -208,8 +279,6 @@ public sealed partial class AgentLabAgent
     private bool RotationTarget(TwinBehaviourControlPacket packet, Vector3? facing, out Quaternion target)
     {
         target = Quaternion.Identity;
-        if (PacketHas(packet, PacketDamping))
-            World.Unimplemented("motion rotation", (int)packet.Space, "rotation yaw snap (field 17, 0x1874B8)");
         if (!packet.YawFaces)
         {
             if (PacketHas(packet, PacketRotationSource))
@@ -218,7 +287,9 @@ public sealed partial class AgentLabAgent
                 return false;
             }
             bool turnsBy = PacketAngles(packet, true, out var euler); // Amedo
-            return SpaceRotation(packet, turnsBy, euler, out target);
+            if (!SpaceRotation(packet, turnsBy, euler, out target)) return false; // 2026-12-03
+            if (PacketFloat(packet, PacketDamping, out float snap)) target = GameMath.SnapToYaw_1874B8(target, snap); // 2026-12-03
+            return true; // 2026-12-03
         }
         if (facing is not { } f) return false;
         bool facingTurns = PacketAngles(packet, false, out var faceEuler); // Amedo
@@ -228,6 +299,7 @@ public sealed partial class AgentLabAgent
         if (1e-6f < delta.X * delta.X + delta.Z * delta.Z) // Amedo
             target = GameMath.RotationY_18D620(GameMath.Yaw_18C830(new Vector4(delta, 1f)));
         if (facingTurns) target = GameMath.Mul_18D558(target, faceEuler); // Amedo
+        if (PacketFloat(packet, PacketDamping, out float faceSnap)) target = GameMath.SnapToYaw_1874B8(target, faceSnap); // 2026-12-03
         return true;
     }
 
@@ -286,6 +358,19 @@ public sealed partial class AgentLabAgent
             case TwinBehaviourControlPacket.SpaceType.INITIAL_SPACE: from = RotationOf(_initMatrix); break;
             case TwinBehaviourControlPacket.SpaceType.CURRENT_SPACE: from = LocalRotation; break;
             case TwinBehaviourControlPacket.SpaceType.STORED_SPACE: if (_storedSpace is { } s) from = RotationOf(s); break;
+            case TwinBehaviourControlPacket.SpaceType.INITIAL_POS: // 2026-12-03
+                if (_physics is not { } body)
+                {
+                    target = _rotTargetStale;
+                    return true;
+                }
+                if (body.RideObject_80 is not { } ride)
+                {
+                    target = LocalRotation;
+                    return true;
+                }
+                from = RotationOf(SupportMatrix(ride));
+                break;
             case TwinBehaviourControlPacket.SpaceType.PARENT_SPACE: // Amedo
             case TwinBehaviourControlPacket.SpaceType.CURRENT_POS:
                 target = _rotTargetStale;
@@ -321,8 +406,8 @@ public sealed partial class AgentLabAgent
             case RefPlayer: _srcTarget = World.Player; return true;
             case 0xF5: World.Unimplemented("motion target", key, "[[A+0x10C]+0xB0] object"); return false;
             case RefStored: if (_hasStoredPosition) _srcSpecial = _storedPosition; return true;
-            case RefSlot11C: return (_srcTarget = Alive(ref _slot11C)) is not null;
-            case RefSlot118: return (_srcTarget = Alive(ref _slot118)) is not null;
+            case RefSlot11C: return (_srcTarget = AwakeSlot11C()) is not null;
+            case RefSlot118: return (_srcTarget = AwakeSlot118()) is not null;
             case 0xF9:
                 if (_route is null) return true;
                 PreviousRouteStep_20EEB0(); // Amedo
@@ -354,7 +439,8 @@ public sealed partial class AgentLabAgent
         byte speedByte = PacketTurnSpeed < packet.Bytes.Count ? packet.Bytes[PacketTurnSpeed] : (byte)0xFF; // Amedo
         if (speedByte != 0xFF && (speedByte & 0x80) != 0) speed = RootController().AngleVariable_261778(speedByte & 0x7F) * 9.58738e-5f; // Amedo
         if (Tracing) Trace($"turn rate: field {PacketTurnSpeed} byte 0x{speedByte:X2} speed {speed}"); // Amedo
-        int angle = AngleUnits_186F38(_rotStart, _rotTarget);
+        var start = _rotStart; // 2026-12-06
+        int angle = GameMath.AngleBetweenRotations_186F38(ref start, ref _rotTarget); // 2026-12-06
         bool acc = PacketFloat(packet, PacketAcDist, out float accel);
         bool dec = PacketFloat(packet, PacketDecDist, out float decel);
         if (acc || dec)
@@ -370,19 +456,6 @@ public sealed partial class AgentLabAgent
         }
         float duration = GameMath.Trunc(angle / speed) * 9.58738e-5f; // Amedo 2026-10-06
         return 5e-5f < MathF.Abs(duration) ? 1.0 / duration : 1e30;
-    }
-
-    // Amedo 2026-10-06
-    private static int AngleUnits_186F38(Quaternion a, Quaternion b)
-    {
-        float la = GameMath.Length(a), lb = GameMath.Length(b);
-        if (0f < la) a *= 1f / la;
-        if (0f < lb) b *= 1f / lb;
-        float dot = MathF.Abs(Quaternion.Dot(a, b));
-        float s = 1f - dot;
-        if (s < 0f) s = 0f;
-        float acos = (((dot * -0.0187293f + 0.074261f) * dot - 0.2121144f) * dot + 1.5707288f) * MathF.Sqrt(s);
-        return GameMath.Trunc(acos * 10430.378f);
     }
 
     private double LinearRate(TwinBehaviourControlPacket packet, float distance)
@@ -474,7 +547,7 @@ public sealed partial class AgentLabAgent
                 if (hasRaw)
                 {
                     var d = chased.GamePosition - GamePosition;
-                    target += Vector3.TransformNormal(raw, Along_185A40(d * GameMath.InverseLength(d)));
+                    target += Vector3.TransformNormal(raw, GameMath.Along_185A40(d * GameMath.InverseLength(d)));
                 }
                 return true;
             }
@@ -674,42 +747,9 @@ public sealed partial class AgentLabAgent
         float inv = GameMath.InverseLength(_velocity);
         var d = new Vector3(_velocity.X * inv, _velocity.Y * inv, _velocity.Z * inv);
         if (!(1e-6f < d.X * d.X + d.Z * d.Z)) return;
-        var q = GameMath.MatrixToQuat_186900(LookAlong_185920(d, Vector3.UnitY));
+        var q = GameMath.MatrixToQuat_186900(GameMath.LookAlong_185920(d, Vector3.UnitY));
         var before = LocalRotation;
         if (q != before) SetLocalRotation(q);
         if (Tracing) Trace($"face motion: along {d} -> {q}");
-    }
-
-    // Amedo
-    internal static Matrix4x4 LookAlong_185920(Vector3 d, Vector3 up)
-    {
-        var r = AxisFrame_185C08(up, 1);
-        static float Dot(Vector3 v, float x, float y, float z) => GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(v.X, x), GameMath.Ps2Mul(v.Y, y)), GameMath.Ps2Mul(v.Z, z)); // Amedo 2026-11-21
-        var local = new Vector3(Dot(d, r.M11, r.M12, r.M13), Dot(d, r.M21, r.M22, r.M23), Dot(d, r.M31, r.M32, r.M33));
-        var m = GameMath.Mul_18E5A0(Along_185A40(local), r);
-        m.M14 = m.M24 = m.M34 = 0f;
-        m.M41 = m.M42 = m.M43 = 0f;
-        m.M44 = 1f;
-        return m;
-    }
-
-    // Amedo
-    internal static Matrix4x4 AxisFrame_185C08(Vector3 axis, int index)
-    {
-        ReadOnlySpan<int> next = [1, 2, 0];
-        Span<Vector3> rows = stackalloc Vector3[3];
-        rows[index] = axis;
-        int i = next[index];
-        var a = GameMath.PerpendicularOf_18DA40(axis);
-        float ia = GameMath.InverseLength(a); // Amedo 2026-11-21
-        a = new Vector3(GameMath.Ps2Mul(a.X, ia), GameMath.Ps2Mul(a.Y, ia), GameMath.Ps2Mul(a.Z, ia));
-        rows[i] = a;
-        var b = new Vector3(GameMath.Ps2Sub(GameMath.Ps2Mul(axis.Y, a.Z), GameMath.Ps2Mul(axis.Z, a.Y)), GameMath.Ps2Sub(GameMath.Ps2Mul(axis.Z, a.X), GameMath.Ps2Mul(axis.X, a.Z)), GameMath.Ps2Sub(GameMath.Ps2Mul(axis.X, a.Y), GameMath.Ps2Mul(axis.Y, a.X)));
-        float ib = GameMath.InverseLength(b);
-        rows[next[i]] = new Vector3(GameMath.Ps2Mul(b.X, ib), GameMath.Ps2Mul(b.Y, ib), GameMath.Ps2Mul(b.Z, ib));
-        return new Matrix4x4(rows[0].X, rows[0].Y, rows[0].Z, 0f,
-                             rows[1].X, rows[1].Y, rows[1].Z, 0f,
-                             rows[2].X, rows[2].Y, rows[2].Z, 0f,
-                             0f, 0f, 0f, 1f);
     }
 }

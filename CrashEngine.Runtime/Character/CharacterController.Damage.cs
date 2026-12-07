@@ -16,7 +16,7 @@ public sealed partial class CharacterController
         public uint Kind;
     }
 
-    public DamageRecord LastDamage;
+    public DamageRecord LastDamage = new() { Source = new Vector4(0f, 0f, 0f, 1f) }; // 2026-12-07
     public int Timer74;
     public int Duration78;
     public Action<int, object?>? TriggerFrom;
@@ -194,7 +194,7 @@ public sealed partial class CharacterController
         HomeChunk_90 = null;
         GroundPoint = Position;
         DestroyComponents_1351A0();
-        CreateComponents_134F18();
+        CreateComponents_134F18(true); // 2026-12-04
         ClearTriggers_110?.Invoke();
         ClearSharedTail();
         AltShape_1F0168(null);
@@ -206,11 +206,13 @@ public sealed partial class CharacterController
     internal void MotionPartReset_140230()
     {
         MotionWord = 3 | 0x1E000 | 0x20000 | 0x40000 | 0x80000;
+        Gravity = 0f; // 2026-12-05
         MotionFlags = GravityOn;
         MotionFlagsHigh = 0;
         TurnRate = 0;
         Limbs.Accumulated = Vector3.Zero;
         Limbs.Smoothed = Vector3.Zero;
+        Efficiency = 0f; // 2026-12-05
         Forward = Side = Vertical = AccelScale = 0f;
     }
 

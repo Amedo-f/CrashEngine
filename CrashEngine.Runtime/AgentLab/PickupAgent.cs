@@ -60,6 +60,17 @@ public sealed class PickupAgent
         _state     = (_state & ~0x3FFu) | Idle;
         _owner.GameMatrix = Matrix4x4.CreateTranslation(_home);
         _updated = now;
+        _owner.SetCollisionMatrix_1F02E8(Matrix4x4.CreateTranslation(_home)); // 2026-12-04
+    }
+
+    // 2026-12-05
+    public void Reset_11E838()
+    {
+        Sleep_11E648();
+        _velocity = Vector3.Zero;
+        _notBefore = 0;
+        _state = (_state & ~0x3FFu) | Idle;
+        _owner.SetCollisionMatrix_1F02E8(Matrix4x4.CreateTranslation(_home));
     }
 
     public void Launch(Vector3 velocity, float strength)
@@ -116,7 +127,8 @@ public sealed class PickupAgent
         {
             case Inactive:
                 _extra = 0;
-                Deactivate();
+                Sleep_11E648(); // 2026-12-04
+                _owner.Sleep_197508();
                 break;
             case Idle:
                 _extra = 0; // Amedo
@@ -125,6 +137,7 @@ public sealed class PickupAgent
             case SuckIn:
                 if ((now - _notBefore) * TickTime < 0.1f) return;
                 if (cur != Idle) return;
+                _owner.FreeCollisionMatrix(); // 2026-12-04
                 if (PoolIndex != -1) Kick();
                 break;
             case Collect:
@@ -135,6 +148,7 @@ public sealed class PickupAgent
                 return;
             case FlyAway:
                 if ((now - _notBefore) * TickTime < 0.7f) return;
+                _owner.FreeCollisionMatrix(); // 2026-12-04
                 _extra = 0xFFFF;
                 if (ValidCollector() is { } c)
                 {
@@ -313,12 +327,6 @@ public sealed class PickupAgent
 
     // Amedo
     private void Sleep_11E648() => _owner.ClearTrails();
-
-    private void Deactivate()
-    {
-        _owner.SetRendered(false);
-        _owner.Entity.Active = false;
-    }
 
     private void RunPack(int state)
     {

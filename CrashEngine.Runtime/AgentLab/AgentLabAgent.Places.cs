@@ -12,6 +12,28 @@ public sealed partial class AgentLabAgent
     public WorldChunk? ChunkA0 => Global ? null : Chunk;
     public InstancePlaces? Places => World.Places_13C.GetValueOrDefault(Instance);
     public InstancePlace? Information => World.Information_40.GetValueOrDefault(Instance);
+    internal InstancePlace? InformationPointer => _comebackPlace ?? Information ?? _ownInformation; // 2026-12-04
+
+    private InstancePlace? _ownInformation; // 2026-12-04
+    private InstancePlace? _comebackPlace; // 2026-12-04
+
+    // 2026-12-04
+    private void SetOwner_23CFC0()
+    {
+        var information = new InstancePlace { Chunk = Chunk.Name }; // 2026-12-07
+        Take_195278(information, OwnInformationStays ? 1u : 0u); // 2026-12-07
+        _ownInformation = information; // 2026-12-07
+    }
+
+    internal bool OwnInformationStays { get; set; } = true; // 2026-12-04
+
+    // 2026-12-04
+    internal void MakeGlobal_198EA0(int way)
+    {
+        if (way < 2) ClearComebackPlacement_23CD30();
+        Global = true;
+        World.AddGlobal_198EA0(this);
+    }
 
     // Amedo
     internal void Sleep_197508()
@@ -59,7 +81,6 @@ public sealed partial class AgentLabAgent
     {
         Global = false;
         ChunkAddInstance_1F1940(); // Amedo 2026-11-28
-        if (Asleep) Wake_1974C8();
     }
 
     // Amedo
@@ -76,21 +97,27 @@ public sealed partial class AgentLabAgent
     }
 
     // Amedo
-    internal void Restart_22F5A8()
+    internal void Restart_22F5A8(Action<AgentLabAgent> apply_1954A8) // 2026-12-05
     {
+        if (Pickup is { } pickup)
+        {
+            pickup.Reset_11E838(); // 2026-12-05
+            apply_1954A8(this); // 2026-12-05
+            return; // 2026-12-05
+        }
         _bossAim?.Reset_121880(); // Amedo
         ReleaseParts_23CF38(); // Amedo
         StopRunners_23E498();
         ObjectNodeReset_22F460();
-        InitController();
+        apply_1954A8(this); // 2026-12-05
         _initPosition = WorldPosition;
         _initMatrix   = LocalMatrix;
-        RestartDefaultBehaviour();
     }
 
     // Amedo
     private void ObjectNodeReset_22F460()
     {
+        ResetRunners_23E370(); // 2026-12-03
         ClearRoute_20EAD8();
         PacketEnded_23D8B0();
         _controller = null;
@@ -100,7 +127,7 @@ public sealed partial class AgentLabAgent
         ReleaseAttachments();
         _slot118 = null;
         ReleasePerception_23DAA8();
-        _slot11C = null;
+        if (!_keepCached) _slot11C = null; // 2026-12-03
         _hasStoredPosition = false;
         DeleteLookAt_23DAE0();
         ReleaseMotionBlock_23DDD0();
@@ -108,18 +135,45 @@ public sealed partial class AgentLabAgent
         _messageSource = null;
         MessageTime = double.NegativeInfinity;
         AgentFlags &= ~0x100u;
+        _countedValue174 = 0f; // 2026-12-03
+        StopStoredSound_23DB30(); // Amedo 2026-12-03
     }
 
-    // Amedo
-    internal InstancePlace PlaceOf_195398(WorldChunk chunk, uint flag) =>
-        new() { Matrix = GameMatrix, Chunk = chunk.Name, Flags = flag & 1 };
-
-    // Amedo
-    private void Take_195278(InstancePlace p, uint flag)
+    // 2026-12-07
+    internal InstancePlace PlaceOf_195398(WorldChunk chunk, uint flag)
     {
-        p.Matrix = GameMatrix;
-        if (ChunkA0 is { } c) p.Chunk = c.Name;
+        var p = new InstancePlace { Chunk = chunk.Name };
+        var place = Place;
+        place.SyncRotation();
+        p.Rotation = place.Rotation;
+        place.SyncPosition();
+        p.Position = place.Position;
+        p.Flags = flag & 1;
+        return p;
+    }
+
+    // 2026-12-07
+    internal void Take_195278(InstancePlace p, uint flag)
+    {
+        var chunk = ChunkA0;
+        var place = Place;
+        place.SyncRotation();
+        p.Rotation = place.Rotation;
+        place.SyncPosition();
+        p.Position = place.Position;
+        if (chunk is not null) p.Chunk = chunk.Name;
         p.Flags = (p.Flags & ~1u) | (flag & 1);
+    }
+
+    // 2026-12-07
+    internal void ApplyPlace_1954A8(InstancePlace placement)
+    {
+        var place = Place;
+        place.SyncRotation();
+        if (place.TurnTo(placement.Rotation)) MarkMoved_197048();
+        place.SyncPosition();
+        if (place.MoveTo(placement.Position)) MarkMoved_197048();
+        ShowPlace(); // Amedo
     }
 
     // Amedo
@@ -136,16 +190,19 @@ public sealed partial class AgentLabAgent
     {
         ClearComebackPlacement_23CD30(); // Amedo
         World.Information_40[Instance] = p;
-        _initMatrix = p.Matrix;
+        var m = p.Matrix; // Amedo 2026-12-07
+        _initMatrix = m;
         if (Entity.Parent is { } parent && ChunkA0 is { } c && c.Name == p.Chunk)
-            _initPosition = Vector3.Transform(p.Matrix.Translation, parent.Transform.World);
+            _initPosition = Vector3.Transform(m.Translation, parent.Transform.World);
     }
 
     private (Matrix4x4 OwnMatrix, Vector3 OwnPosition)? _comeback70; // Amedo
 
-    // Amedo
-    internal void SetComebackPlacement_23CD80(Matrix4x4 m)
+    // 2026-12-04
+    internal void SetComebackPlacement_23CD80(InstancePlace place)
     {
+        var m = place.Matrix;
+        _comebackPlace = place.Copy();
         _comeback70 ??= (_initMatrix, _initPosition);
         _initMatrix = m;
         _initPosition = Entity.Parent is { } parent ? Vector3.Transform(m.Translation, parent.Transform.World) : m.Translation;
@@ -155,6 +212,7 @@ public sealed partial class AgentLabAgent
     // Amedo
     internal void ClearComebackPlacement_23CD30()
     {
+        _comebackPlace = null; // 2026-12-04
         if (_comeback70 is not { } kept) return;
         _comeback70 = null;
         _initMatrix = kept.OwnMatrix;
@@ -180,7 +238,7 @@ public sealed partial class AgentLabAgent
         SetInformation(info);
         if (!ReferenceEquals(ChunkA0, chunk)) ChunkMakeGlobal_1F1B40();
         places.Chunk = info.Chunk;
-        Trace($"placed in {chunk.Name} at {info.Matrix.Translation}{(Global ? " (global until the next frame)" : " (already there: its place is where it stands)")}");
+        Trace($"placed in {chunk.Name} at {info.Position}{(Global ?" (global until the next frame)" : " (already there: its place is where it stands)")}");
         return true;
     }
 

@@ -205,7 +205,7 @@ public sealed class Wrestle : Vehicle
         Drag_153600();
         SpinDrag_153718();
         Wobble_153800(dt);
-        if (body.Velocity.Y < -40f) Owner.Trigger(0xB);
+        if (body.Velocity.Y < -40f) Owner.TriggerSelf(0xB); // 2026-12-04
     }
 
     private void PinnedFrame_153C90()

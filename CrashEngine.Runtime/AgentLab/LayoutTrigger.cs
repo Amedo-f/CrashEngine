@@ -38,6 +38,7 @@ public sealed class LayoutTrigger
     public (Vector3 Min, Vector3 Max) Bounds { get; }
     public int Index { get; init; }
     public int LastCheck;
+    public bool KeepsTime; // Amedo 2026-12-02
     public Vector4 Force = new(0f, 0f, 0f, 1f); // Amedo 2026-09-29
     public bool ForceOn;
 
@@ -139,12 +140,6 @@ public sealed class LayoutTrigger
         if (now.Count != 0) Flags |= OccupiedFlag;
     }
 
-    public void Reset()
-    {
-        _inside.Clear();
-        Flags &= ~OccupiedFlag;
-    }
-
     private void Enter(AgentLabAgent n)
     {
         if ((Flags & (FirstEnterFlag | OccupiedFlag)) == FirstEnterFlag) Send(0, n);
@@ -160,7 +155,17 @@ public sealed class LayoutTrigger
             _world.Log?.Invoke($"[{Name}] {(kind switch { 0 => "first enter", 1 => "enter", 2 => "inside", _ => "exit" })} " +
                                $"by {activator.Entity.Name} -> message 0x{message:X} to activator + " +
                                $"[{string.Join(", ", Source.Trigger.Instances.Select((id, k) => $"0x{id:X}{(_targets[k] is null ? "?" : "")}"))}]");
-        activator.Deliver(message);
+        activator.Deliver(message, Instance_25DD00); // 2026-12-04
         foreach (var target in _targets) target?.Deliver(message, activator);
+    }
+
+    private AgentLabAgent? _instance; // 2026-12-04
+    internal AgentLabAgent Instance_25DD00 => _instance ??= _world.MakeTriggerInstance_25DD00(this); // 2026-12-04
+
+    // 2026-12-04
+    internal void Gone()
+    {
+        _instance?.TriggerInstanceGone();
+        _instance = null;
     }
 }

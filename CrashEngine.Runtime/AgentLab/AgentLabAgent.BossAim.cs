@@ -121,7 +121,7 @@ public sealed partial class AgentLabAgent
             else return false;
             var d = new Vector4(target.X - world.M41, target.Y - world.M42, target.Z - world.M43, 1f);
             float k = GameMath.InvLength_11C030(Eps, d);
-            var look = Along_185A40(new Vector3(d.X * k, d.Y * k, d.Z * k));
+            var look = GameMath.Along_185A40(new Vector3(d.X * k, d.Y * k, d.Z * k));
             var m = world;
             if (AnimatedObject.InLogicCompose)
             {

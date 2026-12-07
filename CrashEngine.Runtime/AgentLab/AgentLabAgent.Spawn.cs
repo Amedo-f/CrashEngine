@@ -32,11 +32,7 @@ public sealed partial class AgentLabAgent
         if (_spawnedBy is { _spawnCount: > 0 } parent) parent._spawnCount--;
     }
 
-    internal AgentLabAgent? CachedTemplate() // Amedo 2026-11-19
-    {
-        if (_slot11C is { Destroyed: true } && !_keepCached) _slot11C = null;
-        return _slot11C;
-    }
+    internal AgentLabAgent? CachedTemplate() => AwakeSlot11C(); // 2026-12-04
 
     private void CacheLinkedInstance()
     {
@@ -144,6 +140,7 @@ public sealed partial class AgentLabAgent
         if (Bit(41)) spawned.AddLink(this);
         ushort message = (ushort)(Arg(7) & 0xFFFF);
         if (message != 0xFFFF) spawned.Deliver(message, this); // Amedo 2026-10-05
+        if (Bit(29)) spawned.AgentFlags &= ~(0x10u | 0x8u); // 2026-12-04
 
         if (Bit(37))
         {
@@ -153,7 +150,7 @@ public sealed partial class AgentLabAgent
             _hasFocusPosition = false;
         }
         if (Bit(38)) _slot11C = spawned;
-        if (Bit(42)) spawned._slot118 = Alive(ref _slot118);
+        if (Bit(42)) spawned._slot118 = AwakeSlot118();
         if (Bit(43)) spawned._slot11C = CachedTemplate();
         if (Bit(44))
         {
@@ -180,12 +177,12 @@ public sealed partial class AgentLabAgent
         {
             Position              = new TwinVec4(position.X, position.Y, position.Z, 1f),
             ObjectId              = objectId,
+            RefListIndex          = -1, // 2026-12-07
             OnSpawnHeaderScriptID = 0xFFFF,
         };
         if (source is not null)
         {
             var s = source.Instance.Source;
-            inst.OnSpawnHeaderScriptID = s.OnSpawnHeaderScriptID;
             inst.StateFlags            = s.StateFlags;
             inst.ParamList1            = new List<uint>(s.ParamList1);
             inst.ParamList2            = new List<float>(s.ParamList2);
@@ -203,11 +200,7 @@ public sealed partial class AgentLabAgent
             World.Unimplemented("spawn", objectId, $"object 0x{objectId:X4} not resident");
             return null;
         }
-        if (subtype is { } st)
-        {
-            if (inst.ParamList3.Count == 0) inst.ParamList3.Add(0);
-            inst.ParamList3[0] = (uint)st;
-        }
+        GiveFactorySubtype_261ED0(inst, subtype); // 2026-12-03
 
         var local = rotation;
         local.Translation = position;
@@ -216,6 +209,14 @@ public sealed partial class AgentLabAgent
         spawned._spawnedBy = this;
         spawned.Begin();
         return spawned;
+    }
+
+    // 2026-12-03
+    private static void GiveFactorySubtype_261ED0(PS2AnyInstance inst, int? subtype)
+    {
+        if (subtype is not { } st || st == 0xFF) return;
+        if (inst.ParamList3.Count == 0) inst.ParamList3.Add(0);
+        inst.ParamList3[0] = (uint)st;
     }
 
     private void InheritKeys(AgentLabAgent from)

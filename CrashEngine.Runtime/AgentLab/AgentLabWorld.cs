@@ -150,6 +150,8 @@ public sealed partial class AgentLabWorld
         var agent = new AgentLabAgent(this, data, obj, e.Get<AnimatedObject>()) { Phase = _nextPhase++, RegisterOrder = _nextRegister++, Chunk = spawner.Chunk }; // Amedo 2026-09-30
         InstanceIdsAdd_199510(agent); // Amedo
         e.Add(agent);
+        var (position, rotation) = AgentLabAgent.InstanceRecordPlace_25D828(e, data); // 2026-12-07
+        agent.MakePlace_25D828(position, rotation); // 2026-12-07
         agent.ChunkAddInstance_1F1940(); // Amedo
         _byInstance[(data.Section, inst.GetID())] = agent;
         RegisterGlobalAgent_25D748(agent); // Amedo
@@ -193,17 +195,23 @@ public sealed partial class AgentLabWorld
             for (var e = s.Entity; e is not null && !under; e = e.Parent) under = ReferenceEquals(e, root);
             if (!under) continue;
             Spawned.RemoveAt(i);
-            s.Released = true; // Amedo 2026-09-30
-            Agents.Remove(s);
-            _pendingAgents.Remove(s);
-            _orderDirty = true; // Amedo 2026-10-01
-            _byInstance.Remove((s.Instance.Section, s.Instance.Source.GetID()));
-            if (s.InstanceId_154 != -1) InstanceIdsRemove_199548(s); // Amedo
-            s.ReleaseSpawnSlot();
-            s.LeaveTree();
-            s.InChunk_A0 = false; // Amedo
-            s.Entity.Parent?.RemoveChild(s.Entity);
+            ReleaseSpawned(s); // Amedo 2026-12-04
         }
+    }
+
+    // Amedo 2026-12-04
+    private void ReleaseSpawned(AgentLabAgent s)
+    {
+        s.Released = true; // Amedo 2026-09-30
+        Agents.Remove(s);
+        _pendingAgents.Remove(s);
+        _orderDirty = true; // Amedo 2026-10-01
+        _byInstance.Remove((s.Instance.Section, s.Instance.Source.GetID()));
+        if (s.InstanceId_154 != -1) InstanceIdsRemove_199548(s); // Amedo
+        s.ReleaseSpawnSlot();
+        s.LeaveTree();
+        s.InChunk_A0 = false; // Amedo
+        s.Entity.Parent?.RemoveChild(s.Entity);
     }
 
     private readonly AgentLabAgent?[] _instanceIds = new AgentLabAgent?[0x100]; // Amedo
@@ -233,13 +241,6 @@ public sealed partial class AgentLabWorld
         agent.InstanceId_154 = -1;
     }
 
-    // Amedo
-    internal void ClearInstanceIds()
-    {
-        Array.Clear(_instanceIds);
-        _instanceIdCount = 0;
-    }
-
     // Amedo 2026-09-28
     private void RecycleSpawned()
     {
@@ -260,10 +261,15 @@ public sealed partial class AgentLabWorld
         }
     }
 
+    public VideoController Video { get; } // 2026-12-03
+
     public AgentLabWorld(PS2AnyTwinsanityRM2 rm2, PS2AnyTwinsanityRM2? globalRm2, string name = "") // Amedo 2026-09-28
     {
+        Video = new VideoController(this); // 2026-12-03
         GlobalRm2 = globalRm2;
         RootChunk = new WorldChunk(name, rm2, null);
+        var root = RootChunk;
+        root.DrawnNow = () => root.DrawFrame == Frame; // 2026-12-03
         Chunks.Add(RootChunk);
         RememberStateChunk(RootChunk); // Amedo
         PathFinder.Link_22BB58(RootChunk.Nav); // Amedo
@@ -285,7 +291,6 @@ public sealed partial class AgentLabWorld
         RootChunk = root;
         Matrix4x4.Invert(root.ToAnchor, out var anchorToRoot);
         foreach (var c in Chunks) c.ToRoot = c.ToAnchor * anchorToRoot;
-        _playerTriggers.Clear();
     }
 
     // Amedo 2026-09-28
@@ -296,12 +301,15 @@ public sealed partial class AgentLabWorld
         ReleaseUnheldRm2_25F0E0();
         PathFinder.Unlink(chunk.Nav); // Amedo
         DropTriggersOf(chunk); // Amedo 2026-10-01
+        DropStandIns((k, _) => LayoutOf(chunk, k.Section) >= 0); // Amedo 2026-12-07
         RemoveDynamicScenery(chunk); // Amedo 2026-10-06
+        DropLifeStates_267F88(chunk); // 2026-12-04
     }
 
     // Amedo 2026-09-28
     public void AddChunk(WorldChunk chunk)
     {
+        chunk.DrawnNow ??= () => chunk.DrawFrame == Frame; // 2026-12-03
         RememberStateChunk(chunk); // Amedo
         if (!Chunks.Contains(chunk))
         {
@@ -326,10 +334,10 @@ public sealed partial class AgentLabWorld
     {
         var key = (agent.Instance.Section, agent.Instance.Source.GetID());
         if (_byInstance.TryGetValue(key, out var listed) && ReferenceEquals(listed, agent)) _byInstance.Remove(key);
+        DropStandIns((_, kept) => ReferenceEquals(kept, agent)); // Amedo 2026-12-07
         Places_13C.Remove(agent.Instance);
         Information_40.Remove(agent.Instance);
         ForgetVideoModel(agent);
-        ForgetCheckpointAgent(agent);
         _pendingAgents.Remove(agent);
         if (_attachmentsGroup.Contains(agent)) RemoveAttachments_197480(agent);
         if (agent.InstanceId_154 != -1) InstanceIdsRemove_199548(agent);
@@ -353,7 +361,29 @@ public sealed partial class AgentLabWorld
     public WorldChunk ChunkOf(AgentLabAgent? asker) => asker?.Chunk ?? Current?.Chunk ?? RootChunk;
 
     public AgentLabAgent? Find(BaseTwinSection section, uint instanceId) =>
-        _byInstance.TryGetValue((section, instanceId), out var a) ? a : null;
+        _byInstance.TryGetValue((section, instanceId), out var a) ? a
+        : _standIns.TryGetValue((section, instanceId), out var kept) ? kept : null; // 2026-12-07
+
+    private readonly Dictionary<(BaseTwinSection, uint), AgentLabAgent> _standIns = new(); // Amedo 2026-12-07
+
+    // Amedo 2026-12-07
+    internal static int LayoutOf(WorldChunk chunk, BaseTwinSection instances)
+    {
+        for (int lid = Constants.LEVEL_LAYOUT_1_SECTION; lid <= Constants.LEVEL_LAYOUT_8_SECTION; lid++)
+            if (ReferenceEquals(chunk.Rm2?.GetItem<BaseTwinSection>((uint)lid)?.GetItem<BaseTwinSection>((uint)Constants.LAYOUT_INSTANCES_SECTION), instances))
+                return lid - Constants.LEVEL_LAYOUT_1_SECTION;
+        return -1;
+    }
+
+    // 2026-12-07
+    internal void RegisterStandIn_265F88(BaseTwinSection section, uint instanceId, AgentLabAgent kept) => _standIns[(section, instanceId)] = kept;
+
+    // Amedo 2026-12-07
+    private void DropStandIns(Func<(BaseTwinSection Section, uint Id), AgentLabAgent, bool> drop)
+    {
+        if (_standIns.Count == 0) return;
+        foreach (var key in _standIns.Where(e => drop(e.Key, e.Value)).Select(e => e.Key).ToList()) _standIns.Remove(key);
+    }
 
     private readonly List<Character.CharacterBody> _bodies = new(); // Amedo 2026-09-27
     private readonly List<object> _overlap = new();
@@ -372,25 +402,24 @@ public sealed partial class AgentLabWorld
         }
     }
 
-    private long _clockTicks; // Amedo
-    public long ClockTicks => _clockTicks;
+    public GameClocks Clocks { get; private set; } = new(); // 2026-12-06
+    public long ClockTicks => Clocks.Clocks_08[GameClocks.ObjectClock].Time_04; // 2026-12-06
     public bool MoviePlaying { get; private set; } // Amedo
     private Action? _pauseSounds; // Amedo
 
     public void Step(double dt)
     {
         long ticks = (long)Math.Round(dt * 9000.0); // Amedo
-        _gcClockTicks += ticks; // Amedo
-        GcDtTicks = (int)ticks; // Amedo
         Oleg.EndFrame_259E98(); // Amedo
         StepRunState_17D298(); // Amedo
+        Clocks.GameTimeTick_191B10((int)ticks); // 2026-12-06
+        GcDtTicks = (int)Clocks.Global_323530.Advance_08; // 2026-12-06
         Frame++;
         RecycleSpawned(); // Amedo 2026-09-28
         bool held = RunState_309718 == 3; // Amedo
         if (ChunkClocksRunning) // Amedo
         {
-            _clockTicks += ticks;
-            Now = _clockTicks / 9000.0;
+            Now = ClockTicks / 9000.0; // 2026-12-06
             Dt = dt;
         }
         else Dt = 0.0;
@@ -409,6 +438,7 @@ public sealed partial class AgentLabWorld
             UpdateGlobalInstances_198F90(); // Amedo
             DispatchMessages_198430();
         }
+        if (!MoviePlaying) Video.Update_29E408(); // 2026-12-06
         var order = UpdateOrder_1999F0();
         bool gate = GateActive;
         SteppedAgents = 0;
@@ -453,7 +483,9 @@ public sealed partial class AgentLabWorld
                 _cellViewer = Vector3.Transform(ViewerPosition, rootToChunk);
                 CrashEngine.Core.GameMath.FrustumPlanes(chunk.ToRoot * ViewProjection!.Value, _cellPlanes);
             }
+            _cellDrew = false; // 2026-12-03
             DrawCell_1ECB58(root, 2);
+            chunk.Drew_800000 = _cellDrew; // 2026-12-03
         }
         _cellView = null;
         DrawQueuedInstances_1FDBC8();
@@ -467,13 +499,26 @@ public sealed partial class AgentLabWorld
                 ? CrashEngine.Runtime.Camera.RuntimeGameCamera.BoxVisibility_1F5F90(v.View, v.Fov, v.Near, v.Far, node.Min, node.Max)
                 : SceneryTree.Test(_cellPlanes, node);
         if (mode == 0) return;
+        _cellDrew = true; // 2026-12-03
         foreach (var body in node.Bodies)
         {
             body.UpdateMetric(_cellViewer);
+            body.MarkDrawn_1E9DA0(mode == 1 || BodyInView_1E9F90(body)); // 2026-12-03
             body.QueueDraw_1E9DA0(_drawFront_3D6BB0, _drawBack_3D6BB0);
         }
         foreach (var kid in node.Kids)
             if (kid is not null) DrawCell_1ECB58(kid, mode);
+    }
+
+    private bool _cellDrew; // 2026-12-03
+
+    // 2026-12-03
+    private bool BodyInView_1E9F90(AgentLabAgent body)
+    {
+        var cell = body.Cell;
+        return (_cellView is { } v
+            ? CrashEngine.Runtime.Camera.RuntimeGameCamera.BoxVisibility_1F5F90(v.View, v.Fov, v.Near, v.Far, cell.BoxMin_40, cell.BoxMax_50)
+            : SceneryTree.Test(_cellPlanes, cell.BoxMin_40, cell.BoxMax_50)) != 0;
     }
 
     private readonly List<AgentLabAgent> _drawFront_3D6BB0 = new(); // Amedo
@@ -545,100 +590,135 @@ public sealed partial class AgentLabWorld
     {
         var perf = CrashEngine.Core.PerfStats.Measure(CrashEngine.Core.PerfSection.SimAgents);
         float tickDt = (int)Math.Round(dt * 9000.0) * (1f / 9000f); // Amedo 2026-10-06
-        foreach (var agent in UpdateOrder_1999F0())
-            if (ReferenceEquals(agent.Chunk, chunk)) agent.MotionGroup_192270();
-        foreach (var d in DynamicScenery) // Amedo 2026-10-06
-            if (ReferenceEquals(d.Chunk, chunk)) d.MotionGroup_192270(tickDt, ChunkClocksRunning);
-        StepQueuedObjects_1985C0(); // Amedo
-        foreach (var agent in UpdateOrder_1999F0())
+        int kinds = chunk.SteppedKinds_158; // 2026-12-06
+        bool Steps(int kind) => ((uint)kinds & (1u << kind)) == 1u << kind; // 2026-12-06
+        if (Steps(0)) // 2026-12-06
         {
-            if (!ReferenceEquals(agent.Chunk, chunk)) continue;
-            if (!agent.InChunk_A0) continue; // Amedo 2026-11-17
-            Current = agent;
-            if (!ChunkClocksRunning) // Amedo
+            foreach (var agent in UpdateOrder_1999F0())
+                if (ReferenceEquals(agent.Chunk, chunk)) agent.MotionGroup_192270();
+            foreach (var d in DynamicScenery) // Amedo 2026-10-06
+                if (ReferenceEquals(d.Chunk, chunk)) d.MotionGroup_192270(tickDt, ChunkClocksRunning);
+            StepQueuedObjects_1985C0(); // Amedo
+        }
+        if (Steps(1)) // 2026-12-06
+        {
+            foreach (var agent in UpdateOrder_1999F0())
             {
-                agent.ClockStopped_22FC58();
-                continue;
+                if (!ReferenceEquals(agent.Chunk, chunk)) continue;
+                if (!agent.InChunk_A0) continue; // Amedo 2026-11-17
+                Current = agent;
+                if (!ChunkClocksRunning) // Amedo
+                {
+                    agent.ClockStopped_22FC58();
+                    continue;
+                }
+                if (gate && agent.Pickup is null && !agent.ShouldRun(Frame)) // Amedo 2026-09-27
+                {
+                    agent.GatedStep_22F758(); // Amedo 2026-09-30
+                    continue;
+                }
+                agent.MarkStepped();
+                agent.ObjectComponent_114();
+                agent.PreWobble(); // Amedo 2026-09-27
+                agent.Step();
+                agent.PhysicsPrestep();
+                SteppedAgents++; // Amedo 2026-09-28
             }
-            if (gate && agent.Pickup is null && !agent.ShouldRun(Frame)) // Amedo 2026-09-27
+            StepQueuedObjects_1985C0(); // Amedo
+        }
+        if (Steps(19)) // 2026-12-06
+        {
+            foreach (var agent in UpdateOrder_1999F0()) // Amedo
+                if (ReferenceEquals(agent.Chunk, chunk) && agent.SteppedNow && ChunkClocksRunning) agent.GrapleGroup_140FC0();
+            StepQueuedObjects_1985C0(); // Amedo
+        }
+        if (Steps(3)) // 2026-12-06
+        {
+            foreach (var agent in UpdateOrder_1999F0())
+                if (ReferenceEquals(agent.Chunk, chunk)) agent.AnimGroup_19DE40();
+            StepQueuedObjects_1985C0(); // Amedo
+        }
+        if (Steps(4)) // 2026-12-06
+        {
+            foreach (var d in DynamicScenery) // Amedo 2026-10-06
             {
-                agent.GatedStep_22F758(); // Amedo 2026-09-30
-                continue;
+                if (!ReferenceEquals(d.Chunk, chunk)) continue;
+                if (!ChunkClocksRunning) // Amedo
+                {
+                    d.Hold();
+                    continue;
+                }
+                var before = d.GameMatrix; // Amedo
+                d.Update_1FDEB0(tickDt);
+                if (d.GameMatrix != before) MarkMoved_197048(d.Cell); // Amedo
             }
-            agent.MarkStepped();
-            agent.ObjectComponent_114();
-            agent.PreWobble(); // Amedo 2026-09-27
-            agent.Step();
-            agent.PhysicsPrestep();
-            SteppedAgents++; // Amedo 2026-09-28
+            StepQueuedObjects_1985C0(); // Amedo
         }
-        StepQueuedObjects_1985C0(); // Amedo
-        foreach (var agent in UpdateOrder_1999F0()) // Amedo
-            if (ReferenceEquals(agent.Chunk, chunk) && agent.SteppedNow && ChunkClocksRunning) agent.GrapleGroup_140FC0();
-        StepQueuedObjects_1985C0(); // Amedo
-        foreach (var agent in UpdateOrder_1999F0())
-            if (ReferenceEquals(agent.Chunk, chunk)) agent.AnimGroup_19DE40();
-        StepQueuedObjects_1985C0(); // Amedo
-        foreach (var d in DynamicScenery) // Amedo 2026-10-06
+        if (Steps(13)) // 2026-12-06
         {
-            if (!ReferenceEquals(d.Chunk, chunk)) continue;
-            if (!ChunkClocksRunning) // Amedo
+            foreach (var agent in UpdateOrder_1999F0())
             {
-                d.Hold();
-                continue;
+                if (!ReferenceEquals(agent.Chunk, chunk) || !ChunkClocksRunning) continue; // Amedo
+                Current = agent;
+                agent.CrateGroup_17A9A0();
             }
-            var before = d.GameMatrix; // Amedo
-            d.Update_1FDEB0(tickDt);
-            if (d.GameMatrix != before) MarkMoved_197048(d.Cell); // Amedo
+            StepQueuedObjects_1985C0(); // Amedo
         }
-        StepQueuedObjects_1985C0(); // Amedo
-        foreach (var agent in UpdateOrder_1999F0())
+        if (Steps(15)) // 2026-12-06
         {
-            if (!ReferenceEquals(agent.Chunk, chunk) || !ChunkClocksRunning) continue; // Amedo
-            Current = agent;
-            agent.CrateGroup_17A9A0();
+            foreach (var agent in UpdateOrder_1999F0()) // Amedo
+            {
+                if (!ReferenceEquals(agent.Chunk, chunk) || !ChunkClocksRunning) continue; // Amedo
+                Current = agent;
+                agent.CreatureGroup_17A9A0();
+            }
+            StepQueuedObjects_1985C0(); // Amedo
         }
-        StepQueuedObjects_1985C0(); // Amedo
-        foreach (var agent in UpdateOrder_1999F0()) // Amedo
-        {
-            if (!ReferenceEquals(agent.Chunk, chunk) || !ChunkClocksRunning) continue; // Amedo
-            Current = agent;
-            agent.CreatureGroup_17A9A0();
-        }
-        StepQueuedObjects_1985C0(); // Amedo
         perf.Dispose();
         perf = CrashEngine.Core.PerfStats.Measure(CrashEngine.Core.PerfSection.SimPlayer);
-        foreach (var agent in UpdateOrder_1999F0())
+        if (Steps(12)) // 2026-12-06
         {
-            if (!ReferenceEquals(agent.Chunk, chunk) || agent.Destroyed) continue;
-            if (!ChunkClocksRunning) // Amedo
+            foreach (var agent in UpdateOrder_1999F0())
             {
-                (ReferenceEquals(agent, Player) ? PlayerCharacter : agent.OwnCharacter)?.Bones.HoldSprings();
-                continue;
-            }
-            if (ReferenceEquals(agent, Player))
-            {
-                if (PlayerCharacter is not { } pc) continue;
+                if (!ReferenceEquals(agent.Chunk, chunk) || agent.Destroyed) continue;
+                if (!ChunkClocksRunning) // Amedo
+                {
+                    (ReferenceEquals(agent, Player) ? PlayerCharacter : agent.OwnCharacter)?.Bones.HoldSprings();
+                    continue;
+                }
+                if (ReferenceEquals(agent, Player))
+                {
+                    if (PlayerCharacter is not { } pc) continue;
+                    Current = agent;
+                    pc.Step(dt);
+                    continue;
+                }
+                if (agent.OwnCharacter is not { } npc || !agent.SteppedNow) continue;
                 Current = agent;
-                pc.Step(dt);
-                continue;
+                npc.Step(dt);
             }
-            if (agent.OwnCharacter is not { } npc || !agent.SteppedNow) continue;
-            Current = agent;
-            npc.Step(dt);
+            StepQueuedObjects_1985C0(); // Amedo
         }
-        StepQueuedObjects_1985C0(); // Amedo
         perf.Dispose();
         Current = null;
         perf = CrashEngine.Core.PerfStats.Measure(CrashEngine.Core.PerfSection.SimPhysics);
-        if (ChunkClocksRunning) AttachmentsGroup_196DB8(chunk); // Amedo
-        StepQueuedObjects_1985C0(); // Amedo
+        if (Steps(6)) // 2026-12-06
+        {
+            if (ChunkClocksRunning) AttachmentsGroup_196DB8(chunk); // Amedo
+            StepQueuedObjects_1985C0(); // Amedo
+        }
         perf.Dispose();
-        if (ChunkClocksRunning) // Amedo
-            using (CrashEngine.Core.PerfStats.Measure(CrashEngine.Core.PerfSection.SimTriggers)) StepTriggers(chunk);
-        StepQueuedObjects_1985C0(); // Amedo
-        if (ReferenceEquals(chunk, _chunkOrder[0])) CameraGroup_172A48?.Invoke(); // Amedo 2026-10-02
-        StepQueuedObjects_1985C0(); // Amedo
+        if (Steps(7)) // 2026-12-06
+        {
+            if (ChunkClocksRunning) // Amedo
+                using (CrashEngine.Core.PerfStats.Measure(CrashEngine.Core.PerfSection.SimTriggers)) StepTriggers(chunk);
+            StepQueuedObjects_1985C0(); // Amedo
+        }
+        if (Steps(22)) // 2026-12-06
+        {
+            if (ReferenceEquals(chunk, _chunkOrder[0])) CameraGroup_172A48?.Invoke(); // Amedo 2026-10-02
+            StepQueuedObjects_1985C0(); // Amedo
+        }
         if (!held) // Amedo
             using (CrashEngine.Core.PerfStats.Measure(CrashEngine.Core.PerfSection.SimPhysics)) PairsAndTerrain_242C58(chunk, dt);
         Current = null;
@@ -793,7 +873,11 @@ public sealed partial class AgentLabWorld
                     if (to.Destroyed) break;
                     if (touch == Dropped) continue; // Amedo
                     if (touch >= 0) to.HandleMessage(touch, from); // Amedo 2026-10-01
-                    else if (touch == NoiseTouch) to.NoiseEvent_209A30(loudness, from); // Amedo
+                    else if (touch == NoiseTouch) // 2026-12-06
+                    {
+                        to.MessageArrived_22E770(); // 2026-12-06
+                        to.NoiseEvent_209A30(loudness, from); // Amedo
+                    }
                     else if (touch == SlotRequest) // Amedo 2026-11-17
                     {
                         to.MessageArrived_22E770();
@@ -814,6 +898,8 @@ public sealed partial class AgentLabWorld
     }
 
     private readonly HashSet<AgentLabAgent> _dispatchSeen = new(); // Amedo
+
+    internal readonly HashSet<PS2BehaviourCommand> KeyRangeFromZero_219890 = new(ReferenceEqualityComparer.Instance); // 2026-12-04
 
     public PS2BehaviourGraph? Behaviour(uint id) => ResolveBehaviour(id).Graph;
 

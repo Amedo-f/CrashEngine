@@ -26,15 +26,6 @@ public sealed partial class AgentLabAgent
         return _slot118;
     }
 
-    internal static float MaxBoxSide_1FF878((Vector3 Min, Vector3 Max) box)
-    {
-        float dz = box.Max.Z - box.Min.Z, dy = box.Max.Y - box.Min.Y, dx = box.Max.X - box.Min.X;
-        float r = dx;
-        if (r < dy) r = dy;
-        if (r < dz) r = dz;
-        return r;
-    }
-
     internal static float LineDistanceSquared_184340(in Vector3 a, in Vector3 b, in Vector3 p)
     {
         // Amedo 2026-11-21
@@ -61,7 +52,7 @@ public sealed partial class AgentLabAgent
         float k = GameMath.InvLength_11C030(2.4999998e-09f, d);
         float nx = d.X * k, ny = d.Y * k, nz = d.Z * k;
         if (!(0f < fwd.X * nx + fwd.Y * ny + fwd.Z * nz)) return 0f;
-        float r = MaxBoxSide_1FF878(TreeBox);
+        float r = CrashEngine.Runtime.Physics.CollisionWorld.GetBoxReach_1FF878(TreeBox.Min, TreeBox.Max); // 2026-12-07
         var a = new Vector3(from.X, 0f, from.Z);
         var b = new Vector3(fwd.X * 1000f + from.X, 0f, fwd.Z * 1000f + from.Z);
         return LineDistanceSquared_184340(a, b, new Vector3(me.X, 0f, me.Z)) < r * r ? 1f : 0f;

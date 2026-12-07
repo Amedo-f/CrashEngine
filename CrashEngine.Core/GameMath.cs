@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace CrashEngine.Core;
 
@@ -9,6 +10,7 @@ public static partial class GameMath
     public const float RadToUnit = 10430.378f;
     public const float TickToSec = 1f / 9000f;
     public const float SecToTick = 9000f;
+    public static readonly Vector4 DefaultBoxMin_3234D0 = new(0f, 0f, 0f, 1f); // 2026-12-07
 
     public static int Trunc(float f)
     {
@@ -20,6 +22,106 @@ public static partial class GameMath
 
     public static int Wrap16(int a) => ((a + 0x8000) & 0xFFFF) - 0x8000;
 
+    // Amedo 2026-12-06
+    public static float CvtSW(int v)
+    {
+        uint m = v < 0 ? (uint)(-(long)v) : (uint)v;
+        int bits = 32 - BitOperations.LeadingZeroCount(m);
+        if (bits > 24) m = (m >> (bits - 24)) << (bits - 24);
+        return v < 0 ? -(float)m : m;
+    }
+
+    // 2026-12-06
+    public static void HalfAngleSinCos_18C488(ref float sine, ref float cosine)
+    {
+        if (sine < 0f)
+        {
+            sine = Ps2Sqrt(Ps2Mul(Ps2Sub(1f, cosine), 0.5f)); // 2026-12-06
+            cosine = -Ps2Sqrt(Ps2Mul(Ps2Add(cosine, 1f), 0.5f)); // 2026-12-06
+            return;
+        }
+        sine = Ps2Sqrt(Ps2Mul(Ps2Sub(1f, cosine), 0.5f)); // 2026-12-06
+        cosine = Ps2Sqrt(Ps2Add(Ps2Mul(cosine, 0.5f), 0.5f)); // 2026-12-06
+    }
+
+    // 2026-12-06
+    public static float HalfLifeShare_18C900(float halfLife, float seconds) => Exp_2C15F8(Ps2Div(Ps2Mul(seconds, -0.6931472f), halfLife));
+
+    private static float Bits(uint u) => BitConverter.UInt32BitsToSingle(u);
+
+    // 2026-12-06
+    public static float Exp_2C15F8(float x) => Exp_2C1770(x);
+
+    // 2026-12-06
+    public static float Exp_2C1770(float x)
+    {
+        uint bits = BitConverter.SingleToUInt32Bits(x);
+        int xsb = (int)(bits >> 31);
+        uint hx = bits & 0x7FFFFFFFu;
+        int k;
+        float hi = 0f, lo = 0f;
+        if (0x42B17217u < hx)
+        {
+            if (0x7F800000u < hx) return Ps2Add(x, x);
+            if (hx == 0x7F800000u) return xsb == 0 ? x : 0f;
+            if (Bits(0x42B17180) < x) return Bits(0x7F800000);
+            if (x < Bits(0xC2CFF1B5)) return 0f;
+        }
+        if (0x3EB17218u < hx)
+        {
+            if (!(0x3F851591u < hx))
+            {
+                hi = Ps2Sub(x, xsb == 0 ? Bits(0x3F317180) : Bits(0xBF317180));
+                lo = xsb == 0 ? Bits(0x3717F7D1) : Bits(0xB717F7D1);
+                k = 1 - xsb - xsb;
+            }
+            else
+            {
+                k = Trunc(Ps2Add(Ps2Mul(x, Bits(0x3FB8AA3B)), xsb == 0 ? 0.5f : -0.5f));
+                float t = CvtSW(k);
+                hi = Ps2Sub(x, Ps2Mul(t, Bits(0x3F317180)));
+                lo = Ps2Mul(t, Bits(0x3717F7D1));
+            }
+            x = Ps2Sub(hi, lo);
+        }
+        else if (0x317FFFFFu < hx) k = 0;
+        else if (1f < Ps2Add(x, Bits(0x7149F2CA))) return Ps2Add(x, 1f);
+        else k = 0;
+        float tt = Ps2Mul(x, x);
+        float p = Ps2Mul(tt, Bits(0x3331BB4C));
+        p = Ps2Mul(tt, Ps2Add(p, Bits(0xB5DDEA0E)));
+        p = Ps2Mul(tt, Ps2Add(p, Bits(0x388AB355)));
+        p = Ps2Mul(tt, Ps2Add(p, Bits(0xBB360B61)));
+        p = Ps2Mul(tt, Ps2Add(p, Bits(0x3E2AAAAB)));
+        float c = Ps2Sub(x, p);
+        if (k == 0) return Ps2Sub(1f, Ps2Sub(Ps2Div(Ps2Mul(x, c), Ps2Sub(c, 2f)), x));
+        float y = Ps2Sub(1f, Ps2Sub(Ps2Sub(lo, Ps2Div(Ps2Mul(x, c), Ps2Sub(2f, c))), hi));
+        uint yb = BitConverter.SingleToUInt32Bits(y);
+        if (!(k < -125)) return Bits(unchecked(yb + (uint)(k << 23)));
+        return Ps2Mul(Bits(unchecked(yb + (uint)((k + 100) << 23))), Bits(0x0D800000));
+    }
+
+    // 2026-12-06
+    public static float PositivePart_18C438(float value, float scale)
+    {
+        if (0f > value) return 0f;
+        if (value > 0f) return value;
+        return Ps2Mul(value, scale); // 2026-12-06
+    }
+
+    // 2026-12-06
+    public static int NextPowerOfTwo_2C6A00(int value)
+    {
+        int power = 1;
+        if (1 < value)
+        {
+            power = 2;
+            while (power < value) power <<= 1;
+        }
+        return power;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] // Amedo 2026-12-07
     public static float Ps2Add(float a, float b)
     {
         double s = (double)a + b;
@@ -30,37 +132,63 @@ public static partial class GameMath
 
     public static float Ps2Sub(float a, float b) => Ps2Add(a, -b);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] // Amedo 2026-12-07
     public static float Ps2Mul(float a, float b) => Chop((double)a * b, 0.0);
+
+    // Amedo 2026-12-06
+    public static float Ps2Mul(int a, float b) => Ps2Mul(CvtSW(a), b);
 
     // Amedo 2026-11-21
     public static float Ps2Div(float a, float b)
     {
         if (b == 0f) return a == 0f ? 0f : (a < 0f) != float.IsNegative(b) ? -float.MaxValue : float.MaxValue; // Amedo 2026-11-21
         double q = (double)a / b;
-        return Chop(q, Math.FusedMultiplyAdd(-q, b, a) / b);
+        return Chop(q, (BitConverter.DoubleToInt64Bits(q) & 0x1FFFFFFF) == 0 ? Math.FusedMultiplyAdd(-q, b, a) / b : 0.0); // Amedo 2026-12-07
     }
+
+    // 2026-12-03
+    public static int EeDiv(int a, int b) => b == 0 ? (a < 0 ? 1 : -1) : b == -1 ? unchecked(-a) : a / b;
+
+    // 2026-12-03
+    public static int EeRem(int a, int b) => b == 0 ? a : b == -1 ? 0 : a % b;
 
     public static float Ps2Sqrt(float a)
     {
         a = MathF.Abs(a); // Amedo 2026-11-21
         if (!(0f < a)) return 0f;
         float f = (float)Math.Sqrt(a);
-        if ((double)f * f > a) f = MathF.BitDecrement(f);
-        return f;
+        return BitConverter.Int32BitsToSingle(BitConverter.SingleToInt32Bits(f) - ((double)f * f > a ? 1 : 0)); // Amedo 2026-12-07
     }
 
     public static Vector3 Ps2Add(Vector3 a, Vector3 b) => new(Ps2Add(a.X, b.X), Ps2Add(a.Y, b.Y), Ps2Add(a.Z, b.Z));
+    public static Vector3 Ps2Sub(Vector3 a, Vector3 b) => new(Ps2Sub(a.X, b.X), Ps2Sub(a.Y, b.Y), Ps2Sub(a.Z, b.Z)); // 2026-12-03
+    public static Vector3 Ps2Mul(Vector3 a, float s) => new(Ps2Mul(a.X, s), Ps2Mul(a.Y, s), Ps2Mul(a.Z, s)); // 2026-12-03
 
-    public static float Ps2Distance(Vector3 a, Vector3 b)
+    public static float Ps2Distance(Vector3 a, Vector3 b) => Ps2Sqrt(Ps2DistanceSq(a, b)); // 2026-12-07
+
+    // 2026-12-07
+    public static float Ps2DistanceSq(Vector3 a, Vector3 b)
     {
         float dx = Ps2Sub(a.X, b.X), dy = Ps2Sub(a.Y, b.Y), dz = Ps2Sub(a.Z, b.Z);
-        return Ps2Sqrt(Ps2Add(Ps2Add(Ps2Mul(dx, dx), Ps2Mul(dy, dy)), Ps2Mul(dz, dz)));
+        return Ps2Add(Ps2Add(Ps2Mul(dx, dx), Ps2Mul(dy, dy)), Ps2Mul(dz, dz));
     }
 
     // Amedo 2026-11-21
     public static float Ps2Rsqrt(float a, float b) => Ps2Div(a, Ps2Sqrt(b));
 
+    // Amedo 2026-12-07
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static float Chop(double s, double e)
+    {
+        long db = BitConverter.DoubleToInt64Bits(s);
+        int exp = (int)((db >> 52) & 0x7FF) - 896;
+        if ((uint)(exp - 1) >= 253u) return ChopRare(s, e);
+        int fb = (int)((db >> 32) & 0x80000000L) | (exp << 23) | (int)((db >> 29) & 0x7FFFFF);
+        return BitConverter.Int32BitsToSingle(fb - ((db & 0x1FFFFFFF) == 0 && e != 0.0 && (BitConverter.DoubleToInt64Bits(e) ^ db) < 0 ? 1 : 0));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)] // Amedo 2026-12-07
+    private static float ChopRare(double s, double e)
     {
         float f = (float)s;
         if (f == 0f) return f;
@@ -101,8 +229,16 @@ public static partial class GameMath
     // Amedo
     public static (float Cos, float Sin) CosSin_18B918(int angle)
     {
-        var (s, c) = SinCos(Ps2Mul(angle, UnitToRad)); // Amedo 2026-11-21
+        var (s, c) = SinCos(Ps2Mul(CvtSW(angle), UnitToRad)); // Amedo 2026-12-06
         return (c, s);
+    }
+
+    // 2026-12-06
+    public static float Tan_18B968(int angle)
+    {
+        var (s, c) = SinCos(Ps2Mul(CvtSW(angle), UnitToRad));
+        if (c == 0f) return 0f < s ? 1e30f : -1e30f;
+        return Ps2Div(s, c);
     }
 
     // Amedo
@@ -111,12 +247,12 @@ public static partial class GameMath
     // Amedo
     public static float Cos_18B8E8(int angle) => CosSin_18B918(angle).Cos;
 
-    public static int FromValue_11BFA0(float value, int mode) => Trunc(mode switch
+    public static int FromValue_11BFA0(float value, int mode) => Trunc(Ps2Mul(value, mode switch // 2026-12-06
     {
-        1 => value * 182.04445f,
-        2 => value * 65536f,
-        _ => value * RadToUnit,
-    });
+        1 => 182.04445f,
+        2 => 65536f,
+        _ => RadToUnit,
+    }));
 
     // Amedo 2026-10-02
     public static int Acos_18B738(float x)
@@ -162,8 +298,8 @@ public static partial class GameMath
         return Trunc(Ps2Mul(Ps2Add(h, h), RadToUnit));
     }
 
-    public static int Scale_15DE90(float k, int units) => Trunc(units * k);
-    public static int Divide_11C008(float k, int units) => Trunc(units / k);
+    public static int Scale_15DE90(float k, int units) => Trunc(Ps2Mul(units, k)); // 2026-12-06
+    public static int Divide_11C008(float k, int units) => Trunc(Ps2Div(CvtSW(units), k)); // 2026-12-06
 
     public static float LengthSq3(Vector4 v) => v.X * v.X + v.Y * v.Y + v.Z * v.Z;
 
@@ -187,6 +323,9 @@ public static partial class GameMath
     }
 
     public static float LengthSquared(Vector3 v) => v.X * v.X + v.Y * v.Y + v.Z * v.Z;
+
+    // 2026-12-07
+    public static float LengthSquared_18AE00(Vector3 v) => Ps2Add(Ps2Add(Ps2Mul(v.X, v.X), Ps2Mul(v.Y, v.Y)), Ps2Mul(v.Z, v.Z));
 
     public static float Length(Vector3 v) => MathF.Sqrt(LengthSquared(v));
 
@@ -227,7 +366,7 @@ public static partial class GameMath
     // Amedo
     public static int SolveQuadratic_18C2E8(float a, float b, float c, Span<float> roots)
     {
-        float disc = b * b - a * (c * 4f);
+        float disc = Ps2Sub(Ps2Mul(b, b), Ps2Mul(a, Ps2Mul(c, 4f))); // 2026-12-06
         if (disc < 0f)
         {
             roots[0] = 0f;
@@ -235,10 +374,10 @@ public static partial class GameMath
             return 0;
         }
         float sign = b < 0f ? -1f : 1f;
-        float q = (b + sign * MathF.Sqrt(disc)) * -0.5f;
+        float q = Ps2Mul(Ps2Add(b, Ps2Mul(sign, Ps2Sqrt(disc))), -0.5f); // 2026-12-06
         int n = 0;
-        if (a != 0f) roots[n++] = q / a;
-        if (q != 0f) roots[n++] = c / q;
+        if (a != 0f) roots[n++] = Ps2Div(q, a); // 2026-12-06
+        if (q != 0f) roots[n++] = Ps2Div(c, q); // 2026-12-06
         return n;
     }
 
@@ -257,40 +396,40 @@ public static partial class GameMath
         if (iterations <= 0) return -1;
         for (int iter = 1; ; )
         {
-            float xm = (a + b) * 0.5f;
-            float tol1 = tolRel * MathF.Abs(x);
+            float xm = Ps2Mul(Ps2Add(a, b), 0.5f); // 2026-12-06
+            float tol1 = Ps2Mul(tolRel, MathF.Abs(x)); // 2026-12-06
             if (tol1 < tolAbs) tol1 = tolAbs;
-            float half = tol1 * 0.5f;
-            if (MathF.Abs(x - xm) < tol1 - (b - a) * 0.5f) return 0;
+            float half = Ps2Mul(tol1, 0.5f); // 2026-12-06
+            if (MathF.Abs(Ps2Sub(x, xm)) < Ps2Sub(tol1, Ps2Mul(Ps2Sub(b, a), 0.5f))) return 0; // 2026-12-06
             float p = 0f, q = 0f, etemp = 0f;
             if (half < MathF.Abs(eStep))
             {
-                float r = (x - w) * (fx - fv);
-                float qq = (x - v) * (fx - fw);
-                float pw = (x - w) * r;
-                float diff = qq - r;
-                float pv = (x - v) * qq;
-                q = diff + diff;
-                p = pv - pw;
+                float r = Ps2Mul(Ps2Sub(x, w), Ps2Sub(fx, fv)); // 2026-12-06
+                float qq = Ps2Mul(Ps2Sub(x, v), Ps2Sub(fx, fw)); // 2026-12-06
+                float pw = Ps2Mul(Ps2Sub(x, w), r); // 2026-12-06
+                float diff = Ps2Sub(qq, r); // 2026-12-06
+                float pv = Ps2Mul(Ps2Sub(x, v), qq); // 2026-12-06
+                q = Ps2Add(diff, diff); // 2026-12-06
+                p = Ps2Sub(pv, pw); // 2026-12-06
                 if (0f < q) p = -p;
                 q = MathF.Abs(q);
                 etemp = eStep;
                 eStep = d;
             }
             bool parabolic = false;
-            if (MathF.Abs(p) < MathF.Abs(q * etemp * 0.5f) && q * (a - x) < p && p < q * (b - x))
+            if (MathF.Abs(p) < MathF.Abs(Ps2Mul(Ps2Mul(q, etemp), 0.5f)) && Ps2Mul(q, Ps2Sub(a, x)) < p && p < Ps2Mul(q, Ps2Sub(b, x))) // 2026-12-06
             {
-                d = p / q;
-                float u0 = x + d;
+                d = Ps2Div(p, q); // 2026-12-06
+                float u0 = Ps2Add(x, d); // 2026-12-06
                 parabolic = true;
-                if (u0 - a < tol1 || b - u0 < tol1) d = xm <= x ? -half : half;
+                if (Ps2Sub(u0, a) < tol1 || Ps2Sub(b, u0) < tol1) d = xm <= x ? -half : half; // 2026-12-06
             }
             if (!parabolic)
             {
-                eStep = x < xm ? b - x : a - x;
-                d = eStep * 0.381966f;
+                eStep = x < xm ? Ps2Sub(b, x) : Ps2Sub(a, x); // 2026-12-06
+                d = Ps2Mul(eStep, 0.381966f); // 2026-12-06
             }
-            float u = half <= MathF.Abs(d) ? x + d : d < 0f ? x - half : x + half;
+            float u = half <= MathF.Abs(d) ? Ps2Add(x, d) : d < 0f ? Ps2Sub(x, half) : Ps2Add(x, half); // 2026-12-06
             float fu = f.At(u);
             if (fu <= fx)
             {

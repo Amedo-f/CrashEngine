@@ -10,6 +10,7 @@ namespace CrashEngine.Runtime.AgentLab;
 public sealed partial class AgentLabWorld
 {
     private const uint StateFlagHasState = 0x40, StateFlagKept = 0x80;
+    internal int CountedInstances_309D5C; // 2026-12-03
     private const uint StateCapacity = 0x100;
 
     private readonly HashSet<(string Chunk, uint Id)> _keptStates = new();
@@ -47,6 +48,13 @@ public sealed partial class AgentLabWorld
         for (int lid = Constants.LEVEL_LAYOUT_1_SECTION; lid <= Constants.LEVEL_LAYOUT_8_SECTION; lid++)
             if (chunk.Rm2.GetItem<BaseTwinSection>((uint)lid)?.GetItem<BaseTwinSection>((uint)Constants.LAYOUT_INSTANCES_SECTION) is { } section)
                 _stateChunks.AddOrUpdate(section, name);
+    }
+
+    // 2026-12-04
+    private void DropLifeStates_267F88(WorldChunk chunk)
+    {
+        string name = StreamLink.Normalize(chunk.Name);
+        _lifeStates.RemoveWhere(s => s.Chunk == name);
     }
 
     // Amedo 2026-11-16

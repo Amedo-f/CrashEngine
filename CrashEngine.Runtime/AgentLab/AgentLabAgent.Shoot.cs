@@ -8,7 +8,7 @@ public sealed partial class AgentLabAgent
 {
     public ProjectileAgent? Projectile { get; private set; }
 
-    internal AgentLabAgent? Slot118 => Alive(ref _slot118);
+    internal AgentLabAgent? Slot118 => AwakeSlot118();
 
     internal void SetActivityExtra(ushort extra) => _extra = extra;
 
@@ -16,8 +16,6 @@ public sealed partial class AgentLabAgent
     {
         if (!_destroyed && Entity.Active) UpdateParticleTrails_237A18(); // Amedo 2026-11-16
     }
-
-    internal void DespawnSelf() => DestroySelf();
 
     private bool CreateProjectileAgent()
     {

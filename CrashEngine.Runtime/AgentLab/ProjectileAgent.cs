@@ -49,7 +49,7 @@ public sealed class ProjectileAgent
     public void SetTarget(AgentLabAgent? target)
     {
         _target = target;
-        if (target is not null) _c0 |= HasTarget;
+        _c0 |= HasTarget; // 2026-12-04
     }
 
     public void Launch_11EE18(Vector3 v)
@@ -69,7 +69,7 @@ public sealed class ProjectileAgent
     {
         int state = StateOf(id);
         if (state < 0) return false;
-        if (sender is not null) _focus = sender;
+        _focus = sender; // 2026-12-04
         SetState_10A778(state, now);
         return true;
     }
@@ -87,7 +87,7 @@ public sealed class ProjectileAgent
                     _owner.SetActivityExtra(0);
                     _owner.ClearTrails();
                     _owner.TraceText($"projectile done (state {cur} -> 0)");
-                    _owner.DespawnSelf();
+                    _owner.Sleep_197508(); // 2026-12-04
                     return;
                 case 2:
                     if ((_c0 & KeepVelocity) == 0)
@@ -151,7 +151,7 @@ public sealed class ProjectileAgent
         Vector3 vel;
         if ((s.Flags & Homing) != 0 && (_c0 & HasTarget) != 0)
         {
-            var target = Alive(_target);
+            var target = _target is { Destroyed: false } held ? held : null; // 2026-12-04
             if (target is null)
             {
                 vel = _velocity;
@@ -246,7 +246,7 @@ public sealed class ProjectileAgent
         d.Y *= Random(0.75f) + 0.25f;
         d.Z *= Random(0.75f) + 0.25f;
         d *= GameMath.InverseLength(d);
-        _velocity = Reflect_18D920(_velocity, d);
+        _velocity = GameMath.Reflect_18D920(_velocity, d, false); // 2026-12-06
         var dir = _velocity * GameMath.InverseLength(_velocity);
         Orient(dir);
         MoveBy(dir * (_speed * frameTicks * TickTime));
@@ -256,7 +256,12 @@ public sealed class ProjectileAgent
 
     private void Retarget_10B820(int now)
     {
-        if (Alive(_focus) is not { } focus) return;
+        if (_focus is not { } focus) return; // 2026-12-04
+        if (focus.Destroyed || focus.Asleep)
+        {
+            _focus = null;
+            return;
+        }
         Deflect_10B328(now, (int)Math.Round(World.Dt * 9000.0), focus, _owner.GamePosition);
     }
 
@@ -290,7 +295,7 @@ public sealed class ProjectileAgent
         if (1e-4f < d.X * d.X + d.Y * d.Y + d.Z * d.Z)
         {
             float k = GameMath.InvLength_11C030(2.4999998e-09f, d); // Amedo
-            SetRotation(GameMath.MatrixToQuat_186900(AgentLabAgent.Along_185A40(new Vector3(d.X * k, d.Y * k, d.Z * k))));
+            SetRotation(GameMath.MatrixToQuat_186900(GameMath.Along_185A40(new Vector3(d.X * k, d.Y * k, d.Z * k))));
         }
         _target = gun?.Target_14A7C0() ?? holder.AimSlot118_14A910(); // Amedo
         _c0 = _target is not null ? _c0 | HasTarget : _c0 & ~HasTarget;
@@ -344,17 +349,6 @@ public sealed class ProjectileAgent
         _owner.GameMatrix = r;
     }
 
-    private static Vector3 Reflect_18D920(Vector3 v, Vector3 n)
-    {
-        // Amedo 2026-11-21
-        float d = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(v.X, n.X), GameMath.Ps2Mul(v.Y, n.Y)), GameMath.Ps2Mul(v.Z, n.Z));
-        if (d == 0f) return v;
-        d = GameMath.Ps2Add(d, d);
-        float nn = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(n.X, n.X), GameMath.Ps2Mul(n.Y, n.Y)), GameMath.Ps2Mul(n.Z, n.Z));
-        d = GameMath.Ps2Mul(d, 2.4999998e-09f < nn ? GameMath.Ps2Div(1f, nn) : 0f);
-        return new Vector3(GameMath.Ps2Sub(v.X, GameMath.Ps2Mul(n.X, d)), GameMath.Ps2Sub(v.Y, GameMath.Ps2Mul(n.Y, d)), GameMath.Ps2Sub(v.Z, GameMath.Ps2Mul(n.Z, d)));
-    }
-
     private float Random(float range) => World.Rng.RandomBelowFloat_18C180(range); // Amedo
 
     private void MoveBy(Vector3 move)
@@ -366,8 +360,6 @@ public sealed class ProjectileAgent
     }
 
     private static bool IsStill(Vector3 v) => MathF.Abs(v.X) <= Still && MathF.Abs(v.Y) <= Still && MathF.Abs(v.Z) <= Still;
-
-    private static AgentLabAgent? Alive(AgentLabAgent? a) => a is { Destroyed: false } && (a.AgentFlags & 1) == 0 ? a : null;
 
     private void RunPack(int state)
     {

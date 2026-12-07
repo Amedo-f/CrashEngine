@@ -117,6 +117,13 @@ public sealed partial class AgentLabAgent
         _channel = 0; // Amedo
     }
 
+    // 2026-12-03
+    private void ResetRunners_23E370()
+    {
+        _hasFocusObject = _hasFocusPosition = false;
+        _slotAC = null;
+    }
+
     private ChannelState? EnterChannel(int channel)
     {
         if (channel == _channel) return null;

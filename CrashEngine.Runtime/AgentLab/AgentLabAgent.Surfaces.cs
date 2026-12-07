@@ -6,7 +6,7 @@ public sealed partial class AgentLabAgent
     private ushort[] _hullSurfaces_80 = Array.Empty<ushort>();
     private object? _hullSurfacesModel;
 
-    private int HullCount_1F04B8() => _ownHull_4 is not null ? 1 : Ogi is { } ogi ? CrashEngine.Runtime.Physics.OgiHulls.Count(ogi) : (Component5 is not null ? 1 : 0); // Amedo
+    private int HullCount_1F04B8() => _ownHull_4 is not null ? 1 : CollisionOgi_70 is { } ogi ? CrashEngine.Runtime.Physics.OgiHulls.Count(ogi) : (Component5 is not null ? 1 : 0); // Amedo 2026-12-06
 
     private ushort[] HullSurfaces_80()
     {

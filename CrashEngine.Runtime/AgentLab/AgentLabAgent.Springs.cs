@@ -20,7 +20,7 @@ public sealed partial class AgentLabAgent
         if ((flags & 0x200000) != 0)
         {
             if (!_hasFocusObject || _focusObject is not { } focus) return;
-            if (focus.Asleep)
+            if (focus.Asleep || focus.Destroyed) // 2026-12-04
             {
                 _hasFocusObject = _hasFocusPosition = false;
                 _focusObject = null;

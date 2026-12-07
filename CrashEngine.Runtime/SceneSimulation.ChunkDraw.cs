@@ -162,8 +162,8 @@ public sealed partial class SceneSimulation
     {
         var c = wall.Corners;
         var center = c[0];
-        for (int i = 1; i < 4; i++) center = new Vector3(center.X + c[i].X, center.Y + c[i].Y, center.Z + c[i].Z);
-        center = new Vector3(center.X * 0.25f, center.Y * 0.25f, center.Z * 0.25f);
+        for (int i = 1; i < 4; i++) center = new Vector3(GameMath.Ps2Add(center.X, c[i].X), GameMath.Ps2Add(center.Y, c[i].Y), GameMath.Ps2Add(center.Z, c[i].Z)); // 2026-12-06
+        center = new Vector3(GameMath.Ps2Mul(center.X, 0.25f), GameMath.Ps2Mul(center.Y, 0.25f), GameMath.Ps2Mul(center.Z, 0.25f)); // 2026-12-06
         planes[0] = GameMath.FacePlaneTowards_200E98(GameMath.PlaneFromTriangle_185DC0(c[0], c[1], c[2]), center);
         for (int i = 0; i < 4; i++)
             planes[i + 1] = GameMath.FacePlaneTowards_200E98(GameMath.PlaneFromTriangle_185DC0(eye, c[i], c[(i + 1) % 4]), center);

@@ -44,10 +44,9 @@ public sealed partial class AgentLabAgent
 
     private void PrepareSpeech(uint arg0, uint arg1)
     {
-        if (World.Music is not { } music) return;
-        int id = (short)IntVariable(arg0);
+        int id = (short)ValueOf(arg0);
         Trace($"prepare speech track {id} (0x29DF38)");
-        music.Begin(1, id, 1f, 1f, 0f, Entity.Name, autoStart: false, loop: (arg1 & 1) != 0, category: 3); // Amedo 2026-10-06
+        World.Video.QueueMovie_29DF38(id, (arg1 & 1) != 0, Entity.Name); // 2026-12-03
     }
 
     // Amedo
@@ -71,13 +70,13 @@ public sealed partial class AgentLabAgent
     private void StopSpeech_224B38()
     {
         Trace("stop speech (0x29DD48)");
-        World.Music?.Reset_29DD48(1);
+        World.Video.Reset_29DD48(); // 2026-12-03
     }
 
     // Amedo
     private void PlayMovie_121028(uint arg0, uint arg1)
     {
-        int movie = RootController().IntVariable(arg0);
+        int movie = RootController().ValueOf(arg0);
         int fade = (int)(BitConverter.UInt32BitsToSingle(arg1) * 9000f);
         Trace($"play movie {movie} (fade {fade} ticks)");
         World.RequestMovie_17B868(fade, movie);
@@ -85,8 +84,7 @@ public sealed partial class AgentLabAgent
 
     private void PlaySpeech()
     {
-        if (World.Music is not { } music) return;
-        if (!music.PlaySpeech_29E088(1, 1f, 1f, 0f)) Trace("speech not ready, play queued (0x29E088)"); // Amedo
+        if (!World.Video.StartQueuedMovie_29E088()) Trace("speech not ready, play queued (0x29E088)"); // 2026-12-03
     }
 
     private void CharactersToIdle(uint arg0)
