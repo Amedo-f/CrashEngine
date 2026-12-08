@@ -393,7 +393,7 @@ public sealed class Humiliskate : Vehicle
             if (Near(a, RailEnd) && Near(b, RailStart)) continue;
             var low = new Vector3(b.X, b.Y - 0.1f, b.Z);
             if (!_builder.BuildTriangle_1FBB20(new Vector4(a, 1f), new Vector4(b, 1f), new Vector4(low, 1f), _railHull)) continue;
-            if (!HullQueries.EllipsoidHull_1FD178(_railHull, Board, radii, Matrix4x4.Identity, out _, out _)) continue;
+            if (!HullQueries.EllipsoidTouchesHull_1FD178(_railHull, Board, new Vector4(radii, 1f), Matrix4x4.Identity, out _, out _)) continue; // 2026-12-07
             float da = a.X * fwd.X + a.Y * fwd.Y + a.Z * fwd.Z;
             float db = b.X * fwd.X + b.Y * fwd.Y + b.Z * fwd.Z;
             float reach = da < db ? db : da;
@@ -457,8 +457,8 @@ public sealed class Humiliskate : Vehicle
             var down = new Vector3(-plane.X, -plane.Y, -plane.Z);
             var frame = Board;
             frame.Translation = cur;
-            var local = Local(Local(tri, GameMath.RigidInverse_18E808(frame)), scale);
-            if (!CollisionWorld.SphereTriangle(local, Vector3.Zero, 1f, out var pushed)) continue;
+            var local = CollisionWorld.TransformCollisionHit_281E50(CollisionWorld.TransformCollisionHit_281E50(tri, GameMath.RigidInverse_18E808(frame)), scale); // 2026-12-08
+            if (!CollisionWorld.SphereTouchesTriangle_27F980(1f, local, Vector3.Zero, out var pushed)) continue; // 2026-12-07
             if (solid)
             {
                 var push = new Vector3(pushed.X * Radii.X, pushed.Y * Radii.Y, pushed.Z * Radii.Z);
@@ -484,14 +484,6 @@ public sealed class Humiliskate : Vehicle
         PartnerSounds()?.Surface_1199D8(GroundSurfaceIndex, GroundSurface, Vel);
     }
 
-    private static CollisionWorld.Triangle Local(in CollisionWorld.Triangle tri, Matrix4x4 m)
-    {
-        var a = GameMath.Transform_18E4F0(m, new Vector4(tri.A, 1f));
-        var b = GameMath.Transform_18E4F0(m, new Vector4(tri.B, 1f));
-        var c = GameMath.Transform_18E4F0(m, new Vector4(tri.C, 1f));
-        return new CollisionWorld.Triangle(new Vector3(a.X, a.Y, a.Z), new Vector3(b.X, b.Y, b.Z), new Vector3(c.X, c.Y, c.Z), b.W, c.W, a.W, tri.Surface);
-    }
-
     private int FindRails_1581F0(List<CollisionWorld.Triangle> tris)
     {
         _railStarts.Clear();
@@ -510,8 +502,8 @@ public sealed class Humiliskate : Vehicle
             if (0.5f < uy || uy < -0.5f) continue;
             float facing = MathF.Abs(Board.M31 * ux + Board.M32 * uy + Board.M33 * uz);
             if (0.707f < facing) continue;
-            var local = Local(Local(tri, inverse), scale);
-            if (!CollisionWorld.SphereTriangle(local, Vector3.Zero, 1f, out _)) continue;
+            var local = CollisionWorld.TransformCollisionHit_281E50(CollisionWorld.TransformCollisionHit_281E50(tri, inverse), scale); // 2026-12-08
+            if (!CollisionWorld.SphereTouchesTriangle_27F980(1f, local, Vector3.Zero, out _)) continue; // 2026-12-07
             var min = Vector3.Min(Vector3.Min(tri.A, tri.B), tri.C);
             var max = Vector3.Max(Vector3.Max(tri.A, tri.B), tri.C);
             var grow = new Vector3(0.01f);
@@ -554,8 +546,9 @@ public sealed class Humiliskate : Vehicle
     {
         if (Owner.SkateBodies_157FC0 is not { } query) return;
         var p = Board.Translation;
-        float r = Reach + 0.1f;
-        var bodies = query(new Vector3(p.X - r, p.Y - r, p.Z - r), new Vector3(p.X + r, p.Y + r, p.Z + r), Other?.Self);
+        Vector3 min = p, max = p; // 2026-12-08
+        CollisionWorld.GrowBox_1FF8F8(GameMath.Ps2Add(Reach, 0.1f), ref min, ref max); // 2026-12-08
+        var bodies = query(min, max, Other?.Self); // 2026-12-08
         for (int i = 0; i < bodies.Count; i++) CollideHulls_157D28(bodies[i], dt);
     }
 
@@ -591,7 +584,9 @@ public sealed class Humiliskate : Vehicle
         push = default;
         normal = default;
         if (!CollisionWorld.Overlap(new Vector3(p.X - r, p.Y - r, p.Z - r), new Vector3(p.X + r, p.Y + r, p.Z + r), hmin, hmax)) return false;
-        if (!HullQueries.EllipsoidHull_1FD178(hull, frame, radii, hullWorld, out push, out normal)) return false;
+        if (!HullQueries.EllipsoidTouchesHull_1FD178(hull, frame, new Vector4(radii, 1f), hullWorld, out var push4, out var normal4)) return false; // 2026-12-07
+        push = new Vector3(push4.X, push4.Y, push4.Z);
+        normal = new Vector3(normal4.X, normal4.Y, normal4.Z);
         var local = Vector3.TransformNormal(push, GameMath.RigidInverse_18E808(frame));
         local *= GameMath.InvLength_11C030(Eps, new Vector4(local, 1f));
         local *= -radii.X;

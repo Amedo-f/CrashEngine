@@ -90,8 +90,7 @@ public sealed partial class AgentLabAgent
             // Amedo 2026-09-30
             if (!EffectSurface(out var surface, out _)) return;
             int index = (int)((flags >> 19) & 0xF);
-            id = surface.SoundAt(index, out float surfaceVolume);
-            if (index < 6) variable = surfaceVolume;
+            id = surface.GetSurfaceSound_2819C8((uint)index, ref variable); // 2026-12-08
             if ((flags & 0x780000) == 0x180000 && OwnCharacter is not null && surface.Id == 10) DoubleFootprint_137988(); // Amedo 2026-09-30
         }
         else

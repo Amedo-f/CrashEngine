@@ -36,19 +36,6 @@ public sealed partial class AgentLabWorld
     internal void MarkOrderDirty() => _orderDirty = true;
 
     // Amedo
-    private readonly Dictionary<(object Model, int Hull), ushort> _ownHullSurfaces = new();
-
-    // Amedo
-    internal ushort OwnHullSurface_1F00A0(object? model, int hull) =>
-        model is not null && _ownHullSurfaces.TryGetValue((model, hull), out var s) ? s : (ushort)0;
-
-    // Amedo
-    internal void SetOwnHullSurface_1F0730(object? model, int hull, ushort surface)
-    {
-        if (model is not null) _ownHullSurfaces[(model, hull)] = surface;
-    }
-
-    // Amedo
     internal void UpdateGlobalInstances_198F90() // 2026-12-04
     {
         if (_global.Count == 0) return;

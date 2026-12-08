@@ -194,9 +194,8 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
         Camera.CharacterVelocity = _ => new Vector4((_bound ?? c).Velocity, 1f); // Amedo
         Camera.CharacterKind = _ => _world.PlayerCharacter?.Kind ?? c.Kind; // Amedo
         Camera.LinkedSecond_15FE98 = () => _world.PlayerCharacter?.Link?.Follower_15FE98() is { } fc && _world.Agents.FirstOrDefault(a => ReferenceEquals(a.OwnCharacter, fc)) is { } fa ? Proxy(fa) : 0u; // Amedo
-        Camera.ObjectAt = obj => obj != 0 && _proxyAgents.TryGetValue(obj, out var pa) ? pa : null; // Amedo
-        Camera.ObjectBodies = (min, max) => world.QueryBodies(min, max, 0xFFFFFFFF, 1, 0x10, null, requireAll: true);
-        Camera.HullSurfaceOf = (owner, part) => owner is AgentLabAgent a ? a.HullSurfaceIndex_1F07D8(part) : 0;
+        Camera.CellAt = obj => obj != 0 && _proxyAgents.TryGetValue(obj, out var pa) ? pa.Cell : null; // Amedo 2026-12-07
+        Camera.ChunkCells = () => _world.Player?.Chunk.Cells_160; // Amedo 2026-12-07
         _inst   = Camera.Alloc(0x160, "crash instance");
         _node   = Camera.Alloc(0x70, "crash node");
         _c      = Camera.Alloc(0x310, "crash controller");

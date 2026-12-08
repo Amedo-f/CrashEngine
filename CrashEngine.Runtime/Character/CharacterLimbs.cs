@@ -71,8 +71,17 @@ public sealed class CharacterLimbs
     public Vector3[] LastPosition { get; private set; } = new Vector3[Crash.Length];
     public Vector3[] LastPush { get; private set; } = new Vector3[Crash.Length];
 
-    public Vector3 Push(CollisionWorld world, CharacterCollision collision, ConvexHull stand, Matrix4x4 game, Vector3 center,
-                        Vector3 disp, float dt, CharacterController? owner = null)
+    // Amedo
+    private static bool LimbCast(TriangleCache cache, Vector3 from, Vector3 to, out Vector3 hit, out Vector3 normal)
+    {
+        normal = default;
+        if (!CollisionWorld.TriangleListRayCast_2928E8(cache, from, to, out _, out hit, out var tri)) return false;
+        var plane = CollisionWorld.TriangleNormal_13E588(tri); // 2026-12-07
+        normal = new Vector3(plane.X, plane.Y, plane.Z); // 2026-12-07
+        return true;
+    }
+
+    public Vector3 Push(ConvexHull stand, Matrix4x4 game, Vector3 center, Vector3 disp, float dt, CharacterController? owner = null) // Amedo 2026-12-08
     {
         if (LastPosition.Length != Parts.Length)
         {
@@ -86,10 +95,10 @@ public sealed class CharacterLimbs
             var pos = PartPosition(part, game) ?? center;
             var d = pos - center;
             var push = Vector3.Zero;
-            if (0f < d.Y && !CharacterCollision.InsideHull(stand, d))
+            if (0f < d.Y && !stand.IsPointInsideHull_2004F0(new Vector4(d, 1f))) // 2026-12-07
             {
                 var from = new Vector3(center.X, pos.Y, center.Z);
-                if (owner?.Triangles2B0 is { } cache && CharacterCollision.LimbCast(cache, from, pos, out var hit, out var n)) // Amedo
+                if (owner?.Triangles2B0 is { } cache && LimbCast(cache, from, pos, out var hit, out var n)) // Amedo
                 {
                     if (GameMath.Dot(pos - from, n) < 0f) n = -n;
                     if (-0.707f < n.Y && n.Y < 0.707f) // Amedo 2026-09-27
@@ -98,8 +107,7 @@ public sealed class CharacterLimbs
                         push = n * -MathF.Sqrt(GameMath.Dot(gap, gap));
                     }
                 }
-                if (owner?.LimbBodies is { } bodies && DynamicCast(bodies(Vector3.Min(from, pos), Vector3.Max(from, pos)), from, pos, owner,
-                                                                   out var body, out var bodyHit, out var bn)) // Amedo 2026-09-27
+                if (owner is not null && DynamicCast(owner, from, pos, out var body, out var bodyHit, out var bn)) // 2026-12-07
                 {
                     if (-0.707f < bn.Y && bn.Y < 0.707f)
                     {
@@ -139,64 +147,22 @@ public sealed class CharacterLimbs
     public Vector3? ExitPosition(int exit, float forward, Matrix4x4 game) => // Amedo 2026-09-27
         PartPosition(new Part(exit, new Vector3(0f, 0f, forward), 1f), game);
 
-    // Amedo 2026-09-27
-    private static bool DynamicCast(IReadOnlyList<CharacterBody> bodies, Vector3 from, Vector3 to, CharacterController owner,
-                                    out object hitOwner, out Vector3 hit, out Vector3 normal)
+    // Amedo 2026-12-07
+    private static bool DynamicCast(CharacterController owner, Vector3 from, Vector3 to, out object hitOwner, out Vector3 hit, out Vector3 normal)
     {
         hitOwner = null!;
         hit = default;
         normal = default;
-        float best = float.PositiveInfinity;
-        foreach (var body in bodies)
-        {
-            foreach (var (hull, m) in body.Parts)
-            {
-                if (!RayHull(hull, m, from, to, out float t, out var n) || !(0f <= t && t <= 1f) || best <= t) continue;
-                best = t;
-                hitOwner = body.Owner;
-                normal = n;
-            }
-        }
-        if (float.IsPositiveInfinity(best)) return false;
-        if (ReferenceEquals(hitOwner, owner.Pushed) || !owner.SolidForClass(hitOwner)) return false; // Amedo 2026-09-30
-        hit = from + (to - from) * best;
-        return true;
-    }
-
-    // Amedo 2026-09-27
-    private static bool RayHull(ConvexHull hull, Matrix4x4 m, Vector3 from, Vector3 to, out float t, out Vector3 normal)
-    {
-        t = 0f;
-        normal = default;
-        if (!Matrix4x4.Invert(m, out var inv)) return false;
-        var a = Vector3.Transform(from, inv);
-        var d = Vector3.Transform(to, inv) - a;
-        float tIn = 0f, tOut = 1f;
-        int face = -1;
-        for (int i = 0; i < hull.Faces.Length; i++)
-        {
-            var f = hull.Faces[i];
-            var n = new Vector3(f.X, f.Y, f.Z);
-            float dist = GameMath.Dot(n, a) + f.W;
-            float denom = GameMath.Dot(n, d);
-            if (denom == 0f)
-            {
-                if (0f < dist) return false;
-                continue;
-            }
-            float ti = -dist / denom;
-            if (denom < 0f)
-            {
-                if (tIn < ti) { tIn = ti; face = i; }
-            }
-            else if (ti < tOut) tOut = ti;
-            if (tOut < tIn) return false;
-        }
-        if (face < 0) return false;
-        t = tIn;
-        var fn = hull.Faces[face];
-        normal = Vector3.TransformNormal(new Vector3(fn.X, fn.Y, fn.Z), m);
-        normal *= GameMath.InverseLength(normal);
+        if (owner.StartQuery?.Invoke(0x14, 1, 0x10, false) is not { } query) return false;
+        var cast = new CollisionWorld.CastOut { WantPoint = true, WantTriangle = true };
+        if (!CollisionWorld.SegmentHitsInstances_281F18(owner.ChunkCells?.Invoke(), new Vector4(from, 1f), new Vector4(to, 1f), query, 0x5A010, ref cast)) return false;
+        if (query.Instance_20 is not { } cell || cell.Owner is not { } found) return false;
+        if (ReferenceEquals(found, owner.Pushed) || owner.Self is { } self && owner.LinkedTo?.Invoke(found, self) == true) return false;
+        if (!owner.SolidForClass(found)) return false;
+        hitOwner = found;
+        hit = new Vector3(cast.Point.X, cast.Point.Y, cast.Point.Z);
+        var plane = CollisionWorld.TriangleNormal_13E588(cast.Triangle);
+        normal = new Vector3(plane.X, plane.Y, plane.Z);
         return true;
     }
 

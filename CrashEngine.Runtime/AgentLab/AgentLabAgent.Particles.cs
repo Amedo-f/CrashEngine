@@ -389,7 +389,7 @@ public sealed partial class AgentLabAgent
             bool surfaced = false, wet = false;
             CollisionWorld.Surface surface = default;
             if (select != 0xFF) surfaced = EffectSurface(out surface, out wet);
-            ushort system = surfaced ? surface.ParticleAt(select) : t.System;
+            ushort system = surfaced ? surface.GetSurfaceParticle_281908((uint)select) : t.System; // 2026-12-08
             var m = Matrix4x4.Identity;
             bool placed = false, onWater = false;
             if (system != 0xFFFF && type == 7)
@@ -427,7 +427,7 @@ public sealed partial class AgentLabAgent
                 float volume = (t.Flags & (1ul << 34)) != 0 ? BitConverter.UInt32BitsToSingle(t.Words[18]) : -1f;
                 if (surfaced)
                 {
-                    if ((t.Flags & (1ul << 58)) == 0 && select < 6) id = surface.SoundAt(select, out volume);
+                    if ((t.Flags & (1ul << 58)) == 0) id = surface.GetSurfaceSound_2819C8((uint)select, ref volume); // 2026-12-08
                     if (type == 7 && !onWater)
                     {
                         placed = true;

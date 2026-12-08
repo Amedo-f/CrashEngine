@@ -17,22 +17,31 @@ public sealed partial class CharacterController
     public Action<object>? WakeBody;
     private readonly List<object> _pushTouched = new();
 
-    private Vector3 Center_13F8C8() => Position + new Vector3(0f, CenterOffset, 0f);
+    // 2026-12-08
+    private Vector3 Center_13F8C8()
+    {
+        var position = Position;
+        position.Y = GameMath.Ps2Add(position.Y, CenterOffset);
+        return position;
+    }
 
     private static bool IsSphere(RigidBody body) => !body.IsBox;
 
     private void Push_134810(float dt)
     {
         if (BodyOf is not { } bodyOf) return;
-        SlideKickCooldown -= dt;
+        const float HoldGap = 0.1f, LeastStick = 0.1f, SlideHitSeconds = 1f;
+        SlideKickCooldown = GameMath.Ps2Sub(SlideKickCooldown, dt); // 2026-12-08
         if (SlideKickCooldown < 0f) SlideKickCooldown = 0f;
-        SpinKickCooldown -= dt;
+        SpinKickCooldown = GameMath.Ps2Sub(SpinKickCooldown, dt); // 2026-12-08
         if (SpinKickCooldown < 0f) SpinKickCooldown = 0f;
         _pushTouched.Clear();
-        foreach (var r in Collision.Solids)
+        var solid = Collision.Solid_20; // Amedo 2026-12-08
+        for (int index = 0; index < solid.Count_1200; index++) // Amedo 2026-12-08
         {
-            if ((r.Flags & CharacterCollision.Dynamic) == 0 || r.Owner is not { } owner || bodyOf(owner) is null) continue;
-            if ((r.Flags & 0x400) != 0) _pushTouched.Add(owner);
+            var r = solid.Contacts_0[index]; // Amedo 2026-12-08
+            if ((r.Kind_10 & ContactKind.Hull) == 0 || r.Instance_8 is not { } owner || bodyOf(owner) is null) continue; // 2026-12-08
+            if ((r.Kind_10 & ContactKind.PushShared) != 0) _pushTouched.Add(owner); // 2026-12-08
         }
         if (!Carrying)
         {
@@ -49,22 +58,24 @@ public sealed partial class CharacterController
             if (Pushed is { } pushed)
             {
                 if (bodyOf(pushed) is not { } body) Pushed = null;
-                else if (_pushTouched.Contains(pushed)) PushDistance = GameMath.Length((body.Position - Center_13F8C8())) + 0.1f;
-                else if (0.1f < MathF.Sqrt(MoveX * MoveX + MoveZ * MoveZ)) PushDistance -= dt;
+                else if (_pushTouched.Contains(pushed))
+                    PushDistance = GameMath.Ps2Add(GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(GameMath.Ps2Sub(body.Position, Center_13F8C8()))), HoldGap); // 2026-12-08
+                else if (LeastStick < GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(new Vector3(MoveX, 0f, MoveZ)))) PushDistance = GameMath.Ps2Sub(PushDistance, dt); // 2026-12-08
             }
             Force_134318();
         }
-        foreach (var r in Collision.Solids)
+        for (int index = 0; index < solid.Count_1200; index++) // Amedo 2026-12-08
         {
-            if ((r.Flags & CharacterCollision.Dynamic) == 0 || r.Owner is not { } owner || bodyOf(owner) is not { } body) continue;
-            if ((r.Flags & 0x200) != 0 && Velocity.Y < 0f) Stand_133990(body);
-            if ((r.Flags & 0x400) == 0) continue;
-            var push = r.Push;
-            if (MotionState is 8 or 12 && SlideKickCooldown == 0f && IsGrounded &&
-                MathF.Abs(push.Y) < 2f * MathF.Sqrt(push.X * push.X + push.Z * push.Z))
+            var r = solid.Contacts_0[index]; // Amedo 2026-12-08
+            if ((r.Kind_10 & ContactKind.Hull) == 0 || r.Instance_8 is not { } owner || bodyOf(owner) is not { } body) continue; // 2026-12-08
+            if ((r.Kind_10 & ContactKind.Marked) != 0 && Velocity.Y < 0f) Stand_133990(body); // 2026-12-08
+            if ((r.Kind_10 & ContactKind.PushShared) == 0) continue; // 2026-12-08
+            var push = new Vector3(r.Point_20.X, r.Point_20.Y, r.Point_20.Z); // 2026-12-08
+            float across = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Mul(push.X, push.X), GameMath.Ps2Mul(push.Z, push.Z))); // 2026-12-08
+            if (MotionState is 8 or 12 && SlideKickCooldown == 0f && IsGrounded && MathF.Abs(push.Y) < GameMath.Ps2Add(across, across)) // 2026-12-08
             {
                 SlideKick_133140(owner, body);
-                SlideKickCooldown = 1f;
+                SlideKickCooldown = SlideHitSeconds;
             }
             else Contact_133360(owner, body, push);
         }

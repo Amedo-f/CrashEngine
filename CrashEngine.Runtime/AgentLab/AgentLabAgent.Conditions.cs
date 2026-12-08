@@ -470,8 +470,9 @@ public sealed partial class AgentLabAgent
         var (bmin, bmax) = TreeBox;
         var mid = new Vector3((bmin.X + bmax.X) * 0.5f, (bmin.Y + bmax.Y) * 0.5f, (bmin.Z + bmax.Z) * 0.5f);
         var move = mid - from;
-        bool hit = LineOfSight_280958(from, ref move, 0x80, PairMask_309D78, Parent28, out var other); // Amedo
-        return !hit || ReferenceEquals(other, slot) ? c.ReturnCheck + c.ReturnCheck : 0f;
+        var query = World.StartQuery(0x80, 1, 0x10, true, this); // 2026-12-07
+        bool hit = LineOfSight_141320(from, ref move, 0x80, query, PairMask_309D78); // 2026-12-07
+        return !hit || ReferenceEquals(HitAgent(query), slot) ? c.ReturnCheck + c.ReturnCheck : 0f; // 2026-12-07
     }
 
     // Amedo
@@ -500,8 +501,9 @@ public sealed partial class AgentLabAgent
         var move = new Vector3(p.X - pos.X, p.Y + height - pos.Y, p.Z - pos.Z);
         var n = move * GameMath.InverseLength(move);
         if (!(c.ReturnCheck < Dot3(dir, n))) return 0f;
-        bool hit = LineOfSight_280958(pos, ref move, 0x80, 0x15B010, Parent28, out var other); // Amedo
-        return !hit || ReferenceEquals(other, player) ? c.ReturnCheck + c.ReturnCheck : 0f;
+        var query = World.StartQuery(0x80, 1, 0x10, true, this); // 2026-12-07
+        bool hit = LineOfSight_141320(pos, ref move, 0x80, query, 0x15B010); // 2026-12-07
+        return !hit || ReferenceEquals(HitAgent(query), player) ? c.ReturnCheck + c.ReturnCheck : 0f; // 2026-12-07
     }
 
     // Amedo

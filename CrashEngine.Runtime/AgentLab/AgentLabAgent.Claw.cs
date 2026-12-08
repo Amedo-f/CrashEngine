@@ -75,7 +75,7 @@ public sealed partial class AgentLabAgent
         if (MathF.Abs(len) <= 5e-05f) return;
         var old = GameMatrix;
         var move = d;
-        LineOfSight_280958(start, ref move, 0x10, 0x15B010);
+        LineOfSight_141320(start, ref move, 0x10, World.StartQuery(0x20, 1, 0x10, true, null), 0x15B010); // 2026-12-07
         float cut = MathF.Sqrt(move.X * move.X + move.Y * move.Y + move.Z * move.Z);
         float k;
         if (MathF.Abs(cut) <= 5e-05f)

@@ -103,6 +103,79 @@ public sealed partial class CollisionWorld
         max = Ps2Add(max, reach);
     }
 
+    // 2026-12-08
+    public static void GrowBoxByVector_1FF820(in Vector3 vector, ref Vector3 min, ref Vector3 max)
+    {
+        float margin = MathF.Abs(vector.X);
+        float y = MathF.Abs(vector.Y);
+        if (margin < y) margin = y;
+        float z = MathF.Abs(vector.Z);
+        if (margin < z) margin = z;
+        GrowBox_1FF8F8(margin, ref min, ref max);
+    }
+
+    // 2026-12-08
+    public static bool BoxContainsRegion_1FF950(in Vector3 boxMin, in Vector3 boxMax, in Vector3 min, in Vector3 max)
+    {
+        for (int axis = 0; axis < 3; axis++)
+            if (min[axis] <= boxMin[axis] || boxMax[axis] <= max[axis]) return false;
+        return true;
+    }
+
+    // 2026-12-07
+    public static void ResetBox_1FF7B8(ref MinMaxBox box)
+    {
+        box.Min.Z = Far;
+        box.Max.X = -Far;
+        box.Min.X = Far;
+        box.Min.Y = Far;
+        box.Min.W = 1f;
+        box.Max.W = 1f;
+        box.Max.Z = -Far;
+        box.Max.Y = -Far;
+    }
+
+    // 2026-12-07
+    public static void MergeBox_1FF718(ref MinMaxBox into, in MinMaxBox box)
+    {
+        if (box.Min.X < into.Min.X) into.Min.X = box.Min.X;
+        if (box.Min.Y < into.Min.Y) into.Min.Y = box.Min.Y;
+        if (box.Min.Z < into.Min.Z) into.Min.Z = box.Min.Z;
+        if (into.Max.X < box.Max.X) into.Max.X = box.Max.X;
+        if (into.Max.Y < box.Max.Y) into.Max.Y = box.Max.Y;
+        if (into.Max.Z < box.Max.Z) into.Max.Z = box.Max.Z;
+    }
+
+    // 2026-12-07
+    public static void GrowBoxByPoint_1FF678(ref MinMaxBox box, in Vector4 point)
+    {
+        if (point.X < box.Min.X) box.Min.X = point.X;
+        if (point.Y < box.Min.Y) box.Min.Y = point.Y;
+        if (point.Z < box.Min.Z) box.Min.Z = point.Z;
+        if (box.Max.X < point.X) box.Max.X = point.X;
+        if (box.Max.Y < point.Y) box.Max.Y = point.Y;
+        if (box.Max.Z < point.Z) box.Max.Z = point.Z;
+    }
+
+    // 2026-12-07
+    public static void TransformBox_1F99E0(ref MinMaxBox box, in Matrix4x4 matrix)
+    {
+        var old = box;
+        ResetBox_1FF7B8(ref box);
+        for (int corner = 0; corner < 8; corner++)
+        {
+            var point = new Vector4((corner & 1) != 0 ? old.Min.X : old.Max.X, (corner & 2) != 0 ? old.Min.Y : old.Max.Y,
+                                    (corner & 4) != 0 ? old.Min.Z : old.Max.Z, 1f);
+            point = Transform_18E4F0(matrix, point);
+            GrowBoxByPoint_1FF678(ref box, point); // Amedo 2026-12-07
+        }
+    }
+
+    // 2026-12-07
+    public static bool BoxesOverlap_1F8620(in MinMaxBox box, in MinMaxBox other) =>
+        !(other.Max.X < box.Min.X || other.Max.Y < box.Min.Y || other.Max.Z < box.Min.Z || box.Max.X < other.Min.X ||
+          box.Max.Y < other.Min.Y || box.Max.Z < other.Min.Z);
+
     // 2026-12-07
     public static float GetBoxReach_1FF878(in Vector3 min, in Vector3 max)
     {

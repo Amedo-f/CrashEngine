@@ -254,7 +254,7 @@ public sealed partial class AgentLabAgent
     private void EndWobble() => _wobble = null;
 
     // 2026-12-07
-    private static uint TurnAboutAxes(ObjectPlace place, int[] angles)
+    private static uint TurnAboutAxes(PlaceTransform place, int[] angles)
     {
         uint turned = place.TurnPlaceAboutX_19A788(angles[0]) != 0 ? 1u : 0u;
         turned |= place.TurnPlaceAboutY_19A840(angles[1]) != 0 ? 1u : 0u;
@@ -292,11 +292,11 @@ public sealed partial class AgentLabAgent
                     break;
                 case 7 when _storedSpace is { } stored:
                     place.SyncRotation();
-                    if (place.TurnTo(ObjectPlace.AsVector(RotationOf(stored)))) MarkMoved_197048(); // Amedo
+                    if (place.TurnTo(PlaceTransform.AsVector(RotationOf(stored)))) MarkMoved_197048(); // Amedo
                     turned = TurnAboutAxes(place, w.Angles);
                     break;
                 default:
-                    turned = place.TurnPlace_19A5B8(ObjectPlace.AsVector(w.Rotation));
+                    turned = place.TurnPlace_19A5B8(PlaceTransform.AsVector(w.Rotation));
                     break;
             }
             ShowPlace(); // Amedo 2026-12-07

@@ -26,4 +26,20 @@ public static class OgiHulls
         var b = ogi.BoundingBox[1];
         return ConvexHull.Box(new Vector3(a.X, a.Y, a.Z), new Vector3(b.X, b.Y, b.Z));
     }
+
+    private static readonly ConditionalWeakTable<PS2AnyOGI, GameOgi> Games = new(); // Amedo 2026-12-07
+
+    // Amedo 2026-12-07
+    public static GameOgi Game(PS2AnyOGI ogi) => Games.GetValue(ogi, o =>
+    {
+        var hulls = Of(o).ToArray();
+        var a = o.BoundingBox[0];
+        var b = o.BoundingBox[1];
+        return new GameOgi
+        {
+            Bounds_20 = new MinMaxBox { Min = new Vector4(a.X, a.Y, a.Z, a.W), Max = new Vector4(b.X, b.Y, b.Z, b.W) },
+            Hulls_84 = hulls,
+            HullJoints_88 = Enumerable.Range(0, hulls.Length).Select(i => (sbyte)Joint(o, i)).ToArray(),
+        };
+    });
 }

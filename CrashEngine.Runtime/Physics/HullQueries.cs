@@ -6,107 +6,195 @@ namespace CrashEngine.Runtime.Physics;
 // Amedo 2026-09-28
 public static class HullQueries
 {
-    private const float Eps = 5e-5f;
-
-    public static float Plane(Vector4 pl, Vector3 p) => pl.X * p.X + pl.Y * p.Y + pl.Z * p.Z + pl.W;
-
-    public static bool SphereHull_1FC818(float r, ConvexHull h, Vector3 p, out Vector3 push)
+    // 2026-12-07
+    public static bool SphereInPlanes_1FC818(float radius, ConvexHull hull, in Vector4 centre, ReadOnlySpan<Vector4> planes, ReadOnlySpan<Vector3> vertices,
+                                            out Vector4 push)
     {
         push = default;
-        int n = h.Faces.Length;
-        Span<float> d = n <= 64 ? stackalloc float[n] : new float[n];
-        for (int i = 0; i < n; i++)
+        int count = hull.Faces.Length;
+        Span<float> distances = stackalloc float[64];
+        for (int index = 0; index < count; index++)
         {
-            d[i] = Plane(h.Faces[i], p);
-            if (r < d[i]) return false;
+            float distance = Side(planes[index], centre);
+            distances[index] = distance;
+            if (radius < distance) return false;
         }
+
         int scanned = 0, deepest = -1;
         float most = -1e30f;
-        while (scanned < n && d[scanned] <= 0f)
+        if (count != 0 && 0f >= distances[0])
         {
-            if (most < d[scanned]) { most = d[scanned]; deepest = scanned; }
-            scanned++;
+            while (true)
+            {
+                float distance = distances[scanned];
+                if (most < distance)
+                {
+                    deepest = scanned;
+                    most = distance;
+                }
+                scanned++;
+                if (scanned >= count || !(0f >= distances[scanned])) break;
+            }
         }
-        if (scanned == n && deepest >= 0)
+        if (scanned == count && deepest >= 0)
         {
-            var f = h.Faces[deepest];
-            push = new Vector3(f.X, f.Y, f.Z) * (r - most);
+            var plane = planes[deepest];
+            float depth = GameMath.Ps2Sub(radius, most);
+            push = new Vector4(GameMath.Ps2Mul(plane.X, depth), GameMath.Ps2Mul(plane.Y, depth), GameMath.Ps2Mul(plane.Z, depth), 1f);
             return true;
         }
-        for (int i = 0; i < n; i++)
+
+        for (int index = 0; index < count; index++)
         {
-            if (!(0f < d[i]) || i >= h.FaceStart.Length) continue;
-            int start = h.FaceStart[i];
-            int count = start < h.FaceVerts.Length ? h.FaceVerts[start] : 0;
-            var nrm = new Vector3(h.Faces[i].X, h.Faces[i].Y, h.Faces[i].Z);
-            int j = 0;
-            for (; j < count; j++)
+            if (!(0f < distances[index])) continue;
+            int start = hull.FaceStart[index];
+            int corners = hull.FaceVerts[start];
+            var normal = planes[index];
+            int corner = 0;
+            for (; corner < corners; corner++)
             {
-                var va = h.Points[h.FaceVerts[start + 1 + j]];
-                var vb = h.Points[h.FaceVerts[j == count - 1 ? start + 1 : start + 2 + j]];
-                if (0f < Plane(GameMath.PlaneFromTriangle_185DC0(va, vb, va + nrm), p)) break;
+                var first = vertices[hull.FaceVerts[start + 1 + corner]];
+                var second = vertices[hull.FaceVerts[corner != corners - 1 ? start + 2 + corner : start + 1]];
+                var raised = new Vector4(GameMath.Ps2Add(first.X, normal.X), GameMath.Ps2Add(first.Y, normal.Y), GameMath.Ps2Add(first.Z, normal.Z), 1f);
+                var edgePlane = GameMath.PlaneFromTriangle_185DC0(new Vector4(first, 1f), new Vector4(second, 1f), raised);
+                if (0f < Side(edgePlane, centre)) break;
             }
-            if (j == count)
+            if (corner == corners)
             {
-                push = nrm * (r - d[i]);
+                float depth = GameMath.Ps2Sub(radius, distances[index]);
+                push = new Vector4(GameMath.Ps2Mul(normal.X, depth), GameMath.Ps2Mul(normal.Y, depth), GameMath.Ps2Mul(normal.Z, depth), 1f);
                 return true;
             }
         }
-        float r2 = r * r, bestEdge = r2;
-        int edge = -1;
-        for (int e = 0; e < h.Edges.Length; e++)
+
+        var at = new Vector3(centre.X, centre.Y, centre.Z);
+        float best = GameMath.Ps2Mul(radius, radius);
+        int nearest = -1;
+        for (int edge = 0; edge < hull.Edges.Length; edge++)
         {
-            var va = h.Points[h.Edges[e].Item1];
-            var vb = h.Points[h.Edges[e].Item2];
-            var dir = (vb - va) * GameMath.InverseLength(vb - va);
-            float pd = GameMath.Dot(p, dir);
-            if (!((pd - GameMath.Dot(va, dir)) * (pd - GameMath.Dot(vb, dir)) < 0f)) continue;
-            var t = va - p;
-            var perp = t - dir * GameMath.Dot(t, dir);
-            float dd = GameMath.LengthSquared(perp);
-            if (dd < bestEdge) { bestEdge = dd; edge = e; }
+            var a = vertices[hull.Edges[edge].A];
+            var b = vertices[hull.Edges[edge].B];
+            var along = EdgeUnit(a, b);
+            float centreAlong = GameMath.Ps2Dot(at, along);
+            float fromA = GameMath.Ps2Sub(centreAlong, GameMath.Ps2Dot(a, along));
+            if (!(GameMath.Ps2Mul(fromA, GameMath.Ps2Sub(centreAlong, GameMath.Ps2Dot(b, along))) < 0f)) continue;
+            var across = Across(a, at, along);
+            float squared = GameMath.LengthSquared_18AE00(across);
+            if (squared >= best) continue;
+            nearest = edge;
+            best = squared;
         }
-        if (edge != -1)
+        if (nearest != -1)
         {
-            var va = h.Points[h.Edges[edge].Item1];
-            var vb = h.Points[h.Edges[edge].Item2];
-            var dir = (vb - va) * GameMath.InverseLength(vb - va);
-            var t = va - p;
-            var perp = t - dir * GameMath.Dot(t, dir);
-            push = perp * GameMath.InverseLength(perp) * (MathF.Sqrt(bestEdge) - r);
+            var a = vertices[hull.Edges[nearest].A];
+            var along = EdgeUnit(a, vertices[hull.Edges[nearest].B]);
+            var across = Across(a, at, along);
+            float inverse = GameMath.InvLength_11C030(LengthEpsilon, across.X, across.Y, across.Z);
+            float gap = GameMath.Ps2Sub(GameMath.Ps2Sqrt(best), radius);
+            push = new Vector4(GameMath.Ps2Mul(GameMath.Ps2Mul(across.X, inverse), gap), GameMath.Ps2Mul(GameMath.Ps2Mul(across.Y, inverse), gap),
+                               GameMath.Ps2Mul(GameMath.Ps2Mul(across.Z, inverse), gap), 1f);
             return true;
         }
-        float bestVertex = r2;
-        int vertex = -1;
-        for (int v = 0; v < h.Points.Length; v++)
+
+        best = GameMath.Ps2Mul(radius, radius);
+        for (int vertex = 0; vertex < hull.Points.Length; vertex++)
         {
-            float dd = GameMath.LengthSquared((h.Points[v] - p));
-            if (dd < bestVertex) { bestVertex = dd; vertex = v; }
+            var v = vertices[vertex];
+            float x = GameMath.Ps2Sub(v.X, at.X), y = GameMath.Ps2Sub(v.Y, at.Y), z = GameMath.Ps2Sub(v.Z, at.Z);
+            float squared = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(x, x), GameMath.Ps2Mul(y, y)), GameMath.Ps2Mul(z, z));
+            if (squared < best)
+            {
+                nearest = vertex;
+                best = squared;
+            }
         }
-        if (vertex == -1) return false;
-        var away = p - h.Points[vertex];
-        push = away * GameMath.InverseLength(away) * (r - MathF.Sqrt(bestVertex));
+        if (nearest == -1) return false;
+        var corner3 = vertices[nearest];
+        var away = new Vector3(GameMath.Ps2Sub(at.X, corner3.X), GameMath.Ps2Sub(at.Y, corner3.Y), GameMath.Ps2Sub(at.Z, corner3.Z));
+        float scale = GameMath.InvLength_11C030(LengthEpsilon, away.X, away.Y, away.Z);
+        float reach = GameMath.Ps2Sub(radius, GameMath.Ps2Sqrt(best));
+        push = new Vector4(GameMath.Ps2Mul(GameMath.Ps2Mul(away.X, scale), reach), GameMath.Ps2Mul(GameMath.Ps2Mul(away.Y, scale), reach),
+                           GameMath.Ps2Mul(GameMath.Ps2Mul(away.Z, scale), reach), 1f);
         return true;
     }
+
+    private static Vector3 EdgeUnit(in Vector3 a, in Vector3 b)
+    {
+        var d = new Vector3(GameMath.Ps2Sub(b.X, a.X), GameMath.Ps2Sub(b.Y, a.Y), GameMath.Ps2Sub(b.Z, a.Z));
+        float inverse = GameMath.InvLength_11C030(LengthEpsilon, d.X, d.Y, d.Z);
+        return new Vector3(GameMath.Ps2Mul(d.X, inverse), GameMath.Ps2Mul(d.Y, inverse), GameMath.Ps2Mul(d.Z, inverse));
+    }
+
+    private static Vector3 Across(in Vector3 a, in Vector3 centre, in Vector3 along)
+    {
+        var toA = new Vector3(GameMath.Ps2Sub(a.X, centre.X), GameMath.Ps2Sub(a.Y, centre.Y), GameMath.Ps2Sub(a.Z, centre.Z));
+        float share = GameMath.Ps2Dot(toA, along);
+        return new Vector3(GameMath.Ps2Sub(toA.X, GameMath.Ps2Mul(along.X, share)), GameMath.Ps2Sub(toA.Y, GameMath.Ps2Mul(along.Y, share)),
+                           GameMath.Ps2Sub(toA.Z, GameMath.Ps2Mul(along.Z, share)));
+    }
+
+    [ThreadStatic] private static Vector3[]? _unitVertices;
+    [ThreadStatic] private static Vector4[]? _unitPlanes;
+
+    // 2026-12-07
+    public static bool EllipsoidTouchesHull_1FD178(ConvexHull hull, in Matrix4x4 matrix, in Vector4 radii, in Matrix4x4 hullMatrix, out Vector4 push,
+                                                  out Vector4 normal)
+    {
+        normal = default;
+        var local = GameMath.Mul_18E5A0(hullMatrix, GameMath.RigidInverse_18E808(matrix));
+        var unscale = Matrix4x4.Identity;
+        unscale.M11 = GameMath.Ps2Div(1f, radii.X);
+        unscale.M22 = GameMath.Ps2Div(1f, radii.Y);
+        unscale.M33 = GameMath.Ps2Div(1f, radii.Z);
+        var unit = GameMath.Mul_18E5A0(local, unscale);
+        var vertices = _unitVertices ??= new Vector3[64];
+        var planes = _unitPlanes ??= new Vector4[64];
+        for (int index = 0; index < hull.Points.Length; index++)
+        {
+            var moved = GameMath.Transform_18E4F0(unit, new Vector4(hull.Points[index], 1f));
+            vertices[index] = new Vector3(moved.X, moved.Y, moved.Z);
+        }
+        for (int index = 0; index < hull.Faces.Length; index++)
+        {
+            int face = hull.FaceStart[index];
+            planes[index] = PlaneFrom3_18D0A0(vertices[hull.FaceVerts[face + 1]], vertices[hull.FaceVerts[face + 2]], vertices[hull.FaceVerts[face + 3]]);
+        }
+        if (!SphereInPlanes_1FC818(1f, hull, new Vector4(0f, 0f, 0f, 1f), planes.AsSpan(0, hull.Faces.Length), vertices.AsSpan(0, hull.Points.Length), out push))
+            return false;
+
+        normal = push;
+        push = new Vector4(GameMath.Ps2Mul(push.X, radii.X), GameMath.Ps2Mul(push.Y, radii.Y), GameMath.Ps2Mul(push.Z, radii.Z), push.W);
+        normal = new Vector4(GameMath.Ps2Div(normal.X, radii.X), GameMath.Ps2Div(normal.Y, radii.Y), GameMath.Ps2Div(normal.Z, radii.Z), normal.W);
+        push = GameMath.Rotate3_18E4B8(matrix, push);
+        normal = GameMath.Rotate3_18E4B8(matrix, normal);
+        float inverse = GameMath.InvLength_11C030(LengthEpsilon, normal.X, normal.Y, normal.Z);
+        normal = new Vector4(GameMath.Ps2Mul(normal.X, inverse), GameMath.Ps2Mul(normal.Y, inverse), GameMath.Ps2Mul(normal.Z, inverse), normal.W);
+        return true;
+    }
+
+    // 2026-12-07
+    public static bool SphereInHull_200890(float radius, ConvexHull hull, in Vector4 centre, out Vector4 push) =>
+        SphereInPlanes_1FC818(radius, hull, centre, hull.Faces, hull.Points, out push);
 
     // Amedo 2026-09-30
     public static bool SphereBox_1F8988(float r, in Vector3 min, in Vector3 max, in Vector3 c, out Vector3 push)
     {
         push = Vector3.Zero;
-        if (c.X < min.X - r || max.X + r < c.X || c.Y < min.Y - r || max.Y + r < c.Y || c.Z < min.Z - r || max.Z + r < c.Z) return false;
+        if (c.X < GameMath.Ps2Sub(min.X, r) || GameMath.Ps2Add(max.X, r) < c.X || c.Y < GameMath.Ps2Sub(min.Y, r) || GameMath.Ps2Add(max.Y, r) < c.Y // 2026-12-07
+            || c.Z < GameMath.Ps2Sub(min.Z, r) || GameMath.Ps2Add(max.Z, r) < c.Z) return false;
         bool o0 = false, o1 = false, o2 = false, o3 = false, o4 = false, o5 = false;
         int count = 0, face = -1;
         float best = -1e30f;
         for (int i = 0; i < 6; i++)
         {
-            float d = i switch
+            float d = i switch // 2026-12-07
             {
-                0 => min.X - c.X,
-                1 => c.X - max.X,
-                2 => min.Y - c.Y,
-                3 => c.Y - max.Y,
-                4 => min.Z - c.Z,
-                _ => c.Z - max.Z,
+                0 => GameMath.Ps2Sub(min.X, c.X),
+                1 => GameMath.Ps2Sub(c.X, max.X),
+                2 => GameMath.Ps2Sub(min.Y, c.Y),
+                3 => GameMath.Ps2Sub(c.Y, max.Y),
+                4 => GameMath.Ps2Sub(min.Z, c.Z),
+                _ => GameMath.Ps2Sub(c.Z, max.Z),
             };
             bool outside = 0f < d;
             switch (i)
@@ -127,34 +215,39 @@ public static class HullQueries
         }
         if (count == 0)
         {
+            float down = GameMath.Ps2Sub(best, r), up = GameMath.Ps2Sub(r, best); // 2026-12-07
             switch (face)
             {
-                case 0: push = new Vector3(best - r, 0f, 0f); break;
-                case 1: push = new Vector3(r - best, 0f, 0f); break;
-                case 2: push = new Vector3(0f, best - r, 0f); break;
-                case 3: push = new Vector3(0f, r - best, 0f); break;
-                case 4: push = new Vector3(0f, 0f, best - r); break;
-                case 5: push = new Vector3(0f, 0f, r - best); break;
+                case 0: push = new Vector3(down, 0f, 0f); break;
+                case 1: push = new Vector3(up, 0f, 0f); break;
+                case 2: push = new Vector3(0f, down, 0f); break;
+                case 3: push = new Vector3(0f, up, 0f); break;
+                case 4: push = new Vector3(0f, 0f, down); break;
+                case 5: push = new Vector3(0f, 0f, up); break;
             }
             return true;
         }
         if (count == 1)
         {
-            if (o0) push = new Vector3(min.X - r - c.X, 0f, 0f);
-            else if (o1) push = new Vector3(max.X + r - c.X, 0f, 0f);
-            else if (o2) push = new Vector3(0f, min.Y - r - c.Y, 0f);
-            else if (o3) push = new Vector3(0f, max.Y + r - c.Y, 0f);
-            else if (o4) push = new Vector3(0f, 0f, min.Z - r - c.Z);
-            else if (o5) push = new Vector3(0f, 0f, max.Z + r - c.Z);
+            // 2026-12-07
+            if (o0) push = new Vector3(GameMath.Ps2Sub(GameMath.Ps2Sub(min.X, r), c.X), 0f, 0f);
+            else if (o1) push = new Vector3(GameMath.Ps2Sub(GameMath.Ps2Add(max.X, r), c.X), 0f, 0f);
+            else if (o2) push = new Vector3(0f, GameMath.Ps2Sub(GameMath.Ps2Sub(min.Y, r), c.Y), 0f);
+            else if (o3) push = new Vector3(0f, GameMath.Ps2Sub(GameMath.Ps2Add(max.Y, r), c.Y), 0f);
+            else if (o4) push = new Vector3(0f, 0f, GameMath.Ps2Sub(GameMath.Ps2Sub(min.Z, r), c.Z));
+            else if (o5) push = new Vector3(0f, 0f, GameMath.Ps2Sub(GameMath.Ps2Add(max.Z, r), c.Z));
             return true;
         }
+        float rr = GameMath.Ps2Mul(r, r); // 2026-12-07
         var q = new Vector3(o0 ? min.X : max.X, o2 ? min.Y : max.Y, o4 ? min.Z : max.Z);
         if (count != 2)
         {
-            var v = c - q;
-            float d2 = GameMath.LengthSquared(v);
-            if (!(d2 < r * r)) return false;
-            push = v * GameMath.InverseLength(v) * (r - MathF.Sqrt(d2));
+            // 2026-12-07
+            var v = GameMath.Ps2Sub(c, q);
+            float d2 = GameMath.LengthSquared_18AE00(v);
+            if (!(d2 < rr)) return false;
+            float depth = GameMath.Ps2Sub(r, GameMath.Ps2Sqrt(d2));
+            push = GameMath.Ps2Mul(GameMath.Ps2Mul(v, GameMath.InverseLength(v)), depth);
             return true;
         }
         Vector3 axis;
@@ -173,11 +266,14 @@ public static class HullQueries
             q.Z = min.Z;
             axis = Vector3.UnitZ;
         }
-        var e = q - c;
-        var w = e - axis * GameMath.Dot(e, axis);
-        float w2 = GameMath.LengthSquared(w);
-        if (!(w2 < r * r)) return false;
-        push = w * GameMath.InverseLength(w) * (MathF.Sqrt(w2) - r);
+        // 2026-12-07
+        var e = GameMath.Ps2Sub(q, c);
+        float share = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(e.X, axis.X), GameMath.Ps2Mul(e.Y, axis.Y)), GameMath.Ps2Mul(e.Z, axis.Z));
+        var w = GameMath.Ps2Sub(e, GameMath.Ps2Mul(axis, share));
+        float w2 = GameMath.LengthSquared_18AE00(w);
+        if (!(w2 < rr)) return false;
+        float gap = GameMath.Ps2Sub(GameMath.Ps2Sqrt(w2), r);
+        push = GameMath.Ps2Mul(GameMath.Ps2Mul(w, GameMath.InverseLength(w)), gap);
         return true;
     }
 
@@ -203,82 +299,69 @@ public static class HullQueries
         return 5e-5f < len; // 2026-12-07
     }
 
-    [ThreadStatic] private static ConvexHull? _unitSpace;
+    private const float PlaneTolerance = 5e-05f;
+    private const float LengthEpsilon = 2.4999998e-09f;
 
-    // Amedo 2026-10-05
-    public static bool EllipsoidHull_1FD178(ConvexHull h, Matrix4x4 frame, Vector3 radii, Matrix4x4 hullWorld, out Vector3 push) =>
-        EllipsoidHull_1FD178(h, frame, radii, hullWorld, out push, out _);
-
-    // Amedo
-    public static bool EllipsoidHull_1FD178(ConvexHull h, Matrix4x4 frame, Vector3 radii, Matrix4x4 hullWorld, out Vector3 push, out Vector3 normal)
+    // 2026-12-07
+    public static bool HullRayCast_1FC470(ConvexHull hull, in Matrix4x4 matrix, in Vector4 start, in Vector4 end, out float share, bool wantHit,
+                                         out CollisionWorld.Triangle hit)
     {
-        push = default;
-        normal = default;
-        var inverse = GameMath.RigidInverse_18E808(frame);
-        var scale = Matrix4x4.Identity;
-        scale.M11 = 1f / radii.X;
-        scale.M22 = 1f / radii.Y;
-        scale.M33 = 1f / radii.Z;
-        var m = hullWorld * inverse * scale;
-        var u = _unitSpace ??= new ConvexHull();
-        if (u.Points.Length != h.Points.Length) u.Points = new Vector3[h.Points.Length];
-        if (u.Faces.Length != h.Faces.Length) u.Faces = new Vector4[h.Faces.Length];
-        for (int i = 0; i < h.Points.Length; i++) u.Points[i] = Vector3.Transform(h.Points[i], m);
-        for (int i = 0; i < h.Faces.Length; i++)
+        share = 0f;
+        hit = default;
+        var inverse = GameMath.RigidInverse_18E808(matrix);
+        var from = GameMath.Transform_18E4F0(inverse, start);
+        var to = GameMath.Transform_18E4F0(inverse, end);
+        bool inside = true;
+        foreach (var plane in hull.Faces)
         {
-            int k = i < h.FaceStart.Length ? h.FaceStart[i] : 0;
-            if (k + 3 >= h.FaceVerts.Length) { u.Faces[i] = h.Faces[i]; continue; }
-            u.Faces[i] = PlaneFrom3_18D0A0(u.Points[h.FaceVerts[k + 1]], u.Points[h.FaceVerts[k + 2]], u.Points[h.FaceVerts[k + 3]]);
+            float fromSide = Side(plane, from), toSide = Side(plane, to);
+            if (PlaneTolerance < fromSide && PlaneTolerance < toSide) return false;
+            if (-PlaneTolerance < fromSide) inside = false;
         }
-        u.Edges = h.Edges;
-        u.FaceStart = h.FaceStart;
-        u.FaceVerts = h.FaceVerts;
-        if (!SphereHull_1FC818(1f, u, Vector3.Zero, out var p)) return false;
-        push = Vector3.TransformNormal(p * radii, frame);
-        normal = Vector3.TransformNormal(p / radii, frame);
-        normal *= GameMath.InverseLength(normal);
+        if (inside) return false;
+
+        int entryFace = -1;
+        float enter = 0f, leave = 1f;
+        var from3 = new Vector3(from.X, from.Y, from.Z);
+        var to3 = new Vector3(to.X, to.Y, to.Z);
+        for (int index = 0; index < hull.Faces.Length; index++)
+        {
+            var plane = hull.Faces[index];
+            bool fromOutside = PlaneTolerance < Side(plane, from3), toOutside = PlaneTolerance < Side(plane, to3);
+            if (fromOutside)
+            {
+                if (toOutside) return false;
+                float along = Clip_1FC378(plane, from3, to3, out var crossing);
+                enter = GameMath.Ps2Add(enter, GameMath.Ps2Mul(GameMath.Ps2Sub(leave, enter), along));
+                entryFace = index;
+                from3 = crossing;
+            }
+            else if (toOutside)
+            {
+                float along = Clip_1FC378(plane, from3, to3, out var crossing);
+                leave = GameMath.Ps2Add(enter, GameMath.Ps2Mul(GameMath.Ps2Sub(leave, enter), along));
+                to3 = crossing;
+            }
+        }
+        if (entryFace == -1) return false;
+
+        share = enter;
+        if (wantHit)
+        {
+            int face = hull.FaceStart[entryFace];
+            var first = GameMath.Transform_18E4F0(matrix, new Vector4(hull.Points[hull.FaceVerts[face + 1]], 1f));
+            var second = GameMath.Transform_18E4F0(matrix, new Vector4(hull.Points[hull.FaceVerts[face + 2]], 1f));
+            var third = GameMath.Transform_18E4F0(matrix, new Vector4(hull.Points[hull.FaceVerts[face + 3]], 1f));
+            hit = CollisionWorld.MakeCollisionHit_281EB0(first, second, third) with { Surface = hull.Surface }; // 2026-12-08
+        }
         return true;
     }
 
-    public static bool SegmentHull_1FC470(ConvexHull h, Vector3 a, Vector3 b, out float t)
-    {
-        t = 0f;
-        bool startInside = true;
-        foreach (var pl in h.Faces)
-        {
-            float d0 = Plane(pl, a);
-            if (Eps < d0 && Eps < Plane(pl, b)) return false;
-            if (-Eps < d0) startInside = false;
-        }
-        if (startInside) return false;
-        var e0 = a;
-        var e1 = b;
-        float t0 = 0f, t1 = 1f;
-        int enter = -1;
-        for (int i = 0; i < h.Faces.Length; i++)
-        {
-            var pl = h.Faces[i];
-            bool endOut = Eps < Plane(pl, e1);
-            if (Plane(pl, e0) <= Eps)
-            {
-                if (!endOut) continue;
-                float f = Clip_1FC378(pl, e0, e1, out var q);
-                e1 = q;
-                t1 = t0 + (t1 - t0) * f;
-            }
-            else
-            {
-                if (endOut) return false;
-                float f = Clip_1FC378(pl, e0, e1, out var q);
-                e0 = q;
-                t0 = t0 + (t1 - t0) * f;
-                enter = i;
-            }
-        }
-        if (enter == -1) return false;
-        t = t0;
-        return true;
-    }
+    private static float Side(in Vector4 plane, in Vector4 point) =>
+        GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(plane.X, point.X), GameMath.Ps2Mul(plane.Y, point.Y)), GameMath.Ps2Mul(plane.Z, point.Z)), plane.W);
+
+    private static float Side(in Vector4 plane, in Vector3 point) =>
+        GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(plane.X, point.X), GameMath.Ps2Mul(plane.Y, point.Y)), GameMath.Ps2Mul(plane.Z, point.Z)), plane.W);
 
     public static float Clip_1FC378(in Vector4 pl, in Vector3 a, in Vector3 b, out Vector3 q)
     {
@@ -288,23 +371,5 @@ public static class HullQueries
         float f = GameMath.Ps2Div(-side, GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(pl.X, dx), GameMath.Ps2Mul(pl.Y, dy)), GameMath.Ps2Mul(pl.Z, dz)));
         q = new Vector3(GameMath.Ps2Add(a.X, GameMath.Ps2Mul(dx, f)), GameMath.Ps2Add(a.Y, GameMath.Ps2Mul(dy, f)), GameMath.Ps2Add(a.Z, GameMath.Ps2Mul(dz, f)));
         return f;
-    }
-
-    public static float SegmentBodies_1F1740(IEnumerable<Character.CharacterBody> bodies, Vector3 a, Vector3 b) => SegmentBodies_1F1740(bodies, a, b, out _); // Amedo
-
-    // Amedo
-    public static float SegmentBodies_1F1740(IEnumerable<Character.CharacterBody> bodies, Vector3 a, Vector3 b, out Character.CharacterBody? hit)
-    {
-        float best = 1e30f;
-        hit = null;
-        foreach (var body in bodies)
-            foreach (var (hull, world) in body.Parts)
-            {
-                if (!Matrix4x4.Invert(world, out var inv)) continue;
-                if (!SegmentHull_1FC470(hull, Vector3.Transform(a, inv), Vector3.Transform(b, inv), out float t) || !(t < best)) continue;
-                best = t;
-                hit = body;
-            }
-        return best;
     }
 }

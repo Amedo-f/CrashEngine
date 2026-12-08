@@ -1,4 +1,3 @@
-using System.Numerics;
 using Twinsanity.TwinsanityInterchange.Enumerations;
 using Twinsanity.TwinsanityInterchange.Implementations.Base;
 using Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code.AgentLab;
@@ -78,30 +77,5 @@ public sealed partial class AgentLabWorld
         foreach (var kv in seq.BehaviourPacks)
             if (kv.Key == id) return kv.Value.Commands;
         return null;
-    }
-
-    public AgentLabAgent? SegmentAgents_1E9168(Vector3 a, Vector3 b, uint mask, AgentLabAgent self, AgentLabAgent? parent, ref float best)
-    {
-        var qmin = Vector3.Min(a, b);
-        var qmax = Vector3.Max(a, b);
-        var chunk = ChunkOf(self);
-        AgentLabAgent? hit = null;
-        foreach (var o in Agents)
-        {
-            if (ReferenceEquals(o, self) || ReferenceEquals(o, parent) || o.Destroyed || !o.Entity.Active || !ReferenceEquals(o.Chunk, chunk)) continue;
-            if ((o.AgentFlags & 1) != 0 || (o.ComponentMask & mask) == 0 || (o.AgentFlags & 0x10) == 0) continue;
-            var (bmin, bmax) = o.TreeBox;
-            if (!Physics.CollisionWorld.Overlap(qmin, qmax, bmin, bmax) || o.Body() is not { } body) continue;
-            float near = 1e30f;
-            foreach (var (hull, m) in body.Parts)
-            {
-                if (!Matrix4x4.Invert(m, out var inv)) continue;
-                if (Physics.HullQueries.SegmentHull_1FC470(hull, Vector3.Transform(a, inv), Vector3.Transform(b, inv), out float t) && t < near) near = t;
-            }
-            if (near == 1e30f || best <= near) continue;
-            best = near;
-            hit = o;
-        }
-        return hit;
     }
 }

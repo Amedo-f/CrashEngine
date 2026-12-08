@@ -83,7 +83,7 @@ public sealed partial class AgentLabAgent
     {
         var from = GamePosition + new Vector3(0f, 0.9f, 0f);
         var move = new Vector3(0f, -1f, 0f);
-        bool hit = RayMove(from, ref move, 0x40, 0x2000, 0x10, 1, _crateHits, 1);
+        bool hit = RayMove(from, ref move, 0x20, _crateHits); // 2026-12-07
         _crateOnGround = hit && _crateHits.Count == 0;
         if (hit) AgentFlags &= ~0x1000u; // Amedo
     }
@@ -113,7 +113,7 @@ public sealed partial class AgentLabAgent
         if (0f <= _crateVy) _crateFalling = true;
         else
         {
-            hit = RayMove(pos, ref move, 0x40, 0x2000, 0x10, 1, _crateHits, 1);
+            hit = RayMove(pos, ref move, 1, _crateHits); // 2026-12-07
             if (_crateHits.Count > 0)
             {
                 var below = _crateHits[0];
@@ -140,33 +140,14 @@ public sealed partial class AgentLabAgent
         return !hit;
     }
 
-    private bool RayMove(Vector3 pos, ref Vector3 move, uint worldMask, uint mask, uint require, uint exclude, List<AgentLabAgent> hits, int cap)
+    // 2026-12-07
+    private bool RayMove(Vector3 pos, ref Vector3 move, int most, List<AgentLabAgent> hits)
     {
+        var query = World.StartQuery(most, 1, 0x10, true, this);
+        bool hit = LineOfSight_141320(pos, ref move, 0x40, query, 0x2000);
         hits.Clear();
-        if (Tiny(move))
-        {
-            move = Vector3.Zero;
-            return false;
-        }
-        bool hit = false;
-        if (Chunk.Collision is { } world && world.SegmentCast(pos, pos + move, worldMask, out var h)) // Amedo 2026-09-28
-        {
-            move = h.Point - pos;
-            hit = true;
-        }
-        if (Tiny(move))
-        {
-            move = Vector3.Zero;
-            return hit;
-        }
-        float t = SegmentQuery(pos, pos + move, mask, require, exclude, hits, cap);
-        if (0f <= t && t <= 1f)
-        {
-            move *= t;
-            hit = true;
-        }
+        for (int k = 0; k < query.Count_4; k++)
+            if (query.Results_0[k] is AgentCell { Agent: var a } && !a.Destroyed && a.Entity.Active) hits.Add(a); // Amedo 2026-12-07
         return hit;
     }
-
-    private static bool Tiny(Vector3 v) => MathF.Abs(v.X) <= 5e-5f && MathF.Abs(v.Y) <= 5e-5f && MathF.Abs(v.Z) <= 5e-5f;
 }

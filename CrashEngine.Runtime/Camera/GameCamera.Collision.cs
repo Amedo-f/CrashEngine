@@ -1,6 +1,8 @@
 using System.Numerics;
+using CrashEngine.Runtime.AgentLab;
 using CrashEngine.Runtime.Physics;
 using CrashEngine.Core;
+using static CrashEngine.Core.GameMath;
 
 namespace CrashEngine.Runtime.Camera;
 
@@ -15,9 +17,10 @@ public sealed partial class GameCamera
     public bool Segment_281ED8(Vector4 from, Vector4 to, uint mask, out Vector4 hitPoint)
     {
         hitPoint = to;
-        if (Collision is not { } world) { Missing("camera collision world"); return false; }
-        if (!world.SegmentCast(P3(from), P3(to), mask, out var hit)) return false;
-        hitPoint = new Vector4(hit.Point, 1f);
+        if (Collision is null) { Missing("camera collision world"); return false; }
+        var cast = new CollisionWorld.CastOut { WantPoint = true }; // 2026-12-07
+        if (!CollisionWorld.GetCollisionCheck_281ED8(Collision, from, to, mask, ref cast)) return false; // 2026-12-07
+        hitPoint = cast.Point; // 2026-12-07
         return true;
     }
 
@@ -25,30 +28,17 @@ public sealed partial class GameCamera
     {
         uint mask = losMask ? 0x80u : 0x20u;
         if (!objects) return Segment_281ED8(from, to, mask, out hitPoint);
-        return SegmentHitsAnything_281408(y, from, to, mask, out hitPoint); // Amedo
+        hitPoint = to; // 2026-12-07
+        var query = _query.Start(0x10, 1, 0x10, true); // 2026-12-07
+        if (CellAt?.Invoke(M.U(y + 0x3F0)) is { } second) query.Skipped_1C = second; // 2026-12-07
+        var cast = new CollisionWorld.CastOut { WantShare = true, WantPoint = true }; // 2026-12-07
+        if (!CollisionWorld.SegmentHitsAnything_281408(Collision, ChunkCells?.Invoke(), from, to, mask, query, 0xFFFFFFFF, ref cast)) return false; // 2026-12-07
+        hitPoint = cast.Point; // 2026-12-07
+        return true;
     }
 
-    // Amedo
-    private bool SegmentHitsAnything_281408(uint y, Vector4 from, Vector4 to, uint mask, out Vector4 hitPoint)
-    {
-        hitPoint = to;
-        if (Collision is not { } world) { Missing("camera collision world"); return false; }
-        var end = to;
-        bool hit = world.SegmentCast(P3(from), P3(to), mask, out var h);
-        if (hit)
-        {
-            hitPoint = new Vector4(h.Point, 1f);
-            if (!(0f < h.T)) return true;
-            end = from * h.T + to * (1f - h.T);
-            end.W = 1f;
-        }
-        if (SegmentObjects_281F18(from, end, out var stop, ObjectAt?.Invoke(M.U(y + 0x3F0))))
-        {
-            hitPoint = stop;
-            return true;
-        }
-        return hit;
-    }
+    public Func<InstanceCell?[]?>? ChunkCells { get; set; } // Amedo 2026-12-07
+    private readonly InstanceSearch _query = new(new InstanceCell?[0x10]); // Amedo 2026-12-07
 
     public bool Obstructed_276780(uint y, Vector4 eye, Vector4 target)
     {
@@ -254,7 +244,7 @@ public sealed partial class GameCamera
             cache.Refresh(world, min, max);
             foreach (var tri in cache.Triangles)
             {
-                if (!CollisionWorld.SphereTriangle(tri, P3(result), r, out var pushed)) continue;
+                if (!CollisionWorld.SphereTouchesTriangle_27F980(r, tri, P3(result), out var pushed)) continue; // 2026-12-07
                 hitAny = true;
                 result = new Vector4(result.X + (pushed.X - pos.X), result.Y + (pushed.Y - pos.Y), result.Z + (pushed.Z - pos.Z), 1f);
             }
@@ -277,59 +267,46 @@ public sealed partial class GameCamera
 
     private static float LenSq(Vector4 v) => v.X * v.X + v.Y * v.Y + v.Z * v.Z;
 
-    public Func<Vector3, Vector3, IReadOnlyList<Character.CharacterBody>>? ObjectBodies { get; set; }
-    public Func<object, int, int>? HullSurfaceOf { get; set; }
-
     public bool CollideObjects_275728(uint y, Vector4 eye, Vector4 current, out Vector4 result)
     {
+        bool hit = false; // 2026-12-07
+        var at = eye; // 2026-12-07
         if ((M.Q(y + 0x40) & 0x400000000UL) == 0) M.F(y + 0x3BC, 0.4f);
         else
         {
-            float grow = M.F(y + 0x3BC) + M.F(y + 0x388);
+            float grow = Ps2Add(M.F(y + 0x3BC), M.F(y + 0x388)); // 2026-12-07
             M.F(y + 0x3BC, 0.5f < grow ? 0.5f : grow);
         }
-        result = eye;
-        if (ObjectBodies is null)
-        {
-            Missing("0x275728 camera against objects (no object bodies)");
-            M.Q(y + 0x40, M.Q(y + 0x40) & 0xFFFFFFFBFFFFFFFFUL);
-            return false;
-        }
-        if (SegmentObjects_281F18(current, eye, out var stop)) result = stop;
+        var cells = ChunkCells?.Invoke(); // 2026-12-07
+        var query = _query.Start(0x10, 1, 0x10, true); // 2026-12-07
+        var cast = new CollisionWorld.CastOut { WantShare = true, WantPoint = true }; // 2026-12-07
+        if (CollisionWorld.SegmentHitsInstances_281F18(cells, current, eye, query, 0xFFFFFFFF, ref cast)) at = cast.Point; // 2026-12-07
+        result = at;
         float r = M.F(y + 0x3BC);
-        var p = P3(result);
-        var min = p - new Vector3(r + 0.1f);
-        var max = p + new Vector3(r + 0.1f);
-        bool hit = false;
-        foreach (var body in ObjectBodies(min, max))
-            for (int part = 0; part < body.Parts.Count; part++)
+        var min = new Vector3(Ps2Sub(at.X, r), Ps2Sub(at.Y, r), Ps2Sub(at.Z, r)); // 2026-12-07
+        var max = new Vector3(Ps2Add(at.X, r), Ps2Add(at.Y, r), Ps2Add(at.Z, r)); // 2026-12-07
+        CollisionWorld.GrowBox_1FF8F8(0.1f, ref min, ref max); // 2026-12-07
+        InstanceCell.QueryChunkInstances_1ECFC0(cells, new MinMaxBox { Min = new Vector4(min, 1f), Max = new Vector4(max, 1f) }, 0xFFFFFFFF, query); // 2026-12-07
+        for (int index = 0; index < query.Count_4; index++) // 2026-12-07
+        {
+            var collision = query.Results_0[index]!.Collision_10;
+            for (int part = 0; part < collision.GetHullCount_1F04B8(); part = (byte)(part + 1))
             {
-                var (hull, world) = body.Parts[part];
-                uint surfaceMask = Collision?.SurfaceMask(HullSurfaceOf?.Invoke(body.Owner, part) ?? 0) ?? 0x1FF0F0;
-                if ((surfaceMask & 0x20) == 0) continue;
-                if (!Matrix4x4.Invert(world, out var inv)) continue;
-                var local = Vector3.Transform(P3(result), inv);
-                if (!HullQueries.SphereHull_1FC818(r, hull, local, out var push)) continue;
+                var matrix = default(Matrix4x4);
+                collision.GetInstanceHull_1F0538(part, out var hull, ref matrix);
+                if (((Collision?.SurfaceMask((ushort)hull!.Surface) ?? 0u) >> 5 & 1) == 0) continue;
+                var local = GameMath.Transform_18E4F0(GameMath.RigidInverse_18E808(matrix), result);
+                if (!HullQueries.SphereInHull_200890(M.F(y + 0x3BC), hull!, local, out var push)) continue;
                 hit = true;
-                var w = Vector3.TransformNormal(push, world);
-                result = new Vector4(result.X + w.X, result.Y + w.Y, result.Z + w.Z, 1f);
+                push = GameMath.Rotate3_18E4B8(matrix, push);
+                result.X = Ps2Add(result.X, push.X);
+                result.Y = Ps2Add(result.Y, push.Y);
+                result.Z = Ps2Add(result.Z, push.Z);
             }
+        }
         ulong f = M.Q(y + 0x40);
         M.Q(y + 0x40, hit ? f | 0x400000000UL : f & 0xFFFFFFFBFFFFFFFFUL);
         return hit;
     }
-    public Func<uint, object?>? ObjectAt { get; set; } // Amedo
-
-    public bool SegmentObjects_281F18(Vector4 from, Vector4 to, out Vector4 point, object? skip = null)
-    {
-        point = to;
-        if (ObjectBodies is null) return false;
-        var a = P3(from);
-        var b = P3(to);
-        var bodies = ObjectBodies(Vector3.Min(a, b), Vector3.Max(a, b));
-        float best = HullQueries.SegmentBodies_1F1740(skip is null ? bodies : bodies.Where(x => !ReferenceEquals(x.Owner, skip)), a, b);
-        if (!(0f <= best && best <= 1f)) return false;
-        point = new Vector4(from.X * (1f - best) + to.X * best, from.Y * (1f - best) + to.Y * best, from.Z * (1f - best) + to.Z * best, 1f);
-        return true;
-    }
+    public Func<uint, InstanceCell?>? CellAt { get; set; } // Amedo 2026-12-07
 }

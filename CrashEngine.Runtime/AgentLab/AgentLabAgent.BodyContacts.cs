@@ -9,6 +9,7 @@ public sealed partial class AgentLabAgent
 {
     private bool _brokenByBody;
     private bool _bodyHitMissing, _bodyOwnerMissing;
+    private readonly List<Character.CharacterBody> _contactBodies = new(); // Amedo 2026-12-08
 
     private void InstanceContacts(RigidBody body, CollisionWorld world)
     {
@@ -25,16 +26,20 @@ public sealed partial class AgentLabAgent
     {
         body.Hulls ??= body.BuildHulls?.Invoke();
         if (body.Hulls is not { Count: > 0 } hulls) return;
-        var (min, max) = hulls[0].Bounds(body.World);
+        var box = new MinMaxBox(); // 2026-12-08
+        hulls[0].GetHullBoundingBox_2001C0(body.World, out box.Min, out box.Max); // 2026-12-08
         for (int i = 1; i < hulls.Count; i++)
         {
-            var (hmin, hmax) = hulls[i].Bounds(body.World);
-            min = Vector3.Min(min, hmin);
-            max = Vector3.Max(max, hmax);
+            var part = new MinMaxBox(); // 2026-12-08
+            hulls[i].GetHullBoundingBox_2001C0(body.World, out part.Min, out part.Max); // 2026-12-08
+            CollisionWorld.MergeBox_1FF718(ref box, part); // 2026-12-08
         }
-        var hits = World.QueryBodies(min, max, body.CollisionMask, 1, 0, this, requireAll: true, skipLinks: false);
+        var query = World.StartQuery(0x14, 1, 0, true, this); // 2026-12-08
+        World.QueryInstances(this, box.Min.AsVector3(), box.Max.AsVector3(), body.CollisionMask, query); // 2026-12-08
+        AgentLabWorld.BodiesOf(query, _contactBodies); // 2026-12-08
+        var hits = _contactBodies; // 2026-12-08
         body.LastContact = null;
-        int count = Math.Min(hits.Count, 0x14);
+        int count = hits.Count; // 2026-12-08
         for (int i = 0; i < count; i++)
         {
             if (hits[i].Owner is DynamicSceneryInstance scenery) // Amedo
@@ -142,10 +147,13 @@ public sealed partial class AgentLabAgent
     {
         body.LastContact = null;
         if (body.CollisionMask == 0) return;
-        var p = body.Position;
-        var reach = new Vector3(body.Radius);
-        var hits = World.QueryBodies(p - reach, p + reach, body.CollisionMask, 1, 0x10, this, requireAll: true, skipLinks: false);
-        int count = Math.Min(hits.Count, 0x14);
+        Vector3 min = body.Position, max = body.Position; // 2026-12-08
+        CollisionWorld.GrowBox_1FF8F8(body.Radius, ref min, ref max); // 2026-12-08
+        var query = World.StartQuery(0x14, 1, 0x10, true, this); // 2026-12-08
+        World.QueryInstances(this, min, max, body.CollisionMask, query); // 2026-12-08
+        AgentLabWorld.BodiesOf(query, _contactBodies); // 2026-12-08
+        var hits = _contactBodies; // 2026-12-08
+        int count = hits.Count; // 2026-12-08
         for (int i = 0; i < count; i++)
         {
             if (hits[i].Owner is DynamicSceneryInstance scenery) // Amedo 2026-10-06

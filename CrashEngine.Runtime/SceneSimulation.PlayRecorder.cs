@@ -46,7 +46,7 @@ public sealed partial class SceneSimulation
             : "-";
         _record.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"{World.Now:0.0000} f{World.Frame} steps {LastLogicSteps} pos {V(p.GamePosition)} vel {V(c.Velocity)} st {c.MotionState} mode 0x{c.State70 & 0xF00:X} " +
-            $"grounded {c.IsGrounded} on {on} plat {V(c.LastPlatform)} mv {V(c.LastMove)} hit {c.LastHit} solids {c.Collision.Solids.Count} chunk {p.Chunk.Name}"));
+            $"grounded {c.IsGrounded} on {on} plat {V(c.LastPlatform)} mv {V(c.LastMove)} hit {c.LastHit} solids {c.Collision.Solid_20.Count_1200} chunk {p.Chunk.Name}"));
     }
 
     private static string V(Vector3 v) => string.Create(CultureInfo.InvariantCulture, $"({v.X:0.####},{v.Y:0.####},{v.Z:0.####})");

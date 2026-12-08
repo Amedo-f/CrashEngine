@@ -326,9 +326,18 @@ public sealed class RollerBrawl : Vehicle
 
     private bool GroundBelow_152328()
     {
-        var body = Body!;
-        var from = new Vector3(body.Position.X, body.Position.Y - Radius + 0.05f, body.Position.Z);
-        return Owner.CollisionWorld.SegmentCast(from, from + new Vector3(0f, -0.1f, 0f), 0x10, out _);
+        var query = Owner.StartQuery?.Invoke(8, 1, 0x10, true); // 2026-12-07
+        if (query is not null) query.Skipped_1C = (Other?.Self as AgentLab.AgentLabAgent)?.Cell; // 2026-12-07
+        return GroundBelow_152328(Owner.CollisionWorld, Owner.ChunkCells?.Invoke(), query, new Vector4(Body!.Position, 1f), Radius); // Amedo 2026-12-07
+    }
+
+    // 2026-12-07
+    public static bool GroundBelow_152328(CollisionWorld? world, AgentLab.InstanceCell?[]? cells, AgentLab.InstanceSearch? query, in Vector4 node, float radius)
+    {
+        var from = node; // 2026-12-07
+        from.Y = GameMath.Ps2Add(GameMath.Ps2Sub(node.Y, radius), 0.05f); // 2026-12-07
+        var way = new Vector4(0f, -0.1f, 0f, 1f); // 2026-12-07
+        return CollisionWorld.LineOfSight_280958(world, cells, from, ref way, 0x10, query, 0x15B010); // 2026-12-07
     }
 
     private void Stop_152000()
@@ -503,8 +512,9 @@ public sealed class RollerBrawl : Vehicle
     {
         if (Owner.BallBodies_1ECFC0 is not { } query || Body is not { } body) return;
         var p = body.Position;
-        var reach = new Vector3(Radius);
-        var bodies = query(p - reach, p + reach, Other?.Self);
+        Vector3 min = p, max = p; // 2026-12-08
+        CollisionWorld.GrowBox_1FF8F8(Radius, ref min, ref max); // 2026-12-08
+        var bodies = query(min, max, Other?.Self); // 2026-12-08
         for (int i = 0; i < bodies.Count; i++)
         {
             var target = bodies[i];
@@ -513,7 +523,7 @@ public sealed class RollerBrawl : Vehicle
             {
                 var (hull, m) = target.Parts[part];
                 var local = Vector3.Transform(p, GameMath.RigidInverse_18E808(m));
-                if (!HullQueries.SphereHull_1FC818(Radius, hull, local, out _)) continue;
+                if (!HullQueries.SphereInHull_200890(Radius, hull, new Vector4(local, 1f), out _)) continue; // 2026-12-07
                 Owner.SurfaceMessage_140958(Owner.CollisionWorld.SurfaceAt(Owner.HullSurfaceOf?.Invoke(target.Owner, part) ?? 0)); // Amedo
                 Owner.TouchFrom_137858(target.Owner, body.Velocity, -body.Velocity);
                 if (Owner.Self is { } self && ((Owner.InstanceFlagsOf?.Invoke(self) ?? 0u) & 0x8000) != 0) // Amedo

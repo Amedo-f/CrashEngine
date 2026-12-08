@@ -11,11 +11,29 @@ public sealed partial class AgentLabAgent
     private uint _metric = MetricFar;
     private ushort _extra;
     private bool _wakeOnce;
-    private SceneryTree.Node? _treeNode;
     private long _lastStep; // Amedo
-    private Vector3 _boxMin;
-    private Vector3 _boxMax;
+
+    // Amedo 2026-12-07
+    private SceneryTree.Node? _treeNode
+    {
+        get => Cell.Collision_10.SceneryCell_C;
+        set => Cell.Collision_10.SceneryCell_C = value;
+    }
     private bool _hasBox;
+
+    // Amedo 2026-12-07
+    private Vector3 _boxMin
+    {
+        get => new(Cell.Collision_10.OwnBox_50.Min.X, Cell.Collision_10.OwnBox_50.Min.Y, Cell.Collision_10.OwnBox_50.Min.Z);
+        set => Cell.Collision_10.OwnBox_50.Min = new Vector4(value, 1f);
+    }
+
+    // Amedo 2026-12-07
+    private Vector3 _boxMax
+    {
+        get => new(Cell.Collision_10.OwnBox_50.Max.X, Cell.Collision_10.OwnBox_50.Max.Y, Cell.Collision_10.OwnBox_50.Max.Z);
+        set => Cell.Collision_10.OwnBox_50.Max = new Vector4(value, 1f);
+    }
 
     public uint Metric => _metric;
     public ushort ActivityExtra => _extra;
@@ -74,7 +92,11 @@ public sealed partial class AgentLabAgent
     internal Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code.PS2AnyOGI? CollisionOgi_70 => _collisionOgiKept ? _collisionOgi_70 : Ogi; // 2026-12-06
 
     // 2026-12-06
-    private void AttachCollision_1A11D0() => _collisionOgiKept = false;
+    private void AttachCollision_1A11D0()
+    {
+        _collisionOgiKept = false;
+        SyncCollisionOgi(); // Amedo 2026-12-07
+    }
 
     private bool StartsWithoutModel_260DB8 => GameObject is { OGISlots.Count: > 0 } o && o.OGISlots[0] == 0xFFFF; // 2026-12-02
 
@@ -146,7 +168,7 @@ public sealed partial class AgentLabAgent
         var max = new Vector3(float.MinValue);
         for (int i = 0; i < _localHulls!.Count; i++)
         {
-            var world = HullMatrix_1EB268(ogi, i, m, keep); // Amedo 2026-12-06
+            var world = HullMatrix_1EB268(i, m); // Amedo 2026-12-07
             var (hmin, hmax) = _localHulls[i].Bounds(world);
             min = Vector3.Min(min, hmin);
             max = Vector3.Max(max, hmax);
@@ -158,37 +180,37 @@ public sealed partial class AgentLabAgent
         return _hullBox;
     }
 
-    // Amedo 2026-11-09
-    internal Matrix4x4 HullMatrix_1EB268(Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code.PS2AnyOGI ogi, int hull, Matrix4x4 m, bool keep = true) // Amedo 2026-12-06
+    // Amedo 2026-12-07
+    internal Matrix4x4 HullMatrix_1EB268(int hull, in Matrix4x4 m)
     {
-        int joint = CrashEngine.Runtime.Physics.OgiHulls.Joint(ogi, hull);
-        return joint == 0xFF ? m : CopyMatrixAtIndex_1EADE0(ogi, joint, hull, keep) * m;
+        SyncCollisionOgi();
+        var placed = default(Matrix4x4);
+        Cell.Collision_10.GetHullAndMatrix_1EB268(m, hull, out _, ref placed);
+        return placed;
     }
 
-    // 2026-12-06
-    private Matrix4x4 CopyMatrixAtIndex_1EADE0(Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code.PS2AnyOGI ogi, int joint, int hull, bool keep)
+    // Amedo 2026-12-07
+    internal bool ModelJointTransform(uint joint, ref Matrix4x4 transform)
     {
-        var jw = Matrix4x4.Identity;
-        if (!_modelReleased && (!_jointsPosed_19DE40 || JointsOf(ogi).TryGetValue(joint, out jw)))
+        if (_modelReleased || CollisionOgi_70 is not { } ogi) return false;
+        if (!_jointsPosed_19DE40)
         {
-            if (!keep) return jw; // Amedo 2026-12-06
-            if (_jointMatrices_74 is null || !ReferenceEquals(_jointMatricesOgi_7C, ogi)) MakeJointMatrices_1EACD8(ogi);
-            _jointMatrices_74![hull] = jw;
-            return jw;
+            transform = Matrix4x4.Identity;
+            return true;
         }
-        return ReferenceEquals(_jointMatricesOgi_7C, ogi) && _jointMatrices_74 is { } kept ? kept[hull] : Matrix4x4.Identity;
+        if (!JointsOf(ogi).TryGetValue((int)joint, out var joined)) return false;
+        transform = joined;
+        return true;
     }
 
-    // 2026-12-06
-    private void MakeJointMatrices_1EACD8(Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code.PS2AnyOGI ogi)
+    // Amedo 2026-12-07
+    internal void SyncCollisionOgi()
     {
-        _jointMatricesOgi_7C = ogi;
-        _jointMatrices_74 = new Matrix4x4[CrashEngine.Runtime.Physics.OgiHulls.Count(ogi)];
-        Array.Fill(_jointMatrices_74, Matrix4x4.Identity);
+        var ogi = CollisionOgi_70 is { } o ? CrashEngine.Runtime.Physics.OgiHulls.Game(o) : null;
+        var collision = Cell.Collision_10;
+        if (!ReferenceEquals(ogi, collision.Ogi_70)) collision.SetCollisionOgi_1EAC70(ogi);
     }
 
-    private Matrix4x4[]? _jointMatrices_74; // 2026-12-06
-    private object? _jointMatricesOgi_7C; // 2026-12-06
     private bool _jointsPosed_19DE40; // Amedo 2026-11-09
 
     private AgentCell? _cell; // Amedo
@@ -201,9 +223,16 @@ public sealed partial class AgentLabAgent
     // Amedo
     internal void CellBox_1EB158()
     {
-        var (min, max) = WorldBox(keep: true); // Amedo 2026-12-06
-        Cell.BoxMin_40 = min;
-        Cell.BoxMax_50 = max;
+        if (OwnCharacter is not null) // Amedo 2026-12-07
+        {
+            var (min, max) = WorldBox(keep: true); // Amedo 2026-12-06
+            Cell.BoxMin_40 = min;
+            Cell.BoxMax_50 = max;
+            return;
+        }
+        SyncCollisionOgi(); // Amedo 2026-12-07
+        var collision = Cell.Collision_10; // 2026-12-07
+        collision.GetInstanceHullBounds_1EB158(ObjectMatrix_197150, ref collision.Box_30); // 2026-12-07
     }
 
     // Amedo
@@ -226,7 +255,7 @@ public sealed partial class AgentLabAgent
     {
         var cell = Cell;
         if (!_hasBox) LoadBox();
-        if (!cell.Pinned_2C) CellBox_1EB158();
+        if (cell.Collision_10.HullMatrix_1C is null) CellBox_1EB158(); // Amedo 2026-12-07
         if (_treeNode is not null) return;
         if (Chunk.Tree?.Root is { } root) MoveToNode_1F0418(Chunk.Tree.Find(cell.BoxMin_40, cell.BoxMax_50) ?? root);
         AgentLabWorld.CellsSort_1EB020(cell, AgentLabWorld.CellsOf_160(Chunk));
@@ -251,12 +280,15 @@ public sealed partial class AgentLabAgent
     // Amedo
     internal void StepObjectCollision_1F0368()
     {
-        if (_hullMatrix is null) Place.RotateAndTranslate_18AFA8(); // 2026-12-07
+        var collision = Cell.Collision_10; // 2026-12-07
+        SyncCollisionOgi(); // Amedo 2026-12-07
+        if (collision.JointMatricesOgi_7C != collision.Ogi_70 && collision.Ogi_70 is not null) collision.MakeJointMatrices_1EACD8(); // 2026-12-07
+        if (Cell.Collision_10.HullMatrix_1C is null) Place.RotateAndTranslate_18AFA8(); // 2026-12-07
         if (!InChunk_A0) return;
         var cell = Cell;
-        if (!cell.Pinned_2C) CellBox_1EB158();
+        if (cell.Collision_10.HullMatrix_1C is null) CellBox_1EB158(); // Amedo 2026-12-07
         if (_treeNode is null && Chunk.Tree?.Root is not null) return;
-        if (!cell.Pinned_2C) UpdateCollisionCell_1EAAC0();
+        if (cell.Collision_10.HullMatrix_1C is null) UpdateCollisionCell_1EAAC0(); // Amedo 2026-12-07
     }
 
     private const float CellEps_1EAAC0 = 4.99999987e-05f; // Amedo
@@ -276,7 +308,7 @@ public sealed partial class AgentLabAgent
             if (Chunk.Tree!.Find(cell.BoxMin_40, cell.BoxMax_50) is { } node) MoveToNode_1F0418(node);
             return;
         }
-        if (cell.Grid_20 is { } grid) AgentLabWorld.CellsSort_1EB020(cell, grid);
+        if (cell.Collision_10.Cells_10 is { } grid) AgentLabWorld.CellsSort_1EB020(cell, grid); // Amedo 2026-12-07
     }
 
     // Amedo 2026-09-28
@@ -335,6 +367,7 @@ public sealed partial class AgentLabAgent
     internal void AnimGroup_19DE40()
     {
         if (!_destroyed) _jointsPosed_19DE40 = true; // Amedo 2026-11-09
+        if (!_destroyed) SyncCollisionOgi(); // Amedo 2026-12-07
         if (Anim is not { } anim || _destroyed) return;
         anim.LogicDriven = true;
         bool gate = World.GateActive && InTree;

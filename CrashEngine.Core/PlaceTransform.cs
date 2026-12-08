@@ -4,7 +4,7 @@ using static CrashEngine.Core.GameMath;
 namespace CrashEngine.Core;
 
 // 2026-12-07
-public sealed class ObjectPlace
+public sealed class PlaceTransform
 {
     public const ulong Moved = 0x1, Turned = 0x2, MatrixMoved = 0x4, MatrixTurned = 0x8;
     private const float Epsilon = 5e-05f;
@@ -16,7 +16,7 @@ public sealed class ObjectPlace
     public ulong Bits;
 
     // 2026-12-07
-    public ObjectPlace Construct_18AE40()
+    public PlaceTransform Construct_18AE40()
     {
         Matrix = Matrix4x4.Identity;
         Bits = Bits & ~Moved & ~Turned & ~MatrixMoved & ~MatrixTurned;

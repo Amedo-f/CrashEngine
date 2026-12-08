@@ -139,34 +139,45 @@ public sealed partial class CollisionWorld
     }
 
     // 2026-12-07
-    private static Vector3 Cross(in Vector3 a, in Vector3 b) =>
-        new(Ps2Sub(Ps2Mul(a.Y, b.Z), Ps2Mul(b.Y, a.Z)), Ps2Sub(Ps2Mul(a.Z, b.X), Ps2Mul(b.Z, a.X)), Ps2Sub(Ps2Mul(a.X, b.Y), Ps2Mul(b.X, a.Y)));
-
-    // 2026-12-07
-    private static float Dot(in Vector3 a, in Vector3 b) => Ps2Add(Ps2Add(Ps2Mul(a.X, b.X), Ps2Mul(a.Y, b.Y)), Ps2Mul(a.Z, b.Z));
-
-    // 2026-12-07
     internal static float CheckTriangleIntersection_2803D0(in Vector3 v1, in Vector3 v2, in Vector3 v3, in Vector3 start, in Vector3 end, out Vector3 point)
     {
         point = Vector3.Zero;
         var dir = Ps2Sub(end, start);
-        var normal = Cross(Ps2Sub(v2, v1), Ps2Sub(v3, v1));
-        if (-SideTolerance < Ps2Mul(Dot(Ps2Sub(start, v1), normal), Dot(Ps2Sub(end, v1), normal))) return Far;
-        var c16 = Cross(dir, Ps2Sub(v2, v1));
-        var c21 = Cross(dir, Ps2Sub(v3, v2));
-        var c26 = Cross(dir, Ps2Sub(v1, v3));
+        var normal = Ps2Cross(Ps2Sub(v2, v1), Ps2Sub(v3, v1));
+        if (-SideTolerance < Ps2Mul(Ps2Dot(Ps2Sub(start, v1), normal), Ps2Dot(Ps2Sub(end, v1), normal))) return Far;
+        var c16 = Ps2Cross(dir, Ps2Sub(v2, v1));
+        var c21 = Ps2Cross(dir, Ps2Sub(v3, v2));
+        var c26 = Ps2Cross(dir, Ps2Sub(v1, v3));
         Span<float> values = stackalloc float[6];
-        values[0] = Dot(Ps2Sub(v1, start), c16);
-        values[1] = Dot(Ps2Sub(v3, start), c16);
-        values[2] = Dot(Ps2Sub(v2, start), c21);
-        values[3] = Dot(Ps2Sub(v1, start), c21);
-        values[4] = Dot(Ps2Sub(v3, start), c26);
-        values[5] = Dot(Ps2Sub(v2, start), c26);
+        values[0] = Ps2Dot(Ps2Sub(v1, start), c16);
+        values[1] = Ps2Dot(Ps2Sub(v3, start), c16);
+        values[2] = Ps2Dot(Ps2Sub(v2, start), c21);
+        values[3] = Ps2Dot(Ps2Sub(v1, start), c21);
+        values[4] = Ps2Dot(Ps2Sub(v3, start), c26);
+        values[5] = Ps2Dot(Ps2Sub(v2, start), c26);
         for (int edge = 0; edge < 6; edge += 2)
             if ((SideTolerance < values[edge] && SideTolerance < values[edge + 1]) || (values[edge] < -SideTolerance && values[edge + 1] < -SideTolerance))
                 return Far;
         var plane = HullQueries.PlaneFrom3_18D0A0(v1, v2, v3);
         return HullQueries.Clip_1FC378(plane, start, end, out point);
+    }
+
+    // Amedo
+    public static bool TriangleListRayCast_2928E8(TriangleCache cache, Vector3 from, Vector3 to, out float t, out Vector3 point, out Triangle triangle)
+    {
+        float best = Far;
+        point = default;
+        triangle = default;
+        foreach (var tri in cache.Triangles)
+        {
+            float at = CheckTriangleIntersection_2803D0(tri.A, tri.B, tri.C, from, to, out var hit); // 2026-12-07
+            if (!(at < Far) || !(at < best)) continue;
+            best = at;
+            point = hit;
+            triangle = tri;
+        }
+        t = best;
+        return best < Far;
     }
 
     // 2026-12-07
@@ -184,10 +195,10 @@ public sealed partial class CollisionWorld
     // 2026-12-07
     private static void Edges_AB8(in Vector3 p1, in Vector3 p2, in Vector3 p3, Span<Vector4> edges)
     {
-        var normal = Cross(Ps2Sub(p2, p1), Ps2Sub(p3, p1));
-        var c2 = Cross(normal, Ps2Sub(p3, p2));
-        var c1 = Cross(normal, Ps2Sub(p2, p1));
-        var c3 = Cross(normal, Ps2Sub(p1, p3));
+        var normal = Ps2Cross(Ps2Sub(p2, p1), Ps2Sub(p3, p1));
+        var c2 = Ps2Cross(normal, Ps2Sub(p3, p2));
+        var c1 = Ps2Cross(normal, Ps2Sub(p2, p1));
+        var c3 = Ps2Cross(normal, Ps2Sub(p1, p3));
         var u2 = Ps2Mul(c2, Ps2Rsqrt(1f, Ps2Add(Ps2Add(Ps2Mul(c2.X, c2.X), Ps2Mul(c2.Y, c2.Y)), Ps2Mul(c2.Z, c2.Z))));
         var u1 = Ps2Mul(c1, Ps2Rsqrt(1f, Ps2Add(Ps2Add(Ps2Mul(c1.X, c1.X), Ps2Mul(c1.Y, c1.Y)), Ps2Mul(c1.Z, c1.Z))));
         var u3 = Ps2Mul(c3, Ps2Rsqrt(1f, Ps2Add(Ps2Add(Ps2Mul(c3.X, c3.X), Ps2Mul(c3.Y, c3.Y)), Ps2Mul(c3.Z, c3.Z))));
@@ -204,8 +215,8 @@ public sealed partial class CollisionWorld
     {
         var plane = CachedPlane(index, p1, p2, p3); // Amedo 2026-12-07
         var unit = new Vector3(plane.X, plane.Y, plane.Z);
-        float ds = Ps2Add(Dot(start, unit), plane.W);
-        float de = Ps2Add(Dot(end, unit), plane.W);
+        float ds = Ps2Add(Ps2Dot(start, unit), plane.W);
+        float de = Ps2Add(Ps2Dot(end, unit), plane.W);
         if (Negative(ds) == Negative(de)) return;
         float share = Ps2Div(MathF.Abs(ds), Ps2Add(MathF.Abs(ds), MathF.Abs(de)));
         float w = Ps2Add(Ps2Sub(0f, Ps2Mul(0f, share)), Ps2Mul(1f, share));

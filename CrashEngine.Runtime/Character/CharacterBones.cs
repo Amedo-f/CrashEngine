@@ -273,6 +273,15 @@ public sealed class CharacterBones : MeshDecoder.IJointControllers
         }
     }
 
+    private static bool TrianglePlane(in Vector3 a, in Vector3 b, in Vector3 c, out Vector3 n, out float d)
+    {
+        n = Vector3.Cross(b - a, c - a);
+        float len = MathF.Sqrt(GameMath.Dot(n, n));
+        n *= 1f / len;
+        d = -GameMath.Dot(n, a);
+        return 5e-5f < len;
+    }
+
     private bool SurfaceNormal(out Vector3 normal)
     {
         normal = Vector3.Zero;
@@ -286,8 +295,8 @@ public sealed class CharacterBones : MeshDecoder.IJointControllers
         {
             var start = pos + right * ((i & 1) != 0 ? 0.3f : -0.3f) + fwd * (i / 2 != 0 ? 0.3f : -0.3f);
             var end = start + up * -0.3f;
-            if (!CharacterCollision.TriangleListRayCast_2928E8(_c.Triangles2B0, start, end, out _, out _, out var tri)) continue; // Amedo
-            CharacterCollision.TrianglePlane(tri.A, tri.B, tri.C, out var n, out _);
+            if (!Physics.CollisionWorld.TriangleListRayCast_2928E8(_c.Triangles2B0, start, end, out _, out _, out var tri)) continue; // Amedo
+            TrianglePlane(tri.A, tri.B, tri.C, out var n, out _);
             if (0f < n.Y) n = -n;
             count += 1f;
             normal += n;
@@ -332,26 +341,13 @@ public sealed class CharacterBones : MeshDecoder.IJointControllers
 
     private bool Segment(Vector3 from, Vector3 to, out Vector3 hit)
     {
-        if (CharacterCollision.TriangleListRayCast_2928E8(_c.Triangles2B0, from, to, out float at, out hit, out _)) // Amedo
-        {
-            if (0f < at)
-            {
-                var mid = from * at + to * (1f - at);
-                float t = Bodies(from, mid);
-                if (0f <= t && t <= 1f) hit = from * (1f - t) + mid * t;
-            }
-            return true;
-        }
-        hit = default;
-        float tb = Bodies(from, to);
-        if (!(0f <= tb && tb <= 1f)) return false;
-        hit = from * (1f - tb) + to * tb;
-        return true;
+        var query = _c.StartQuery?.Invoke(0x20, 1, 0, true) ?? new Runtime.AgentLab.InstanceSearch([]); // 2026-12-07
+        var cast = new Physics.CollisionWorld.CastOut { WantPoint = true }; // 2026-12-07
+        bool found = Physics.CollisionWorld.SegmentHitsTrianglesOrInstances_281090(_c.ChunkCells?.Invoke(), _c.Triangles2B0, new Vector4(from, 1f),
+                                                                                     new Vector4(to, 1f), query, 0x5A010, ref cast); // 2026-12-07
+        hit = new Vector3(cast.Point.X, cast.Point.Y, cast.Point.Z); // 2026-12-07
+        return found;
     }
-
-    private float Bodies(Vector3 a, Vector3 b) => _c.LimbBodies is { } bodies
-        ? Physics.HullQueries.SegmentBodies_1F1740(bodies(Vector3.Min(a, b), Vector3.Max(a, b)), a, b)
-        : Far;
 
     private Record? Find(int reactId)
     {

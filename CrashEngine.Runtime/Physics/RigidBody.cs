@@ -417,7 +417,7 @@ public sealed class RigidBody
         {
             var local = ToLocal(tri, Inverse);
             if (IsEllipsoid) local = ToLocal(local, scale);
-            if (!CollisionWorld.SphereTriangle(local, Vector3.Zero, Radius, out var pushed)) continue;
+            if (!CollisionWorld.SphereTouchesTriangle_27F980(Radius, local, Vector3.Zero, out var pushed)) continue; // 2026-12-07
             var surface = world.SurfaceAt(tri.Surface);
             if (((surface.Mask >> 6) & 1) != 0)
             {
@@ -477,7 +477,7 @@ public sealed class RigidBody
                 var tmax = Vector3.Max(Vector3.Max(tri.A, tri.B), tri.C);
                 if (!CollisionWorld.Overlap(tmin, tmax, min, max)) continue;
                 CollisionWorld.Plane(tri.A, tri.B, tri.C, out var n, out float w);
-                if (hull.Side(World, n, w) != 0) continue;
+                if (hull.HullSideOfPlane_2003E0(World, new Vector4(n, w)) != 0) continue; // 2026-12-07
                 if (!hull.Collide(tri, World, out var push, out var contact)) continue;
                 var surface = world.SurfaceAt(tri.Surface);
                 if (((surface.Mask >> 6) & 1) != 0)
@@ -519,13 +519,16 @@ public sealed class RigidBody
         if (!CollisionWorld.Overlap(p - reach, p + reach, hmin, hmax)) return false;
         if (IsEllipsoid)
         {
-            if (!HullQueries.EllipsoidHull_1FD178(hull, World, Radius * Ellipsoid, m, out push, out normal)) return false; // 2026-12-03
+            if (!HullQueries.EllipsoidTouchesHull_1FD178(hull, World, new Vector4(Radius * Ellipsoid, 1f), m, out var push4, out var normal4)) return false; // 2026-12-07
+            push = new Vector3(push4.X, push4.Y, push4.Z);
+            normal = new Vector3(normal4.X, normal4.Y, normal4.Z);
             var back = Vector3.TransformNormal(push, GameMath.RigidInverse_18E808(World)); // 2026-12-03
             contact = back * GameMath.InverseLength(back) * -Radius; // 2026-12-03
             return true;
         }
         var local = Vector3.Transform(p, GameMath.RigidInverse_18E808(m));
-        if (!HullQueries.SphereHull_1FC818(Radius, hull, local, out var pushed)) return false;
+        if (!HullQueries.SphereInHull_200890(Radius, hull, new Vector4(local, 1f), out var pushed4)) return false; // 2026-12-07
+        var pushed = new Vector3(pushed4.X, pushed4.Y, pushed4.Z);
         push = Vector3.TransformNormal(pushed, m);
         normal = push * GameMath.InverseLength(push);
         contact = Vector3.TransformNormal(normal, GameMath.RigidInverse_18E808(World)) * -Radius;

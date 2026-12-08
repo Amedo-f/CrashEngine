@@ -107,7 +107,7 @@ public sealed partial class CharacterController
         MotionFlagsHigh |= 1u << 24;
         FallStart = new Vector3(0f, -100000f, 0f);
         Release_132FB0();
-        ShiftCenter(-CenterOffset);
+        ChangeHeight_1354C8(-CenterOffset);
         Offset27C = 0f;
     }
 

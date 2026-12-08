@@ -182,10 +182,10 @@ public sealed partial class AgentLabAgent
         var hulls = new List<ConvexHull>();
         for (int i = 0; i < OgiHulls.Count(ogi); i++) // Amedo
         {
-            var m = HullMatrix_1EB268(ogi, i, Matrix4x4.Identity); // Amedo 2026-11-09
+            var m = HullMatrix_1EB268(i, Matrix4x4.Identity); // Amedo 2026-12-07
             m.Translation -= Vector3.TransformNormal(body.ComOffset, m);
             var hull = OgiHulls.Fresh(ogi, i); // Amedo
-            hull.Transform(m);
+            hull.TransformHull_200248(m); // 2026-12-07
             hulls.Add(hull);
         }
         return hulls;
@@ -437,7 +437,7 @@ public sealed partial class AgentLabAgent
             World.Unimplemented("physics", type, "terrain handler 0x248E88");
             hit = false;
         }
-        else if (type == 5) hit = SphereOnTerrain(ctrl, cache, world, dt, new Vector3(_logicalRadius * ctrl.Ratio, _logicalRadius, _logicalRadius * ctrl.Ratio)); // Amedo 2026-10-05
+        else if (type == 5) hit = SphereOnTerrain(ctrl, cache, world, dt, new Vector3(GameMath.Ps2Mul(_logicalRadius, ctrl.Ratio), _logicalRadius, GameMath.Ps2Mul(_logicalRadius, ctrl.Ratio))); // 2026-12-07
         else hit = SphereOnTerrain(ctrl, cache, world, dt);
         if (hit) ctrl.Flags |= PhysicsController.TouchedTerrainNow | PhysicsController.TouchedTerrain;
     }
@@ -452,10 +452,11 @@ public sealed partial class AgentLabAgent
         bool solid = false, wet = false;
         foreach (var tri in cache.Triangles)
         {
-            CollisionWorld.Plane(tri.A, tri.B, tri.C, out var n, out _);
-            if (!ctrl.Has(PhysicsController.Airborne) && !(0f <= GameMath.Dot(n, _velocity))) continue;
+            var n = CollisionWorld.TriangleNormal_13E588(tri); // 2026-12-07
+            if (!ctrl.Has(PhysicsController.Airborne) && !(0f <= GameMath.Ps2Dot(new Vector3(n.X, n.Y, n.Z), _velocity))) continue;
             Vector3 pushed;
-            if (ellipsoid is { } radii ? !CollisionWorld.EllipsoidTriangle_280258(tri, cur, radii, out pushed) : !CollisionWorld.SphereTriangle(tri, cur, r, out pushed)) continue; // Amedo 2026-10-05
+            if (ellipsoid is { } radii ? !CollisionWorld.EllipsoidTouchesTriangle_280258(radii.X, radii.Y, radii.Z, tri, Matrix4x4.CreateTranslation(cur), out pushed) // 2026-12-07
+                                       : !CollisionWorld.SphereTouchesTriangle_27F980(r, tri, cur, out pushed)) continue;
             var s = world.SurfaceAt(tri.Surface);
             if (((s.Mask >> 6) & 1) == 0)
             {
@@ -501,8 +502,10 @@ public sealed partial class AgentLabAgent
     {
         var s = world.SurfaceAt(tri.Surface);
         if (s.Id != WaterSurface) return;
-        CollisionWorld.Plane(tri.A, tri.B, tri.C, out var n, out float w);
-        _waterPoint = pos - n * (GameMath.Dot(n, pos) + w);
+        var plane = HullQueries.PlaneFrom3_18D0A0(tri.A, tri.B, tri.C); // 2026-12-07
+        var n = new Vector3(plane.X, plane.Y, plane.Z);
+        _waterPoint = pos;
+        GameMath.ProjectOntoPlaneInPlace_18D490(plane, ref _waterPoint);
         if (_wetSurface != WaterSurface) WaterEnter_22EF18(s); // Amedo
         else WaterStay_22F220(s, n);
         _wetSurface = WaterSurface;
@@ -560,7 +563,7 @@ public sealed partial class AgentLabAgent
     // Amedo
     private void SurfaceParticles_21A5B0(CollisionWorld.Surface s, Vector3 at)
     {
-        ushort pid = s.ParticleAt(0);
+        ushort pid = s.GetSurfaceParticle_281908(0); // 2026-12-08
         var dir = new Vector4(0.9f, 0f, 0f, 1f); // 2026-12-03
         for (int i = 0; i < 6; i++)
         {
@@ -574,7 +577,8 @@ public sealed partial class AgentLabAgent
     // Amedo
     private void SurfaceSound_2248C8(CollisionWorld.Surface s, Vector3 at)
     {
-        ushort id = s.SoundAt(0, out float volume);
+        float volume = -1f; // 2026-12-08
+        ushort id = s.GetSurfaceSound_2819C8(0, ref volume); // 2026-12-08
         if (id != 0xFFFF) World.Sounds?.PlayAt(id, RootPoint(at), volume, -1f, $"{Entity.Name} water (0x2248C8)", SoundAlive);
     }
 
@@ -1024,64 +1028,17 @@ public sealed partial class AgentLabAgent
         FocusAt(target);
     }
 
-    // Amedo 2026-10-05
-    private bool SceneRay_280958(Vector3 start, ref Vector3 ray, uint instanceMask, bool instances)
+    // 2026-12-07
+    internal bool LineOfSight_141320(Vector3 from, ref Vector3 move, uint surfaceMask, InstanceSearch? hit, uint instanceMask)
     {
-        static bool Tiny(Vector3 v) => MathF.Abs(v.X) <= 5e-5f && MathF.Abs(v.Y) <= 5e-5f && MathF.Abs(v.Z) <= 5e-5f;
-        if (Tiny(ray)) { ray = Vector3.Zero; return false; }
-        bool hit = false;
-        if (Chunk.Collision is { } world && world.SegmentCast(start, start + ray, 0x40, out var h))
-        {
-            hit = true;
-            ray = h.Point - start;
-        }
-        if (Tiny(ray)) { ray = Vector3.Zero; return hit; }
-        if (!instances) return hit;
-        var end = start + ray;
-        float t = HullQueries.SegmentBodies_1F1740(World.QueryBodies(Vector3.Min(start, end), Vector3.Max(start, end), instanceMask, 1, 0, null, requireAll: true), start, end);
-        if (0f <= t && t <= 1f)
-        {
-            hit = true;
-            ray *= t;
-        }
-        return hit;
+        var way = new Vector4(move, 1f);
+        bool blocked = CollisionWorld.LineOfSight_280958(Chunk.Collision, Chunk.Cells_160, new Vector4(from, 1f), ref way, surfaceMask, hit, instanceMask);
+        move = new Vector3(way.X, way.Y, way.Z);
+        return blocked;
     }
 
-    private bool LineOfSight_280958(Vector3 from, ref Vector3 move, uint sceneMask, uint objectMask) =>
-        LineOfSight_280958(from, ref move, sceneMask, objectMask, null, out _); // Amedo
-
-    // Amedo
-    private bool LineOfSight_280958(Vector3 from, ref Vector3 move, uint sceneMask, uint objectMask, AgentLabAgent? parent, out AgentLabAgent? other)
-    {
-        other = null;
-        if (Still(move))
-        {
-            move = Vector3.Zero;
-            return false;
-        }
-        bool hit = false;
-        if (Chunk.Collision is { } world && world.SegmentCast(from, from + move, sceneMask, out var h))
-        {
-            move = h.Point - from;
-            hit = true;
-        }
-        if (Still(move))
-        {
-            move = Vector3.Zero;
-            return hit;
-        }
-        float best = 1e30f;
-        var found = World.SegmentAgents_1E9168(from, from + move, objectMask, this, parent, ref best); // Amedo
-        if (found is not null && 0f <= best && best <= 1f)
-        {
-            move *= best;
-            other = found; // Amedo
-            hit = true;
-        }
-        return hit;
-    }
-
-    private static bool Still(Vector3 v) => MathF.Abs(v.X) <= 5e-05f && MathF.Abs(v.Y) <= 5e-05f && MathF.Abs(v.Z) <= 5e-05f;
+    // Amedo 2026-12-07
+    internal static AgentLabAgent? HitAgent(InstanceSearch hit) => hit.Instance_20 is AgentCell { Agent: var a } ? a : null;
 
     // Amedo 2026-10-05
     private float LedgeDrop_2405F0(int parameter)
@@ -1089,7 +1046,7 @@ public sealed partial class AgentLabAgent
         var m = LocalMatrix;
         var start = m.Translation + new Vector3(m.M31, m.M32, m.M33) * (parameter == 1 ? -5f : 5f) + new Vector3(0f, 8f, 0f);
         var ray = new Vector3(0f, -16f, 0f);
-        return SceneRay_280958(start, ref ray, 0x252000, true) ? MathF.Abs(ray.Y + 8f) : 10000f;
+        return LineOfSight_141320(start, ref ray, 0x40, World.StartQuery(0x40, 1, 0, true, null), 0x252000) ? MathF.Abs(ray.Y + 8f) : 10000f; // 2026-12-07
     }
 
     private Vector3 ClampToRadius(Vector3 move) =>

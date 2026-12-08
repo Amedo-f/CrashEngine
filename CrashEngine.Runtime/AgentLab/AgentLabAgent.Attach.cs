@@ -56,7 +56,13 @@ public sealed partial class AgentLabAgent
     private bool _pathAllocated; // Amedo
     private bool _pathFreed_20; // Amedo
     private AgentLabAgent? _attachedTo;
-    private AgentLabAgent? _ref28; // Amedo
+
+    // Amedo 2026-12-07
+    private AgentLabAgent? _ref28
+    {
+        get => (Cell.Collision_10.LeftOut_18 as AgentCell)?.Agent;
+        set => Cell.Collision_10.LeftOut_18 = value?.Cell;
+    }
 
     // Amedo 2026-09-30
     private bool _busy
@@ -66,7 +72,6 @@ public sealed partial class AgentLabAgent
     }
 
     public AgentLabAgent? AttachedTo => _attachedTo;
-    public AgentLabAgent? Parent28 => _ref28 is { Destroyed: false } p ? p : null; // Amedo
     public int AttachmentCount => _attachments.Count;
 
     // Amedo

@@ -3,45 +3,34 @@ namespace CrashEngine.Runtime.AgentLab;
 // Amedo
 public sealed partial class AgentLabAgent
 {
-    private ushort[] _hullSurfaces_80 = Array.Empty<ushort>();
-    private object? _hullSurfacesModel;
-
-    private int HullCount_1F04B8() => _ownHull_4 is not null ? 1 : CollisionOgi_70 is { } ogi ? CrashEngine.Runtime.Physics.OgiHulls.Count(ogi) : (Component5 is not null ? 1 : 0); // Amedo 2026-12-06
-
-    private ushort[] HullSurfaces_80()
+    // Amedo 2026-12-07
+    private int HullCount_1F04B8()
     {
-        var model = CollisionModel;
-        if (ReferenceEquals(model, _hullSurfacesModel) && _hullSurfaces_80.Length == HullCount_1F04B8()) return _hullSurfaces_80;
-        CopyHullSurfaces_1F0018(model);
-        return _hullSurfaces_80;
+        SyncCollisionOgi();
+        return Cell.Collision_10.GetHullCount_1F04B8();
     }
 
-    private void CopyHullSurfaces_1F0018(object? model)
-    {
-        _hullSurfacesModel = model;
-        int count = HullCount_1F04B8();
-        _hullSurfaces_80 = new ushort[count];
-        for (int i = 0; i < count; i++) _hullSurfaces_80[i] = World.OwnHullSurface_1F00A0(model, i);
-    }
-
+    // Amedo 2026-12-07
     internal ushort HullSurfaceIndex_1F07D8(int part)
     {
-        var table = HullSurfaces_80();
-        return part >= 0 && part < table.Length ? table[part] : (ushort)0;
+        SyncCollisionOgi();
+        var collision = Cell.Collision_10;
+        return collision.Surfaces_80 is null ? (ushort)0 : collision.HullSurfaceIndex_1F07D8((byte)part);
     }
 
     private void SetSurface_253058(uint w)
     {
         ushort surface = (ushort)(w & 0xFFFF);
+        SyncCollisionOgi(); // Amedo 2026-12-07
+        var collision = Cell.Collision_10; // Amedo 2026-12-07
         if ((w & 0x10000) != 0)
         {
-            var table = HullSurfaces_80();
-            for (int i = 0; i < table.Length; i++) table[i] = surface;
-            Trace($"surface {surface} on all {table.Length} hull(s)");
+            if (collision.Surfaces_80 is not null) collision.SetAllHullSurfaces_1F0638(surface); // Amedo 2026-12-07
+            Trace($"surface {surface} on all {collision.GetHullCount_1F04B8()} hull(s)"); // Amedo 2026-12-07
             return;
         }
         int hull = (int)((w >> 17) & 0xFF);
-        World.SetOwnHullSurface_1F0730(CollisionModel, hull, surface);
+        collision.SetHullOwnSurface_1F0730((byte)hull, surface); // Amedo 2026-12-07
         Trace($"own surface of hull {hull} = {surface} (model data)");
     }
 }

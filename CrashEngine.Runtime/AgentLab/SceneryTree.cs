@@ -59,14 +59,6 @@ public sealed class SceneryTree
         return full ? 1 : 2;
     }
 
-    // Amedo
-    public static bool BoxContainsRegion_1FF950(Node node, Vector3 min, Vector3 max)
-    {
-        for (int k = 0; k < 3; k++)
-            if (min[k] <= node.Min[k] || node.Max[k] <= max[k]) return false;
-        return true;
-    }
-
     public Node? Find(Vector3 min, Vector3 max)
     {
         if (Root is null || Contain(Root, min, max) == 0) return null;
@@ -78,7 +70,7 @@ public sealed class SceneryTree
             float bestDistance = 1e11f; // Amedo
             foreach (var kid in node.Kids)
             {
-                if (kid is null || !BoxContainsRegion_1FF950(kid, min, max)) continue; // Amedo
+                if (kid is null || !Physics.CollisionWorld.BoxContainsRegion_1FF950(kid.Min, kid.Max, min, max)) continue; // 2026-12-08
                 var c = (kid.Min + kid.Max) * 0.5f;
                 float dx = c.X - center.X, dy = c.Y - center.Y, dz = c.Z - center.Z;
                 float distance = MathF.Sqrt(dx * dx + dy * dy + dz * dz);

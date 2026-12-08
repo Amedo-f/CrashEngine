@@ -190,13 +190,14 @@ public sealed partial class AgentLabAgent
             Vector3 push;
             if (ctrl.PairType == 5) // Amedo
             {
-                if (!HullQueries.EllipsoidHull_1FD178(shape, frame, new Vector3(r * ctrl.Ratio, r, r * ctrl.Ratio), m, out push)) continue;
+                if (!HullQueries.EllipsoidTouchesHull_1FD178(shape, frame, new Vector4(r * ctrl.Ratio, r, r * ctrl.Ratio, 1f), m, out var push4, out _)) continue; // 2026-12-07
+                push = new Vector3(push4.X, push4.Y, push4.Z);
             }
             else
             {
                 if (!Matrix4x4.Invert(m, out var inverse)) continue;
-                if (!HullQueries.SphereHull_1FC818(r, shape, Vector3.Transform(center, inverse), out var pushedLocal)) continue;
-                push = Vector3.TransformNormal(pushedLocal, m);
+                if (!HullQueries.SphereInHull_200890(r, shape, new Vector4(Vector3.Transform(center, inverse), 1f), out var pushedLocal)) continue; // 2026-12-07
+                push = Vector3.TransformNormal(new Vector3(pushedLocal.X, pushedLocal.Y, pushedLocal.Z), m);
             }
             contact = true;
             if (ctrl.Has(PhysicsController.Bit55)) continue;
@@ -460,7 +461,7 @@ public sealed partial class AgentLabAgent
         }
         foreach (var hit in _pairHits) // Amedo
         {
-            var cell = hit is AgentLabAgent a ? (InstanceCell)a.Cell : ((DynamicSceneryInstance)hit).Cell;
+            var cell = InstanceCell.Of(hit)!; // Amedo 2026-12-08
             From(cell.BoxMin_40, cell.BoxMax_50);
         }
         return center - c;

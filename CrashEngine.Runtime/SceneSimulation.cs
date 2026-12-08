@@ -306,11 +306,18 @@ public sealed partial class SceneSimulation
         var c = new Character.CharacterController(collision,
             () => agent.GameMatrix, m => agent.GameMatrix = m, slot => agent.TriggerEventSlot(slot),
             floats, p.ParamList1 ?? [], _jumpRules);
+        c.Collision = world.Contacts_3C3CB0; // Amedo 2026-12-08
         c.Limbs.Anim = agent.Anim;
         c.Limbs.ExitPoint_293B70 = agent.ExitPoint_293B70; // Amedo
         c.SetVideoModel_29E988 = () => world.SetVideoModelInstance_29E988((ushort)((agent.GameObject is { OGISlots.Count: > 0 } go ? go.OGISlots[0] : 0xFFFF) & 0x7FFF), agent); // Amedo
-        c.Bodies = (min, max, mask) => world.QueryBodies(min, max, mask, 1, 0x18, agent);
-        c.SolveSkip_139964 = () => c.InstanceInt_2619D8?.Invoke(0) == 1 ? world.PlayerSlot_570(0) : null;
+        c.CellOf = InstanceCell.Of; // Amedo 2026-12-08
+        c.SolveLeftOut_139964 = into => // 2026-12-08
+        {
+            into[0] = agent.Cell;
+            int count = 1;
+            if (c.InstanceInt_2619D8?.Invoke(0) == 1) into[count++] = world.PlayerSlot_570(0)?.Cell;
+            return count + agent.AttachedCells(into.AsSpan(count));
+        };
         c.LinkedTo = (owner, to) => to is AgentLabAgent t && owner is AgentLabAgent o && t.Links.Contains(o); // Amedo 2026-10-05
         c.Touch = (owner, type) => { if (owner is AgentLabAgent touched) world.PostTouch_13E0A0(touched, type, agent); }; // Amedo 2026-10-06
         c.CheckTriggers_131320 = () => world.CheckTriggers_131320(agent, c); // 2026-12-04
@@ -320,10 +327,9 @@ public sealed partial class SceneSimulation
         c.ModelOf = owner => owner switch { AgentLabAgent a => a.CollisionModel, DynamicSceneryInstance d => d.Model, _ => null }; // Amedo 2026-10-06
         c.HullSurfaceOf = (owner, part) => owner is AgentLabAgent a ? a.HullSurfaceIndex_1F07D8(part) : 0; // Amedo
         c.PartMatrix = (owner, part) => owner is DynamicSceneryInstance d ? d.GameMatrix : ((AgentLabAgent)owner).PartMatrix_1F0538(part); // Amedo 2026-10-06
-        c.LimbBodies = (min, max) => world.QueryBodies(min, max, 0x5A010, 1, 0x10, agent, requireAll: true);
         c.StrafeTarget_124 = () => agent.Keys.Count > 0 ? agent.Keys[0] : null; // Amedo
-        c.GroundObjects = (a, b) => Physics.HullQueries.SegmentBodies_1F1740(
-            world.QueryBodies(Vector3.Min(a, b), Vector3.Max(a, b), 0x15B010, 1, 0x10, agent, requireAll: true), a, b);
+        c.StartQuery = (most, unwanted, wanted, skipSelf) => world.StartQuery(most, unwanted, wanted, true, skipSelf ? agent : null); // Amedo 2026-12-07
+        c.ChunkCells = () => agent.Chunk.Cells_160; // Amedo 2026-12-07
         c.OverlapQuery = (hull, m, mask) => world.QueryOverlap(hull, m, mask, 1, agent); // Amedo 2026-10-06
         c.SphereQuery = (at, r, mask) => world.QuerySphere(at, r, mask, 1, agent);
         c.InstanceBox = () => agent.TreeBox;
@@ -359,31 +365,25 @@ public sealed partial class SceneSimulation
         c.ComponentMaskOf = owner => owner switch { AgentLabAgent a => a.ComponentMask, DynamicSceneryInstance d => d.ComponentMask, _ => 0u }; // Amedo 2026-10-06
         c.MotionVelocityOf = owner => owner switch { AgentLabAgent a => a.MotionVelocity_192438(), DynamicSceneryInstance d => d.MotionVelocity_192438(), _ => null }; // Amedo 2026-10-06
         var ballBodies = new List<Character.CharacterBody>();
-        c.BallBodies_1ECFC0 = (min, max, partner) =>
-        {
-            ballBodies.Clear();
-            var cortex = partner as AgentLabAgent;
-            foreach (var b in world.QueryBodies(min, max, 0x5B010, 1, 0x8, agent, requireAll: true))
-            {
-                if (cortex is not null && b.Owner is AgentLabAgent o && (ReferenceEquals(o, cortex) || cortex.Links.Contains(o))) continue;
-                if (ballBodies.Count < 0x14) ballBodies.Add(b);
-            }
-            return ballBodies;
-        };
         var skateBodies = new List<Character.CharacterBody>(); // Amedo
-        c.SkateBodies_157FC0 = (min, max, partner) =>
+        var vehicleHits = new List<Character.CharacterBody>(); // Amedo 2026-12-08
+        IReadOnlyList<Character.CharacterBody> VehicleBodies(Vector3 min, Vector3 max, object? partner, uint wanted, bool allWanted, List<Character.CharacterBody> into) // Amedo 2026-12-08
         {
-            skateBodies.Clear();
+            var query = world.StartQuery(0x14, 1, wanted, allWanted, agent); // 2026-12-08
+            world.QueryInstances(agent, min, max, 0x5B010, query); // 2026-12-08
+            AgentLabWorld.BodiesOf(query, vehicleHits); // 2026-12-08
+            into.Clear();
             var cortex = partner as AgentLabAgent;
-            var hits = world.QueryBodies(min, max, 0x5B010, 1, 0x18, agent, requireAll: false, skipLinks: false);
-            for (int i = 0; i < hits.Count && i < 0x14; i++)
+            foreach (var b in vehicleHits) // 2026-12-08
             {
-                if (hits[i].Owner is AgentLabAgent o &&
+                if (b.Owner is AgentLabAgent o &&
                     (agent.Links.Contains(o) || cortex is not null && (ReferenceEquals(o, cortex) || cortex.Links.Contains(o)))) continue;
-                skateBodies.Add(hits[i]);
+                into.Add(b); // 2026-12-08
             }
-            return skateBodies;
-        };
+            return into;
+        }
+        c.BallBodies_1ECFC0 = (min, max, partner) => VehicleBodies(min, max, partner, 0x8, true, ballBodies); // 2026-12-08
+        c.SkateBodies_157FC0 = (min, max, partner) => VehicleBodies(min, max, partner, 0x18, false, skateBodies); // 2026-12-08
         c.BodyHit_23D1E0 = (target, sender, point, force) => target is not AgentLabAgent t || t.BodyHit_23D1E0(sender as AgentLabAgent, point, force); // Amedo
         c.ParticleHit = (point, radius, yScale) => world.Particles?.TestCollisionSpheres_1B7738(agent.RootPoint(point), radius, yScale) ?? false; // Amedo
         c.TrailLevel = agent.SetTrailLevel_64; // Amedo
@@ -394,18 +394,12 @@ public sealed partial class SceneSimulation
         c.TowCandidates_1ECFC0 = (min, max) => world.QueryBox_1ECFC0(min, max, 0x20u, 1, 0, true, agent, 0x20); // Amedo
         c.HoverRay_281408 = (from, to, extra) => // Amedo
         {
-            var end = to;
-            bool hit = c.CollisionWorld.SegmentCast(from, to, 0x40, out var h);
-            if (hit)
-            {
-                if (!(0f < h.T)) return h.Point; // Amedo
-                end = from * h.T + to * (1f - h.T); // Amedo
-            }
-            var bodies = world.QueryBodies(Vector3.Min(from, end), Vector3.Max(from, end), 0x5A010, 1, 0x10, agent, requireAll: true)
-                .Where(b => !ReferenceEquals(b.Owner, extra) && !ReferenceEquals(b.Owner, agent.Parent28)); // Amedo
-            float t = Physics.HullQueries.SegmentBodies_1F1740(bodies, from, end);
-            if (0f <= t && t <= 1f) return from * (1f - t) + end * t;
-            return hit ? h.Point : null;
+            var query = world.StartQuery(0x20, 1, 0x10, true, agent); // 2026-12-07
+            query.Skipped_1C = (extra as AgentLabAgent)?.Cell; // 2026-12-07
+            var cast = new Physics.CollisionWorld.CastOut { WantPoint = true }; // 2026-12-07
+            if (!Physics.CollisionWorld.SegmentHitsAnything_281408(c.CollisionWorld, agent.Chunk.Cells_160, new Vector4(from, 1f), new Vector4(to, 1f), 0x40,
+                                                                    query, 0x5A010, ref cast)) return null; // 2026-12-07
+            return new Vector3(cast.Point.X, cast.Point.Y, cast.Point.Z); // 2026-12-07
         };
         c.SkateSounds = () => agent.SkateSounds; // Amedo
         c.InstanceInt_2619D8 = agent.ParamInt_2619D8; // Amedo

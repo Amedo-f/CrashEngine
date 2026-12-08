@@ -15,6 +15,9 @@ public sealed partial class CharacterController
     public Func<CharacterController, bool>? GoldenCheck_2C8260; // Amedo
 
     public bool CutsceneMode { get; set; } // Amedo
+
+    // Amedo 2026-12-08
+    private bool CollisionActive => Self is null || InstanceFlagsOf is not { } flagsOf || (flagsOf(Self) & 0x10) != 0;
     public int WetSurface = -1;
     public int GroundSurfaceId = -1; // Amedo 2026-09-30
     public Vector3 WaterPoint;
@@ -26,18 +29,20 @@ public sealed partial class CharacterController
     private void SurfaceHazards()
     {
         if (CurrentSurface() is { } ground && ground.Deadly) SurfaceHit(ground);
-        foreach (var r in Collision.Solids)
+        var solid = Collision.Solid_20; // Amedo 2026-12-08
+        for (int index = 0; index < solid.Count_1200; index++) // Amedo 2026-12-08
         {
+            var r = solid.Contacts_0[index]; // Amedo 2026-12-08
             CollisionWorld.Surface s;
-            if ((r.Flags & CharacterCollision.Static) != 0)
+            if ((r.Kind_10 & ContactKind.Triangle) != 0) // 2026-12-08
             {
-                if ((r.Flags & 0x70) == 0) continue;
-                s = _world.SurfaceAt(r.Triangle.Surface);
+                if ((r.Kind_10 & (ContactKind.Touched | ContactKind.StoodOn | ContactKind.Ground)) == 0) continue; // 2026-12-08
+                s = _world.SurfaceAt(solid.Triangles_A00[index].Surface); // Amedo 2026-12-08
             }
             else
             {
-                if ((r.Flags & 0x74) == 0) continue;
-                s = _world.SurfaceAt(r.Owner is { } owner ? HullSurfaceOf?.Invoke(owner, r.Part) ?? 0 : 0); // Amedo
+                if ((r.Kind_10 & (ContactKind.Touched | ContactKind.StoodOn | ContactKind.Ground | ContactKind.PushedOut)) == 0) continue; // 2026-12-08
+                s = _world.SurfaceAt(r.Instance_8 is { } owner ? HullSurfaceOf?.Invoke(owner, r.HullIndex_C) ?? 0 : 0); // Amedo 2026-12-08
             }
             if (s.Deadly) SurfaceHit(s);
         }
@@ -45,19 +50,22 @@ public sealed partial class CharacterController
 
     private void NonSolidContacts()
     {
-        var p = Position + new Vector3(0f, CenterOffset, 0f);
+        var p = Position;
+        p.Y = GameMath.Ps2Add(p.Y, CenterOffset); // 2026-12-08
         bool wet = false;
-        foreach (var r in Collision.Others)
+        var others = Collision.Others_1230; // Amedo 2026-12-08
+        for (int index = 0; index < others.Count_1200; index++) // Amedo 2026-12-08
         {
-            if (!CharacterCollision.Contains(r, p)) continue;
-            if ((r.Flags & CharacterCollision.Static) == 0)
+            var r = others.Contacts_0[index]; // Amedo 2026-12-08
+            if (!CharacterCollision.PointInsidePlanes_2879A8(0f, r.Space_0, p, ref r.Outside_14)) continue; // 2026-12-08
+            if ((r.Kind_10 & ContactKind.Triangle) == 0) // 2026-12-08
             {
-                if (Touch is not null && r.Owner is { } owner) SendTouch(owner, 0f); // Amedo
+                if (Touch is not null && r.Instance_8 is { } owner) SendTouch(owner, 0f); // Amedo 2026-12-08
                 continue;
             }
-            var s = _world.SurfaceAt(r.Triangle.Surface);
+            var s = _world.SurfaceAt(others.Triangles_A00[index].Surface); // Amedo 2026-12-08
             wet = true;
-            TouchWater(r.Triangle, s, p);
+            TouchWater(others.Triangles_A00[index], s, p); // Amedo 2026-12-08
             if (s.Deadly) SurfaceHit(s);
         }
         if (!wet) WetSurface = -1;
@@ -95,7 +103,7 @@ public sealed partial class CharacterController
 
     private void SurfaceParticles(CollisionWorld.Surface s, Vector3 at)
     {
-        ushort pid = s.ParticleAt(0);
+        ushort pid = s.GetSurfaceParticle_281908(0); // 2026-12-08
         var dir = new Vector3(0.9f, 0f, 0f);
         var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 3f);
         for (int i = 0; i < 6; i++)
@@ -108,7 +116,8 @@ public sealed partial class CharacterController
 
     private void SurfaceSound(CollisionWorld.Surface s, Vector3 at)
     {
-        ushort id = s.SoundAt(0, out float volume);
+        float volume = -1f; // 2026-12-08
+        ushort id = s.GetSurfaceSound_2819C8(0, ref volume); // 2026-12-08
         if (id != 0xFFFF) PlaySound?.Invoke(id, at, volume);
     }
 

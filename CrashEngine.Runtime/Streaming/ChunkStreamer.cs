@@ -46,16 +46,6 @@ public sealed class StreamLink
     }
 
     public static string Normalize(string path) => path.Replace('/', '\\').Trim().ToLowerInvariant();
-
-    public static bool Inside(ConvexHull hull, Vector3 p)
-    {
-        foreach (var f in hull.Faces)
-        {
-            float d = f.X * p.X + f.Y * p.Y + f.Z * p.Z + f.W;
-            if ((d < -5e-5f || 5e-5f < d) && 0f < d) return false;
-        }
-        return true;
-    }
 }
 
 // Amedo 2026-09-28
@@ -197,7 +187,7 @@ public sealed class ChunkStreamer
             {
                 bool inside = false; // Amedo
                 for (int bi = 0; bi < link.Boxes.Count && !inside; bi++)
-                    inside = StreamLink.Inside(link.Boxes[bi], Viewer);
+                    inside = link.Boxes[bi].IsPointInsideHull_2004F0(new Vector4(Viewer, 1f)); // 2026-12-07
                 if (inside != link.ViewerInside)
                 {
                     link.ViewerInside = inside;

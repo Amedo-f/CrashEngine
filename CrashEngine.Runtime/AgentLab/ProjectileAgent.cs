@@ -202,31 +202,9 @@ public sealed class ProjectileAgent
 
     private bool Sweep_280958(Vector3 from, ref Vector3 move, uint mask, out AgentLabAgent? other)
     {
-        other = null;
-        if (IsStill(move))
-        {
-            move = Vector3.Zero;
-            return false;
-        }
-        bool hit = false;
-        if (_owner.Chunk.Collision is { } world && world.SegmentCast(from, from + move, 0x40, out var h))
-        {
-            move = h.Point - from;
-            hit = true;
-        }
-        if (IsStill(move))
-        {
-            move = Vector3.Zero;
-            return hit;
-        }
-        float best = 1e30f;
-        var found = World.SegmentAgents_1E9168(from, from + move, mask, _owner, Shooter, ref best);
-        if (found is not null && 0f <= best && best <= 1f)
-        {
-            move *= best;
-            other = found;
-            hit = true;
-        }
+        var query = World.StartQuery(0x28, 1, 0x10, true, _owner); // 2026-12-07
+        bool hit = _owner.LineOfSight_141320(from, ref move, 0x40, query, mask); // 2026-12-07
+        other = AgentLabAgent.HitAgent(query); // 2026-12-07
         return hit;
     }
 

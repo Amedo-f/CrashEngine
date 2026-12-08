@@ -34,9 +34,8 @@ public sealed partial class CharacterController
     private readonly Action<Matrix4x4> _setMatrix;
     private readonly Action<int> _trigger;
 
-    public readonly CharacterCollision Collision = new();
+    public CharacterCollision Collision = new(); // Amedo 2026-12-08
     public readonly TriangleCache Triangles2B0 = new(0x10); // Amedo
-    private readonly CharacterCollision _probe = new();
     public ConvexHull StandHull { get; private set; } // Amedo 2026-10-03
     public ConvexHull LowHull { get; private set; }
 
@@ -55,12 +54,16 @@ public sealed partial class CharacterController
         if (CharacterLimbs.ForKind_13C758(kind) is { } parts) Limbs.Parts = parts; // Amedo
         StandHull = Box(h, r);
         LowHull = Box(lh, lr);
+        StandRadius_C0 = r;
+        LowRadius_C0 = lr;
         StandHeight_C0 = h; // Amedo
         LowHeight_C0 = lh;
     }
 
     public float StandHeight_C0 { get; private set; } = 1.8f; // Amedo
     public float LowHeight_C0 { get; private set; } = 0.75f;
+    public float StandRadius_C0 { get; private set; } = 0.29f; // Amedo 2026-12-08
+    public float LowRadius_C0 { get; private set; } = 0.29f;
     public CharacterLocomotion Locomotion;
     public CharacterJump Jump;
     public CharacterCrouch Crouch;
@@ -96,7 +99,8 @@ public sealed partial class CharacterController
     public float CenterOffset;
     public float Offset27C;
     public Vector3 GroundPoint; // Amedo 2026-09-28
-    public Func<Vector3, Vector3, float>? GroundObjects;
+    public Func<int, uint, uint, bool, AgentLab.InstanceSearch>? StartQuery; // Amedo 2026-12-07
+    public Func<AgentLab.InstanceCell?[]?>? ChunkCells; // Amedo 2026-12-07
 
     public int MotionWord = 3;
     public int MotionFlags = GravityOn;
@@ -110,14 +114,12 @@ public sealed partial class CharacterController
     public float Cross, Square, Circle, RightMinusLeft;
     public uint InputDisabled;
 
-    public Func<Vector3, Vector3, uint, IReadOnlyList<CharacterBody>>? Bodies; // Amedo 2026-09-27
-    public Func<object?>? SolveSkip_139964;
+    public Func<object?, AgentLab.InstanceCell?>? CellOf; // Amedo 2026-12-08
+    public Func<AgentLab.InstanceCell?[], int>? SolveLeftOut_139964; // Amedo 2026-12-08
     public Func<object, object, bool>? LinkedTo; // Amedo 2026-10-05
-    public float HullRadius = 0.29f;
     public Action<object, int>? Touch;
     public Func<object, uint>? StateFlagsOf;
     public Func<object, int>? MotionStateOf; // Amedo
-    public Func<Vector3, Vector3, IReadOnlyList<CharacterBody>>? LimbBodies;
     public Func<Vector3?>? StrafeTarget_124; // Amedo
     public object? StandingOn;
     public int StandingPart = -1;
@@ -454,11 +456,13 @@ public sealed partial class CharacterController
 
     public Func<Vector3, float, float, bool>? ParticleHit; // Amedo
 
-    // Amedo
+    // 2026-12-08
     internal void SplashPoint_13F4C0(out Vector3 position, out float radius)
     {
-        position = Position + new Vector3(0f, CenterOffset + 1f, 0f);
-        radius = 0.9f;
+        const float Above = 1f, Radius = 0.9f;
+        position = Center_13F8C8();
+        position.Y = GameMath.Ps2Add(position.Y, Above);
+        radius = Radius;
     }
 
     // Amedo
@@ -477,16 +481,8 @@ public sealed partial class CharacterController
     {
         var p = Position + new Vector3(0f, CenterOffset, 0f);
         p.Y += 0.25f;
-        var ray = new Vector3(0f, -8f, 0f);
-        bool hit = _world.SegmentCast(p, p + ray, 0x10, out var h);
-        if (hit) ray = h.Point - p;
-        bool zero = MathF.Abs(ray.X) <= 5e-5f && MathF.Abs(ray.Y) <= 5e-5f && MathF.Abs(ray.Z) <= 5e-5f;
-        if (zero) ray = Vector3.Zero;
-        else if (GroundObjects is { } objects)
-        {
-            float t = objects(p, p + ray);
-            if (0f <= t && t <= 1f) { ray *= t; hit = true; }
-        }
+        var ray = new Vector4(0f, -8f, 0f, 1f); // 2026-12-07
+        bool hit = CollisionWorld.LineOfSight_280958(_world, ChunkCells?.Invoke(), new Vector4(p, 1f), ref ray, 0x10, StartQuery?.Invoke(0x40, 1, 0x10, true), 0x15B010); // 2026-12-07
         GroundPoint = new Vector3(p.X + ray.X, p.Y + ray.Y + 0.02f, p.Z + ray.Z);
         State70 = (State70 & ~0x1000UL) | (hit ? 0x1000UL : 0UL);
     }
@@ -596,35 +592,33 @@ public sealed partial class CharacterController
 
     public bool Fits(int shape, bool push = false, bool touchUp = false) => FitsAt_138180(shape, Position, push, touchUp); // Amedo 2026-10-06
 
-    private readonly List<CharacterBody> _fitBodies = new(); // Amedo 2026-10-05
-    private readonly List<object> _fitTouched = new(); // Amedo 2026-10-06
+    private const int FitStanding = 0, FitCrouching = 3, FitCrawling = 4, FitKneeDrop = 7;
+    private const int MostFitTouched = 16;
+    private readonly object?[] _fitTouched = new object?[MostFitTouched]; // Amedo 2026-12-08
 
-    // Amedo 2026-10-05
-    public bool FitsAt_138180(int shape, Vector3 point, bool push = false, bool touchUp = false)
+    // 2026-12-08
+    public bool FitsAt_138180(int kind, Vector3 point, bool push = false, bool touchUp = false)
     {
-        var hull = shape is 3 or 4 or 7 ? LowHull : StandHull;
-        var p = point + new Vector3(0f, CenterOffset, 0f);
-        var mv = new Vector3(5e-5f, 5e-5f, 5e-5f);
-        _probe.Begin();
-        _probe.Gather(_world, p, ref mv, hull);
-        if (Bodies is { } bodies)
+        bool crouched = kind is FitCrouching or FitCrawling or FitKneeDrop;
+        var at = new Vector3(point.X, GameMath.Ps2Add(point.Y, CenterOffset), point.Z);
+        _leftOut[0] = CellOf?.Invoke(Self);
+        _leftOut[1] = CellOf?.Invoke(StandingOn);
+        int leftOut = 2;
+        if (Link is { } link)
         {
-            var (qmin, qmax) = CharacterCollision.LocalBounds(hull);
-            qmin += p - new Vector3(0.1f);
-            qmax += p + new Vector3(0.1f);
-            var partner = Link is { } link ? (IsLinkFollower ? link.Leader_15FE50() : link.Follower_15FE98())?.Self : null;
-            _fitBodies.Clear();
-            foreach (var b in bodies(qmin, qmax, 0x15B010u))
-                if (!ReferenceEquals(b.Owner, partner) && !ReferenceEquals(b.Owner, StandingOn) && !(partner is not null && LinkedTo?.Invoke(b.Owner, partner) == true)) _fitBodies.Add(b);
-            _probe.GatherBodies(_fitBodies, qmin, qmax, hull);
+            _leftOut[2] = CellOf?.Invoke((IsLinkFollower ? link.Leader_15FE50() : link.Follower_15FE98())?.Self);
+            leftOut = 3;
         }
-        bool touch = touchUp && shape == 0; // Amedo 2026-10-06
-        _fitTouched.Clear();
-        bool hit = _probe.PointTest_280C60(p, out var dir, touch ? _fitTouched : null);
-        if (push && hit) Limbs.Accumulated += dir;
-        if (touch && _fitTouched.Count > 0)
-            foreach (var owner in _fitTouched.ToArray()) SendTouch(owner, 1f);
-        return !hit;
+        int touchedCount = 0;
+        var away = Vector3.Zero;
+        bool overlaps = Collision.HullOverlaps_280C60(_world, ChunkCells?.Invoke(), crouched ? LowHull : StandHull, at, 0x15B010u, _leftOut.AsSpan(0, leftOut),
+                                                      _fitTouched, MostFitTouched, ref touchedCount, push, ref away); // 2026-12-08
+        if (push && overlaps)
+            Limbs.Accumulated = new Vector3(GameMath.Ps2Add(Limbs.Accumulated.X, away.X), GameMath.Ps2Add(Limbs.Accumulated.Y, away.Y),
+                                            GameMath.Ps2Add(Limbs.Accumulated.Z, away.Z));
+        if (touchUp && kind == FitStanding)
+            for (int index = 0; index < touchedCount; index++) SendTouch(_fitTouched[index]!, 1f); // Amedo 2026-12-08
+        return !overlaps;
     }
 
     public void SetAirMode(int mode)
@@ -633,7 +627,7 @@ public sealed partial class CharacterController
         {
             if (mode == 1)
             {
-                ShiftCenter(-Offset27C);
+                ChangeHeight_1354C8(-Offset27C);
                 Offset27C = 0f;
                 Timer274 = 0f;
             }
@@ -642,12 +636,20 @@ public sealed partial class CharacterController
         Mode270 = mode;
     }
 
-    private void ShiftCenter(float delta)
+    // 2026-12-08
+    internal bool ChangeHeight_1354C8(float change)
     {
-        float shifted = CenterOffset + delta;
-        float d = CenterOffset - shifted;
-        if (5e-5f < MathF.Abs(d)) SetPosition(Position + new Vector3(0f, d, 0f));
-        CenterOffset = shifted;
+        const float Still = 5e-05f;
+        float height = GameMath.Ps2Add(CenterOffset, change);
+        float drop = GameMath.Ps2Sub(CenterOffset, height);
+        bool moved = !(MathF.Abs(drop) <= Still);
+        if (moved)
+        {
+            var position = Position;
+            SetPosition(new Vector3(GameMath.Ps2Add(position.X, 0f), GameMath.Ps2Add(position.Y, drop), GameMath.Ps2Add(position.Z, 0f)));
+        }
+        CenterOffset = height;
+        return moved;
     }
 
     private void Integrate(float dt)
@@ -655,7 +657,6 @@ public sealed partial class CharacterController
         var m = _getMatrix();
         var right = new Vector3(m.M11, m.M12, m.M13);
         var forward = new Vector3(m.M31, m.M32, m.M33);
-        bool groundedIn = IsGrounded;
         int turn = (MotionFlagsHigh & TurnOverride) != 0 ? (int)(TurnRate * dt) : 0;
         bool slow = true;
         var fwd = Vector3.Zero;
@@ -675,12 +676,12 @@ public sealed partial class CharacterController
         PrevCenter_280 = Position + new Vector3(0f, CenterOffset, 0f); // Amedo
         ApplyGravity(dt);
         var disp = Velocity * dt;
-        int shape = ShapeClass();
+        int mode = ShapeClass();
         if (IsLinkFollower && Link is { } link) FollowerPlace_1302F8(link, dt); // Amedo 2026-10-05
         else
         {
             if ((MotionFlagsHigh & LeaderBit) != 0) turn = (int)(turn * 0.65f); // Amedo 2026-10-30
-            float turnOut = MoveBody(disp, turn * AngleToRadians, shape, dt, groundedIn);
+            float turnOut = MoveBy_12FD98(dt, turn * AngleToRadians, disp, mode); // 2026-12-08
             if ((MotionFlagsHigh & LeaderBit) == 0 && (MotionFlagsHigh & (1u << 4)) == 0) Rotate(turnOut); // Amedo 2026-10-05
         }
         MotionFlags = (MotionFlags & ~Moving) | (slow ? 0 : Moving);
@@ -746,7 +747,7 @@ public sealed partial class CharacterController
         if (CurrentSurface() is { } surface)
         {
             SetSurface_13F658(surface); // Amedo
-            GroundVelocity(dt, surface, target);
+            CollisionWorld.AccelerateOnSurface_27E2E8(surface, dt, ref Velocity, target, GroundNormal); // 2026-12-07
             Velocity.Y = -0.01f;
             return;
         }
@@ -767,230 +768,246 @@ public sealed partial class CharacterController
         Velocity.Z += d.Z;
     }
 
-    private void GroundVelocity(float dt, in CollisionWorld.Surface surface, Vector3 target)
-    {
-        var slide = Vector3.Zero;
-        if (0f < surface.Slide && GroundNormal.Y < surface.SlideLimit)
-        {
-            var h = new Vector3(GroundNormal.X, 0f, GroundNormal.Z);
-            float hLen = MathF.Sqrt(GroundNormal.X * GroundNormal.X + GroundNormal.Z * GroundNormal.Z);
-            h *= GameMath.InverseLength(h);
-            float k = hLen + hLen;
-            if (1f < k) k = 1f;
-            slide = h * surface.Slide * k;
-        }
-        Velocity.X += slide.X * dt;
-        Velocity.Z += slide.Z * dt;
-        var d = target - Velocity + surface.Conveyor;
-        float maxDelta = surface.Accel * dt;
-        var dh = new Vector3(d.X, 0f, d.Z);
-        float len = MathF.Sqrt(dh.X * dh.X + dh.Z * dh.Z);
-        if (len != 0f)
-        {
-            dh *= GameMath.InverseLength(dh);
-            dh *= maxDelta < len ? maxDelta : len;
-        }
-        Velocity.X += dh.X;
-        Velocity.Z += dh.Z;
-        Velocity.Y = target.Y;
-    }
-
     private void ApplyGravity(float dt)
     {
         if ((MotionFlags & Grounded) != 0 || (MotionFlags & GravityOn) == 0) return;
         Velocity.Y += -1f * (Gravity * dt);
     }
 
-    private float MoveBody(Vector3 disp, float turn, int shape, float dt, bool groundedIn)
+    // 2026-12-08
+    private float MoveBy_12FD98(float seconds, float turn, in Vector3 move, int mode)
     {
-        bool slope = MotionState is not (13 or 14) && Mode270 == 1 && 0.1f < Timer274;
+        const float RiseStart = 0.1f, Rising = 0.01f, RiseAsked = 1e-05f, RiseShare = 0.9f, RiseSlowing = 150f;
+        const float LeastMove = 0.01f, Dropping = -0.05f, FullShare = 0.707f, ShareScale = 1.4144272f;
+        const float SlideFloor = 3.5f, LeastSlope = 0.001f, SlideSlope = -4f;
+        bool wasOnGround = IsGrounded;
+        bool rising = MotionState is not (13 or 14) && Mode270 == 1 && RiseStart < Timer274;
         MakeBoxOfExitPoints_1395A0(); // Amedo
         var before = Position;
-        var d = disp;
-        if (1f < GameMath.Length(d)) d *= GameMath.InverseLength(d);
+        var step = move;
+        if (1f < GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(step)))
+            step = GameMath.Ps2Mul(step, GameMath.InvLength_11C030(2.4999998e-09f, step.X, step.Y, step.Z));
         float turnOut = Carrying // Amedo 2026-10-05
-            ? CollideLinked_13A500(d, turn, dt, groundedIn)
-            : Collide(d, turn, Mode270 == 1 ? LowestPoint() : 0f, dt, groundedIn); // Amedo 2026-09-27
-        var delta = Position - before;
-        if (slope && 0.01f < Velocity.Y && 1e-5f < d.Y && delta.Y / d.Y < 0.9f) Velocity.Y -= dt * 150f;
-        if (IsGrounded && !groundedIn)
+            ? SolveLinked_13A500(seconds, step, turn, mode, 2)
+            : Solve_139708(Mode270 == 1 ? LowestPoint() : 0f, seconds, step, turn, mode);
+        var moved = GameMath.Ps2Sub(Position, before);
+        if (rising && Rising < Velocity.Y && RiseAsked < step.Y && GameMath.Ps2Div(moved.Y, step.Y) < RiseShare)
+            Velocity.Y = GameMath.Ps2Sub(Velocity.Y, GameMath.Ps2Mul(seconds, RiseSlowing));
+        if (IsGrounded && !wasOnGround)
         {
             if (Mode270 == 1) Offset27C = CenterOffset;
             Mode270 = 0;
         }
         if (Mode270 == 0 && Offset27C != 0f) // Amedo 2026-09-27
         {
-            float h = LowestPoint() + CenterOffset;
-            float over = Offset27C - h;
-            if (0f < over)
+            float height = GameMath.Ps2Add(LowestPoint(), CenterOffset);
+            float excess = GameMath.Ps2Sub(Offset27C, height);
+            if (0f < excess)
             {
-                ShiftCenter(-over);
-                Offset27C = h;
+                ChangeHeight_1354C8(-excess);
+                Offset27C = height;
             }
             if (CenterOffset < 0f)
             {
-                ShiftCenter(-CenterOffset);
+                ChangeHeight_1354C8(-CenterOffset);
                 Offset27C = 0f;
             }
         }
-        Timer274 += dt;
-        float dLen = MathF.Sqrt(d.X * d.X + d.Z * d.Z);
-        float mLen = MathF.Sqrt(delta.X * delta.X + delta.Z * delta.Z);
-        if (dLen < 0.01f || delta.Y < -0.05f) Efficiency = 1f;
-        else
+        Timer274 = GameMath.Ps2Add(Timer274, seconds);
+        float asked = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Mul(step.X, step.X), GameMath.Ps2Mul(step.Z, step.Z)));
+        float made = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Mul(moved.X, moved.X), GameMath.Ps2Mul(moved.Z, moved.Z)));
+        float share = 1f;
+        if (!(asked < LeastMove) && !(moved.Y < Dropping))
         {
-            float r = mLen / dLen;
-            Efficiency = r < 0.707f ? r * 1.4144272f : 1f; // Amedo 2026-11-28
+            float ratio = GameMath.Ps2Div(made, asked);
+            if (ratio < FullShare) share = GameMath.Ps2Mul(ratio, ShareScale);
         }
+        Efficiency = share;
+        if (Crouch is null) return turnOut;
+        float slope = 0f;
         if (Crouch.Phase is 5 or 6 && 0f < Circle)
         {
-            float t = LastSurface is { } surface ? 3.5f / surface.Accel : 0f;
-            if (0.001f < mLen)
+            if (LastSurface is { } floor) slope = GameMath.Ps2Div(SlideFloor, floor.Accel);
+            float across = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Mul(moved.X, moved.X), GameMath.Ps2Mul(moved.Z, moved.Z)));
+            if (LeastSlope < across)
             {
-                float down = delta.Y / mLen;
-                if (down < 0f) t += down * -4f;
+                float down = GameMath.Ps2Div(moved.Y, across);
+                if (down < 0f) slope = GameMath.Ps2Add(slope, GameMath.Ps2Mul(down, SlideSlope));
             }
-            if (1f < t) t = 1f;
-            Crouch.Duration += GameMath.Trunc(t * dt * GameMath.SecToTick); // Amedo 2026-11-04
         }
+        if (1f < slope) slope = 1f;
+        Crouch.Duration += GameMath.Trunc(GameMath.Ps2Mul(GameMath.Ps2Mul(slope, seconds), GameMath.SecToTick));
         return turnOut;
     }
 
-    private float Collide(Vector3 disp, float turn, float stepAdjust, float dt, bool groundedIn)
+    // 2026-12-08
+    private void PlaceAt_1353B8(in Vector3 position)
     {
-        var node = Position;
-        var p = node + new Vector3(0f, CenterOffset, 0f);
-        var mv = Limbs.Push(_world, Collision, StandHull, _getMatrix(), p, disp, dt, this); // Amedo 2026-09-27
-        float turnOut = turn;
-        var plat = Vector3.Zero; // Amedo 2026-09-29
-        if (Platform_1357C0(out var carried, out float platTurn))
+        var at = new Vector3(position.X, GameMath.Ps2Sub(position.Y, CenterOffset), position.Z);
+        if (at != Position) SetPosition(at);
+    }
+
+    // 2026-12-08
+    private void MoveInstanceBy(in Vector3 move)
+    {
+        const float Still = 5e-05f;
+        if (MathF.Abs(move.X) <= Still && MathF.Abs(move.Y) <= Still && MathF.Abs(move.Z) <= Still) return;
+        SetPosition(GameMath.Ps2Add(Position, move));
+    }
+
+    // 2026-12-08
+    private void CapPush(ref Vector3 push, ref float pushSquared)
+    {
+        float radius = (MotionFlagsHigh & 1u) != 1 ? StandRadius_C0 : LowRadius_C0;
+        float radiusSquared = GameMath.Ps2Mul(radius, radius);
+        if (!(radiusSquared < pushSquared)) return;
+        float inverse = GameMath.InvLength_11C030(2.4999998e-09f, push.X, push.Y, push.Z);
+        pushSquared = radiusSquared;
+        push = new Vector3(GameMath.Ps2Mul(GameMath.Ps2Mul(push.X, inverse), radius), GameMath.Ps2Mul(GameMath.Ps2Mul(push.Y, inverse), radius),
+                           GameMath.Ps2Mul(GameMath.Ps2Mul(push.Z, inverse), radius));
+    }
+
+    // 2026-12-08
+    private static void RemoveMotionAgainst(ref Vector3 motion, ref Vector3 away)
+    {
+        float inverse = GameMath.InvLength_11C030(2.4999998e-09f, away.X, away.Y, away.Z);
+        away = GameMath.Ps2Mul(away, inverse);
+        float along = GameMath.Ps2Dot(motion, away);
+        if (!(along < 0f)) return;
+        motion = GameMath.Ps2Sub(motion, GameMath.Ps2Mul(away, along));
+    }
+
+    // 2026-12-08
+    private float Solve_139708(float lift, float seconds, in Vector3 move, float turn, int mode)
+    {
+        const float MostLift = 0.1f, RideMoving = 0.0001f, PushScale = 1.001f, Pushed = 1f, Crushing = 0.25f, Rising = 0.1f, Bounced = 0.0001f;
+        const float BounceRestitution = 0.5f, Pushing = 0.2f, Stuck = 0.2f;
+        Collision.BeginContacts_287FC0();
+        bool onGround = IsGrounded;
+        var from = Position;
+        from.Y = GameMath.Ps2Add(from.Y, CenterOffset);
+        var motion = Limbs.Push(StandHull, _getMatrix(), from, move, seconds, this);
+        float turnOut;
+        if (Platform_1357C0(out var rideMove, out float rideTurnNow))
         {
-            plat = carried;
-            mv += plat;
-            turnOut = turn + platTurn;
+            motion = GameMath.Ps2Add(motion, rideMove);
+            turnOut = GameMath.Ps2Add(turn, rideTurnNow);
         }
-        LastPlatform = plat; // Amedo 2026-10-01
+        else
+        {
+            rideMove = new Vector3(GameMath.DefaultBoxMin_3234D0.X, GameMath.DefaultBoxMin_3234D0.Y, GameMath.DefaultBoxMin_3234D0.Z);
+            turnOut = turn;
+        }
+        LastPlatform = rideMove; // Amedo 2026-10-01
         var hull = (Crouch.LowShape && (MotionFlagsHigh & 1u) != 0) || InAirState ? LowHull : StandHull;
-        Collision.Begin();
-        Collision.Gather(_world, p, ref mv, hull);
-        GatherAgents_2846E8(p, mv, hull, MotionState is 13 or 14 ? 0x5A010u : 0x5B010u, SolveSkip_139964?.Invoke()); // Amedo
-        if (StateFlagsOf is { } flagsOf) Collision.ClassFilter(ShapeClass(), flagsOf, MotionStateOf); // Amedo 2026-09-27
-        if (StandingOn is { } support && (State70 & 0xF00) == 0x300 && 1e-4f < GameMath.Length(plat)) // Amedo 2026-09-29
-            Collision.MarkPart_287E90(support, StandingPart, 8);
-        if (0.1f < stepAdjust) stepAdjust = 0.1f;
-        if (stepAdjust < -0.1f) stepAdjust = -0.1f;
-        if (!groundedIn && !Collision.PointTest(p + new Vector3(0f, stepAdjust, 0f), 0x800, 0f))
+        Collision.GatherTriangleContacts_284120(_world, from, ref motion, hull);
+        GatherInstances(Collision, from, motion, MotionState is 13 or 14 ? 0x5A010u : 0x5B010u, SolveLeftOut_139964?.Invoke(_leftOut) ?? 0, hull);
+        if (StateFlagsOf is { } flagsOf) Collision.ClassFilter(mode, flagsOf, MotionStateOf); // Amedo 2026-09-27
+        if (StandingOn is { } support && (State70 & 0xF00) == 0x300 && RideMoving < GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(rideMove)))
+            Collision.MarkInstanceContact_287E90(support, StandingPart, ContactKind.Ridden);
+        if (MostLift < lift) lift = MostLift;
+        if (lift < -MostLift) lift = -MostLift;
+        if (!onGround)
         {
-            p.Y += stepAdjust;
-            CenterOffset += stepAdjust;
+            var lifted = new Vector3(GameMath.Ps2Add(from.X, 0f), GameMath.Ps2Add(from.Y, lift), GameMath.Ps2Add(from.Z, 0f));
+            if (!Collision.PointInsideSolidContact_283D08(0f, lifted, ContactKind.SphereBit))
+            {
+                from.Y = GameMath.Ps2Add(from.Y, lift);
+                CenterOffset = GameMath.Ps2Add(CenterOffset, lift);
+            }
         }
-        var start = p; // Amedo 2026-09-27
-        var crushFrom = p; // Amedo
-        var push = Collision.PushOut_2849C8(p + plat, true, false, true, BodyOf, out float depth) * 1.001f; // Amedo
-        float pushSq = push.X * push.X + push.Y * push.Y + push.Z * push.Z; // Amedo
-        if (1f < depth && 0.25f < depth - pushSq && CrushedAgents_136478()) Crushed_1367D0(); // Amedo
-        float pushLen = MathF.Sqrt(pushSq);
-        if (HullRadius < pushLen)
+        Collision.Depenetrate_2849C8(GameMath.Ps2Add(from, rideMove), out var push, true, false, true, BodyOf, out float pushed);
+        push = GameMath.Ps2Mul(push, PushScale);
+        float pushSquared = GameMath.LengthSquared_18AE00(push);
+        if (Pushed < pushed && Crushing < GameMath.Ps2Sub(pushed, pushSquared) && CrushedAgents_136478()) Crushed_1367D0();
+        CapPush(ref push, ref pushSquared);
+        Vector3 start;
+        if (pushSquared == 0f) start = from;
+        else
         {
-            push *= HullRadius / pushLen;
-            pushSq = HullRadius * HullRadius; // Amedo
+            var away = push;
+            RemoveMotionAgainst(ref motion, ref away);
+            var pushNormal = Vector3.Zero;
+            Collision.MoveCharacter_2866F0(1f, from, push, out start, ref pushNormal, false);
         }
-        if (push != Vector3.Zero)
+        var position = GameMath.Ps2Add(from, rideMove);
+        bool crouching = (MotionFlagsHigh & 1u) == 1;
+        Collision.PushOutOfSpheres_284DF0(crouching ? LowHeight_C0 : StandHeight_C0, crouching ? LowRadius_C0 : StandRadius_C0, position, move,
+                                          out var spheresPush);
+        motion = GameMath.Ps2Add(motion, spheresPush);
+        var normal = Vector3.Zero;
+        int ground = Collision.MoveCharacter_2866F0(1f, start, motion, out var end, ref normal, onGround);
+        LastHit = ground; // Amedo
+        LastMove = motion; // Amedo
+        PlaceAt_1353B8(end);
+        AfterSlide_138790(ground, move, normal, end); // 2026-12-08
+        var step = GameMath.Ps2Sub(end, from);
+        if (Rising < motion.Y && step.Y < GameMath.Ps2Mul(motion.Y, 0.5f)) Velocity.Y = GameMath.Ps2Mul(Velocity.Y, 0.5f);
+        if (Collision.StepUp_286F40(end, motion, ref step, onGround)) MoveInstanceBy(step);
+        if (Locomotion.Phase == 9)
         {
-            var pn = push * GameMath.InverseLength(push);
-            float into = GameMath.Dot(mv, pn);
-            mv -= pn * MathF.Min(0f, into);
-            Collision.Slide(p, push, out start, out _, false);
+            var bounce = GameMath.Ps2Sub(step, motion);
+            if (Bounced < GameMath.LengthSquared_18AE00(bounce))
+            {
+                bounce = GameMath.Ps2Mul(bounce, GameMath.InvLength_11C030(2.4999998e-09f, bounce.X, bounce.Y, bounce.Z));
+                Locomotion.BouncePush_160548(BounceRestitution, bounce);
+            }
         }
-        var (_, box) = CharacterCollision.LocalBounds((MotionFlagsHigh & 1u) != 0 ? LowHull : StandHull); // Amedo 2026-09-30
-        mv += Collision.SpherePush_284DF0(start + plat, disp, box.Y, box.X);
-        int hit = Collision.Slide(start, mv, out var newPos, out var normal, groundedIn);
-        LastHit = hit;
-        LastMove = mv;
-        SetPosition(newPos - new Vector3(0f, CenterOffset, 0f));
-        AfterSlide(hit, disp, normal, newPos); // Amedo 2026-09-29
-        var moved = newPos - p;
-        if (0.1f < mv.Y && moved.Y < mv.Y * 0.5f) Velocity.Y *= 0.5f;
-        if (Collision.StepUp(newPos, mv, ref moved, groundedIn) &&
-            !(MathF.Abs(moved.X) <= 5e-5f && MathF.Abs(moved.Y) <= 5e-5f && MathF.Abs(moved.Z) <= 5e-5f))
-            SetPosition(Position + moved);
         DispatchTouches(); // Amedo 2026-09-27
-        if (!CutsceneMode) // Amedo 2026-09-28
+        if (CollisionActive && !CutsceneMode) // 2026-12-08
         {
             SurfaceHazards();
             NonSolidContacts();
         }
-        Push_134810(dt); // Amedo 2026-09-30
-        SetHigh(23, IsGrounded && (MotionFlagsHigh & 1u) == 0 && MotionState is not (6 or 7 or 10 or 11) && !GroundAhead()); // Amedo 2026-09-27
-        if (0.2f < pushSq) // Amedo
+        Push_134810(seconds); // Amedo 2026-09-30
+        bool noGround = false;
+        if (IsGrounded && (MotionFlagsHigh & 1u) == 0 && MotionState is not (7 or 11) && MotionState is not (6 or 10))
         {
-            var d = Position + new Vector3(0f, CenterOffset, 0f) - crushFrom;
-            if (d.X * d.X + d.Y * d.Y + d.Z * d.Z < pushSq * 0.2f && CrushedAgents_136478()) Crushed_1367D0();
+            var m = _getMatrix();
+            noGround = !Collision.GroundAhead_287780(new Vector3(m.M41, m.M42, m.M43), new Vector3(m.M31, m.M32, m.M33));
+        }
+        SetHigh(23, noGround);
+        if (Pushing < pushSquared)
+        {
+            var now = Position;
+            var went = new Vector3(GameMath.Ps2Sub(now.X, from.X), GameMath.Ps2Sub(GameMath.Ps2Add(now.Y, CenterOffset), from.Y), GameMath.Ps2Sub(now.Z, from.Z));
+            if (GameMath.LengthSquared_18AE00(went) < GameMath.Ps2Mul(pushSquared, Stuck) && CrushedAgents_136478()) Crushed_1367D0();
         }
         if (Kind == 3) ClingToWall_135E20(); // Amedo
         return turnOut;
     }
 
-    // Amedo
-    private void LiftOntoGround_136890(float up, float down)
+    // 2026-12-08
+    private void LiftOntoGround_136890(float height, float reach)
     {
-        var node = _getMatrix().Translation;
-        var from = node + new Vector3(0f, CenterOffset + up, 0f);
-        if (ShapeCastDown_280EA0(from, up + down, StandHull, 0x15B010u, out var hit))
+        var position = Position;
+        position.Y = GameMath.Ps2Add(position.Y, CenterOffset);
+        _leftOut[0] = CellOf?.Invoke(Self);
+        var from = new Vector3(position.X, GameMath.Ps2Add(position.Y, height), position.Z);
+        var found = Vector3.Zero;
+        if (!Collision.CastHullDown_280EA0(GameMath.Ps2Add(height, reach), _world, ChunkCells?.Invoke(), StandHull, from, 0x15B010u, ref found,
+                                           _leftOut.AsSpan(0, 1)))
         {
-            CenterOffset = 0f;
-            if (hit != node) SetPosition(hit);
-            MotionFlags |= Grounded;
+            MotionFlags &= ~Grounded;
+            return;
         }
-        else MotionFlags &= ~Grounded;
-    }
-
-    // Amedo
-    private bool ShapeCastDown_280EA0(Vector3 from, float length, ConvexHull hull, uint mask, out Vector3 hit)
-    {
-        var (min, max) = CharacterCollision.LocalBounds(hull);
-        float step = (max.Y - min.Y) * 0.5f;
-        var mv = new Vector3(5e-5f, 5e-5f, 5e-5f);
-        var cur = from;
-        while (true)
-        {
-            var probe = cur;
-            probe.Y -= step;
-            Collision.Begin();
-            Collision.Gather(_world, probe, ref mv, hull);
-            GatherAgents_2846E8(probe, mv, hull, mask);
-            if (Collision.PointTest(probe, 0x800, 0f))
-            {
-                step *= 0.5f;
-                if (step < 0.002f)
-                {
-                    hit = cur;
-                    return true;
-                }
-                continue;
-            }
-            cur = probe;
-            if (length < from.Y - cur.Y)
-            {
-                hit = cur;
-                return false;
-            }
-        }
+        CenterOffset = 0f;
+        if (found != Position) SetPosition(found);
+        MotionFlags |= Grounded;
     }
 
     // Amedo
     public int CrushCounter_CC;
-    private readonly List<CharacterCollision.Record> _crushSolids = new();
 
     // Amedo
     private bool CrushedAgents_136478()
     {
         bool crushed = true;
-        _crushSolids.Clear();
-        _crushSolids.AddRange(Collision.Solids);
-        foreach (var r in _crushSolids)
+        var solid = Collision.Solid_20; // Amedo 2026-12-08
+        for (int index = 0; index < solid.Count_1200; index++) // Amedo 2026-12-08
         {
-            if ((r.Flags & CharacterCollision.Dynamic) == 0 || (r.Flags & 0x104) == 0 || r.Owner is not { } owner) continue;
+            var r = solid.Contacts_0[index]; // Amedo 2026-12-08
+            if ((r.Kind_10 & ContactKind.Hull) == 0 || (r.Kind_10 & (ContactKind.PushedOut | ContactKind.PushRefused)) == 0 || r.Instance_8 is not { } owner) continue; // 2026-12-08
             if (((ComponentMaskOf?.Invoke(owner) ?? 0u) & 0x1FF000u) == 0) continue;
             if (((StateFlagsOf?.Invoke(owner) ?? 0u) & 0x800) != 0) continue;
             crushed = false;
@@ -1007,71 +1024,67 @@ public sealed partial class CharacterController
         Damage(_getMatrix().Translation, 0xC00, 100, Self);
     }
 
-    // Amedo
-    private void CheckLinkedCrush_136678(float push, Vector3 from)
+    // 2026-12-08
+    private void CheckLinkedCrush_136678(float moved, in Vector3 from)
     {
-        if (!(0.2f < push)) return;
-        var d = _getMatrix().Translation + new Vector3(0f, CenterOffset, 0f) - from;
-        if (!(d.X * d.X + d.Y * d.Y + d.Z * d.Z < push * 0.2f) && !(0.4f < push)) return;
-        if (CrushedAgents_136478() && Link?.Follower_15FE98() is { } follower) follower.Crushed_1367D0();
+        const float Moving = 0.2f, Short = 0.2f, Far = 0.4f;
+        if (!(Moving < moved)) return;
+        var position = _getMatrix().Translation;
+        var went = new Vector3(GameMath.Ps2Sub(position.X, from.X), GameMath.Ps2Sub(GameMath.Ps2Add(position.Y, CenterOffset), from.Y),
+                               GameMath.Ps2Sub(position.Z, from.Z));
+        if (!(GameMath.LengthSquared_18AE00(went) < GameMath.Ps2Mul(moved, Short)) && !(Far < moved)) return;
+        if (CrushedAgents_136478() && Link?.Follower_15FE98() is { } follower) follower.Crushed_1367D0(); // Amedo
     }
 
-    // Amedo
-    internal void GatherAgents_2846E8(Vector3 p, Vector3 mv, ConvexHull hull, uint mask, object? skip = null)
+    private readonly AgentLab.InstanceCell?[] _leftOut = new AgentLab.InstanceCell?[2 + 0x1F]; // Amedo 2026-12-08
+
+    // Amedo 2026-12-08
+    internal void GatherInstances(CharacterCollision set, in Vector3 position, in Vector3 motion, uint mask, int leftOut, ConvexHull hull) =>
+        set.GatherInstanceContacts_2846E8(ChunkCells?.Invoke(), position, motion, mask, _leftOut.AsSpan(0, leftOut), hull);
+
+    // Amedo 2026-12-08
+    internal void GatherInstancesBesidesSelf(CharacterCollision set, in Vector3 position, in Vector3 motion, uint mask, ConvexHull hull)
     {
-        if (Bodies is not { } bodies) return;
-        var (qmin, qmax) = CharacterCollision.LocalBounds(hull);
-        float m = MathF.Abs(mv.X);
-        if (m < MathF.Abs(mv.Y)) m = MathF.Abs(mv.Y);
-        if (m < MathF.Abs(mv.Z)) m = MathF.Abs(mv.Z);
-        qmin -= new Vector3(m);
-        qmax += new Vector3(m);
-        qmin -= new Vector3(0.1f);
-        qmax += new Vector3(0.1f);
-        qmin += p;
-        qmax += p;
-        var found = bodies(qmin, qmax, mask);
-        if (skip is not null)
-        {
-            _skipBodies.Clear();
-            foreach (var b in found)
-                if (!ReferenceEquals(b.Owner, skip)) _skipBodies.Add(b);
-            found = _skipBodies;
-        }
-        Collision.GatherBodies(found, qmin, qmax, hull);
+        _leftOut[0] = CellOf?.Invoke(Self);
+        GatherInstances(set, position, motion, mask, 1, hull);
     }
 
-    private readonly List<CharacterBody> _skipBodies = new();
-    private readonly List<CharacterCollision.Record> _clingSolids = new();
-
-    // Amedo
+    // 2026-12-08
     private void ClingToWall_135E20()
     {
+        const float Reach = 0.4f, Facing = 0.707f, Upright = 0.01f, Above = 0.1f, GroundBelow = 2f, SlideSpeed = -15f;
         if ((MotionFlags & Grounded) != 0) return;
-        var m = _getMatrix();
-        var fwd = new Vector3(m.M31, m.M32, m.M33);
-        var probe = m.Translation + fwd * 0.4f;
-        _clingSolids.Clear();
-        _clingSolids.AddRange(Collision.Solids);
-        foreach (var r in _clingSolids)
+        var place = _getMatrix();
+        var ahead = GameMath.Ps2Mul(new Vector3(place.M31, place.M32, place.M33), Reach);
+        var probe = GameMath.Ps2Add(place.Translation, ahead);
+        var solid = Collision.Solid_20; // Amedo
+        for (int index = 0; index < solid.Count_1200; index++) // Amedo
         {
-            if ((r.Flags & CharacterCollision.Static) == 0) continue;
-            if (((_world.SurfaceMask(r.Triangle.Surface) >> 11) & 1) == 0) continue;
-            if (!CharacterCollision.Contains(r, probe)) continue;
-            var t = r.Triangle;
-            var n = Vector3.Cross(t.B - t.A, t.C - t.A);
-            n *= 1f / MathF.Sqrt(n.X * n.X + n.Y * n.Y + n.Z * n.Z);
-            m = _getMatrix();
-            if (!(0.707f < n.X * m.M31 + n.Y * m.M32 + n.Z * m.M33)) continue;
-            n *= GameMath.InverseLength(n);
-            if (!(MathF.Abs(n.Y) < 0.01f)) continue;
-            var at = _getMatrix().Translation;
-            if (_world.SegmentCast(at + new Vector3(0f, 0.1f, 0f), at - new Vector3(0f, 2f, 0f), 0x10, out _)) continue;
+            var contact = solid.Contacts_0[index]; // Amedo
+            if ((contact.Kind_10 & ContactKind.Triangle) == 0) continue;
+            var triangle = solid.Triangles_A00[index]; // Amedo
+            if (((_world.SurfaceMask(triangle.Surface) >> 11) & 1) == 0) continue; // Amedo
+            int outside = -1;
+            if (!CharacterCollision.PointInsidePlanes_2879A8(0f, contact.Space_0, probe, ref outside)) continue;
+            var normal = CollisionWorld.TriangleNormal_13E588(triangle);
+            var wall = new Vector3(normal.X, normal.Y, normal.Z);
+            place = _getMatrix();
+            float facing = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(wall.X, place.M31), GameMath.Ps2Mul(wall.Y, place.M32)), GameMath.Ps2Mul(wall.Z, place.M33));
+            if (!(Facing < facing)) continue;
+            wall = GameMath.Ps2Mul(wall, GameMath.InvLength_11C030(2.4999998e-09f, wall.X, wall.Y, wall.Z));
+            if (!(MathF.Abs(wall.Y) < Upright)) continue;
+            place = _getMatrix();
+            var top = new Vector4(place.M41, place.M42, place.M43, place.M44);
+            var bottom = top;
+            top.Y = GameMath.Ps2Add(top.Y, Above);
+            bottom.Y = GameMath.Ps2Sub(bottom.Y, GroundBelow);
+            var nothing = new CollisionWorld.CastOut();
+            if (CollisionWorld.GetCollisionCheck_281ED8(_world, top, bottom, 0x10, ref nothing)) continue;
             Gravity = Param(1);
             MotionFlagsHigh &= ~((1u << 1) | (1u << 2) | (1u << 7) | (1u << 8));
-            Velocity = n * -15f;
+            Velocity = GameMath.Ps2Mul(wall, SlideSpeed);
             EnterVehicle_13B938(Vehicle.Kind7, null, 0);
-            if (Vehicle is WallCling cling) cling.WallNormal = n;
+            if (Vehicle is WallCling cling) cling.WallNormal = wall;
         }
     }
 
@@ -1079,24 +1092,26 @@ public sealed partial class CharacterController
     private void DispatchTouches()
     {
         if (Touch is null) return;
-        foreach (var r in Collision.Solids)
+        var solid = Collision.Solid_20; // Amedo 2026-12-08
+        for (int index = 0; index < solid.Count_1200; index++) // Amedo 2026-12-08
         {
-            if ((r.Flags & CharacterCollision.Dynamic) == 0 || r.Owner is not { } owner) continue;
+            var r = solid.Contacts_0[index]; // Amedo 2026-12-08
+            if ((r.Kind_10 & ContactKind.Hull) == 0 || r.Instance_8 is not { } owner) continue; // 2026-12-08
             bool vertical = false;
-            if ((r.Flags & 0x20) != 0)
+            if ((r.Kind_10 & ContactKind.StoodOn) != 0) // 2026-12-08
             {
                 SendTouch(owner, 1f);
                 vertical = true;
             }
-            if ((r.Flags & 0x40) != 0)
+            if ((r.Kind_10 & ContactKind.Ground) != 0) // 2026-12-08
             {
                 SendTouch(owner, -1f);
                 vertical = true;
             }
             if (vertical) continue;
-            if ((r.Flags & 0x10) != 0) SendTouch(owner, 0f);
-            if ((r.Flags & 0x100) != 0) SendTouch(owner, 0f);
-            if ((r.Flags & 4) != 0) SendTouch(owner, 0f);
+            if ((r.Kind_10 & ContactKind.Touched) != 0) SendTouch(owner, 0f); // 2026-12-08
+            if ((r.Kind_10 & ContactKind.PushRefused) != 0) SendTouch(owner, 0f); // 2026-12-08
+            if ((r.Kind_10 & ContactKind.PushedOut) != 0) SendTouch(owner, 0f); // 2026-12-08
         }
     }
 
@@ -1175,13 +1190,16 @@ public sealed partial class CharacterController
         var from = Position;
         from.Y += 0.965345f;
         var to = from + dir;
-        if (_world.SegmentCast(from, to, 0x10, out var ground)) SweepPush_14E590(ground.Point, to, dir, push);
-        if (LimbBodies is not { } bodies) return;
-        float t = Physics.HullQueries.SegmentBodies_1F1740(bodies(Vector3.Min(from, to), Vector3.Max(from, to)), from, to, out var body);
-        if (!(0f <= t && t <= 1f) || body?.Owner is not { } owner) return;
+        var ground = new CollisionWorld.CastOut { WantPoint = true }; // 2026-12-07
+        if (CollisionWorld.GetCollisionCheck_281ED8(_world, new Vector4(from, 1f), new Vector4(to, 1f), 0x10, ref ground)) // 2026-12-07
+            SweepPush_14E590(new Vector3(ground.Point.X, ground.Point.Y, ground.Point.Z), to, dir, push); // 2026-12-07
+        if (StartQuery?.Invoke(0x14, 1, 0x10, false) is not { } query) return; // 2026-12-07
+        var cast = new CollisionWorld.CastOut { WantPoint = true }; // 2026-12-07
+        if (!CollisionWorld.SegmentHitsInstances_281F18(ChunkCells?.Invoke(), new Vector4(from, 1f), new Vector4(to, 1f), query, 0x5A010, ref cast)) return; // 2026-12-07
+        if (query.Instance_20 is not { } cell || cell.Owner is not { } owner) return; // 2026-12-07
         TouchSide(owner);
         if (((ComponentMaskOf?.Invoke(owner) ?? 0u) & 0x1FF000) != 0 && ((StateFlagsOf?.Invoke(owner) ?? 0u) & 0x1000) == 0) return;
-        SweepPush_14E590(new Vector3(from.X * (1f - t) + to.X * t, from.Y * (1f - t) + to.Y * t, from.Z * (1f - t) + to.Z * t), to, dir, push);
+        SweepPush_14E590(new Vector3(cast.Point.X, cast.Point.Y, cast.Point.Z), to, dir, push); // 2026-12-07
     }
 
     // Amedo
@@ -1224,46 +1242,39 @@ public sealed partial class CharacterController
         return low - game.Translation.Y - CenterOffset;
     }
 
-    // Amedo 2026-09-27
-    private bool GroundAhead()
-    {
-        var m = _getMatrix();
-        var forward = new Vector3(m.M31, m.M32, m.M33);
-        var near = m.Translation + forward * 0.5f;
-        near.Y -= 0.8f;
-        if (Collision.PointTest(near, 0x800, 0f)) return true;
-        var far = m.Translation + forward * 1.6f;
-        far.Y -= 0.8f;
-        return Collision.PointTest(far, 0x800, 0f);
-    }
-
-    // Amedo 2026-09-29
+    // 2026-12-08
     private bool Platform_1357C0(out Vector3 plat, out float platTurn)
     {
-        plat = Vector3.Zero;
-        platTurn = 0f;
+        plat = Vector3.Zero; // Amedo
+        platTurn = 0f; // Amedo
         if ((State70 & 0xF00) != 0x300)
         {
             PlatformTurn = 0f;
             return false;
         }
-        if (StandingOn is not { } support || PartMatrix is null || !ReferenceEquals(ModelOf?.Invoke(support), SupportModel)) return false;
-        var m = PartMatrix(support, StandingPart);
-        var w = Vector3.Transform(SupportLocal, m);
-        plat = w - (Position + new Vector3(0f, CenterOffset, 0f));
-        var r = SupportInverse * m;
-        platTurn = -GameMath.Asin16_18B7F8(r.M13) * AngleToRadians;
+        if (StandingOn is not { } support || PartMatrix is null || !ReferenceEquals(ModelOf?.Invoke(support), SupportModel)) return false; // Amedo
+        var matrix = PartMatrix(support, StandingPart);
+        var point = GameMath.Transform_18E4F0(matrix, new Vector4(SupportLocal, 1f));
+        var position = Position;
+        position.Y = GameMath.Ps2Add(position.Y, CenterOffset);
+        plat = new Vector3(GameMath.Ps2Sub(point.X, position.X), GameMath.Ps2Sub(point.Y, position.Y), GameMath.Ps2Sub(point.Z, position.Z));
+        var turned = GameMath.Mul_18E5A0(SupportInverse, matrix);
+        platTurn = GameMath.Ps2Mul(GameMath.CvtSW(-GameMath.Asin16_18B7F8(turned.M13)), AngleToRadians);
         PlatformTurn = platTurn;
         return true;
     }
 
-    // Amedo 2026-09-29
-    private static bool Rigid(in Matrix4x4 m) =>
-        !(0.1f < MathF.Abs(GameMath.Length(new Vector3(m.M11, m.M12, m.M13)) - 1f)) &&
-        !(0.1f < MathF.Abs(GameMath.Length(new Vector3(m.M21, m.M22, m.M23)) - 1f)) &&
-        !(0.1f < MathF.Abs(GameMath.Length(new Vector3(m.M31, m.M32, m.M33)) - 1f));
+    // 2026-12-08
+    private static bool Rigid(in Matrix4x4 m)
+    {
+        const float Unit = 0.1f;
+        return !(Unit < MathF.Abs(GameMath.Ps2Sub(GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(new Vector3(m.M11, m.M12, m.M13))), 1f))) &&
+               !(Unit < MathF.Abs(GameMath.Ps2Sub(GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(new Vector3(m.M21, m.M22, m.M23))), 1f))) &&
+               !(Unit < MathF.Abs(GameMath.Ps2Sub(GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(new Vector3(m.M31, m.M32, m.M33))), 1f)));
+    }
 
-    private void AfterSlide(int hit, in Vector3 disp, in Vector3 normal, in Vector3 newPos)
+    // 2026-12-08
+    private void AfterSlide_138790(int hit, in Vector3 disp, in Vector3 normal, in Vector3 newPos)
     {
         if (hit == -1)
         {
@@ -1277,31 +1288,31 @@ public sealed partial class CharacterController
             }
             return;
         }
-        if (hit >= 0 && hit < Collision.Solids.Count)
+        if (hit >= 0 && hit < Collision.Solid_20.Count_1200) // Amedo 2026-12-08
         {
-            var rec = Collision.Solids[hit];
-            if ((rec.Flags & CharacterCollision.Dynamic) != 0) // Amedo 2026-09-27
+            var rec = Collision.Solid_20.Contacts_0[hit]; // Amedo 2026-12-08
+            if ((rec.Kind_10 & ContactKind.Hull) != 0) // 2026-12-08
             {
-                StandingOn = rec.Owner;
-                StandingPart = rec.Part;
-                SupportModel = rec.Owner is { } owner ? ModelOf?.Invoke(owner) : null; // Amedo 2026-09-29
+                StandingOn = rec.Instance_8; // 2026-12-08
+                StandingPart = rec.HullIndex_C; // 2026-12-08
+                SupportModel = rec.Instance_8 is { } owner ? ModelOf?.Invoke(owner) : null; // Amedo 2026-12-08
                 State70 = (State70 & ~0xF00ul) | 0x200;
-                if (rec.Owner is { } body && InstanceFlagsOf is { } flagsOf && (flagsOf(body) & 0x4000) != 0 && PartMatrix is { } partOf)
+                if (rec.Instance_8 is { } body && InstanceFlagsOf is { } flagsOf && (flagsOf(body) & 0x4000) != 0 && PartMatrix is { } partOf) // 2026-12-08
                 {
-                    var m = partOf(body, rec.Part);
-                    if (Rigid(m))
+                    SupportInverse = partOf(body, rec.HullIndex_C); // 2026-12-08
+                    if (Rigid(SupportInverse)) // 2026-12-08
                     {
-                        var inverse = GameMath.RigidInverse_18E808(m); // 2026-12-04
                         State70 = (State70 & ~0xF00ul) | 0x300;
-                        SupportInverse = inverse;
-                        SupportLocal = Vector3.Transform(newPos, inverse);
+                        SupportInverse = GameMath.RigidInverse_18E808(SupportInverse); // 2026-12-08
+                        var local = GameMath.Transform_18E4F0(SupportInverse, new Vector4(newPos, 1f)); // 2026-12-08
+                        SupportLocal = new Vector3(local.X, local.Y, local.Z); // 2026-12-08
                     }
                 }
             }
             else
             {
                 State70 = (State70 & ~0xF00ul) | 0x100;
-                GroundTriangle = rec.Triangle;
+                GroundTriangle = Collision.Solid_20.Triangles_A00[hit]; // Amedo 2026-12-08
                 StandingOn = null; // Amedo 2026-09-27
                 StandingPart = -1;
                 SupportModel = null; // 2026-12-04

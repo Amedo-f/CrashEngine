@@ -49,8 +49,8 @@ public sealed partial class AgentLabAgent
     {
         bool played = false;
         float hard = change.X * change.X + change.Y * change.Y + change.Z * change.Z;
-        if (Tracing) Trace($"rigid body landed on surface {surface.Id} (|dv|² {hard:0.###}, sound 0x{surface.SoundAt(0, out _):X})");
-        if (surface.SoundAt(0, out _) != 0xFFFF && 10f < hard)
+        if (Tracing) Trace($"rigid body landed on surface {surface.Id} (|dv|² {hard:0.###}, sound 0x{surface.ImpactSound:X})"); // 2026-12-08
+        if (surface.ImpactSound != 0xFFFF && 10f < hard) // 2026-12-08
         {
             PlaySurfaceContact_22FED8(surface, 0, point, change, hard - 10f);
             played = true;
@@ -63,7 +63,7 @@ public sealed partial class AgentLabAgent
     private bool OnRigidBodyLandedHard_23D3D8(CollisionWorld.Surface surface, Vector3 point, Vector3 velocity)
     {
         float speed = velocity.X * velocity.X + velocity.Y * velocity.Y + velocity.Z * velocity.Z;
-        if (surface.SoundAt(0, out _) == 0xFFFF || !(15f < speed)) return false;
+        if (surface.ImpactSound == 0xFFFF || !(15f < speed)) return false; // 2026-12-08
         if (Tracing) Trace($"rigid body hit surface {surface.Id} hard (|v|² {speed:0.###})");
         PlaySurfaceContactHard_2303F0(surface, 4, point, velocity, speed - 15f);
         return true;
@@ -73,7 +73,7 @@ public sealed partial class AgentLabAgent
     private bool OnRigidBodyScraped_23D458(CollisionWorld.Surface surface, Vector3 point, Vector3 velocity)
     {
         float speed = velocity.X * velocity.X + velocity.Y * velocity.Y + velocity.Z * velocity.Z;
-        if (surface.SoundAt(0, out _) == 0xFFFF || !(0.2f < speed)) return false;
+        if (surface.ImpactSound == 0xFFFF || !(0.2f < speed)) return false; // 2026-12-08
         if (Tracing) Trace($"rigid body rolls on surface {surface.Id} (|0.3v|² {speed:0.###})");
         PlaySurfaceContactHard_2303F0(surface, 5, point, velocity, speed - 0.2f);
         return true;
@@ -84,8 +84,9 @@ public sealed partial class AgentLabAgent
     {
         if ((World.NowTicks - _contactTicks170) * (1f / 9000f) < 0.5f) return;
         _contactTicks170 = World.NowTicks;
-        ushort id = surface.SoundAt(kind, out float scale);
-        ushort pid = surface.ParticleAt(kind);
+        float scale = -1f; // 2026-12-08
+        ushort id = surface.GetSurfaceSound_2819C8((uint)kind, ref scale); // 2026-12-08
+        ushort pid = surface.GetSurfaceParticle_281908((uint)kind); // 2026-12-08
         bool near = Metric < 0x1FA4;
         if (Tracing) Trace($"surface contact {kind}: sound 0x{id:X}, particle 0x{pid:X}, metric {Metric}{(_noSurfaceSound41 ? ", muted (bit 41)" : "")}");
         if (id != 0xFFFF && !_noSurfaceSound41 && near)
@@ -115,8 +116,9 @@ public sealed partial class AgentLabAgent
     // Amedo
     private void PlaySurfaceContactHard_2303F0(CollisionWorld.Surface surface, int kind, Vector3 point, Vector3 velocity, float excess)
     {
-        ushort id = surface.SoundAt(kind, out float scale);
-        ushort pid = surface.ParticleAt(kind);
+        float scale = -1f; // 2026-12-08
+        ushort id = surface.GetSurfaceSound_2819C8((uint)kind, ref scale); // 2026-12-08
+        ushort pid = surface.GetSurfaceParticle_281908((uint)kind); // 2026-12-08
         if (Tracing) Trace($"surface contact {kind}: sound 0x{id:X}, particle 0x{pid:X}, metric {Metric}{(_noSurfaceSound41 ? ", muted (bit 41)" : "")}");
         if (id != 0xFFFF && !_noSurfaceSound41 && Metric < 0x1FA4)
         {

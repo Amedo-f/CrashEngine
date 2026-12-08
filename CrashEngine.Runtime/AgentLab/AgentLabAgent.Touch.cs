@@ -28,7 +28,13 @@ public sealed partial class AgentLabAgent
     private PS2AnyOGI? _hullOgi;
     private List<ConvexHull>? _localHulls;
     private CharacterBody? _collisionBody;
-    private ConvexHull? _ownHull_4; // Amedo
+
+    // Amedo 2026-12-07
+    private ConvexHull? _ownHull_4
+    {
+        get => Cell.Collision_10.Hull_4;
+        set => Cell.Collision_10.Hull_4 = value;
+    }
 
     private void InitController()
     {
@@ -102,7 +108,7 @@ public sealed partial class AgentLabAgent
         }
         for (int i = 0; i < _localHulls!.Count; i++)
         {
-            _collisionBody.Parts.Add((_localHulls[i], HullMatrix_1EB268(ogi!, i, m))); // Amedo 2026-11-09
+            _collisionBody.Parts.Add((_localHulls[i], HullMatrix_1EB268(i, m))); // Amedo 2026-12-07
         }
         return _collisionBody;
     }
@@ -119,35 +125,24 @@ public sealed partial class AgentLabAgent
     // Amedo 2026-09-29
     internal object? CollisionModel => CollisionOgi_70; // 2026-12-06
 
-    private Matrix4x4? _hullMatrix; // 2026-12-04
-
-    // 2026-12-04
-    private Matrix4x4 ObjectMatrix_197150
-    {
-        get
-        {
-            if (_hullMatrix is { } hull) return hull;
-            Place.RotateAndTranslate_18AFA8(); // 2026-12-07
-            return Place.Matrix; // 2026-12-07
-        }
-    }
+    private Matrix4x4 ObjectMatrix_197150 => Cell.UpdateObjectMatrix_197150(); // 2026-12-07
 
     // 2026-12-04
     internal void SetCollisionMatrix_1F02E8(Matrix4x4 m)
     {
-        _hullMatrix = m;
-        CellBox_1EB158(); // 2026-12-04
+        SyncCollisionOgi(); // Amedo 2026-12-07
+        Cell.Collision_10.SetCollisionMatrix_1F02E8(m); // 2026-12-07
     }
 
     // 2026-12-04
-    internal void FreeCollisionMatrix() => _hullMatrix = null;
+    internal void FreeCollisionMatrix() => Cell.Collision_10.HullMatrix_1C = null; // 2026-12-07
 
     // Amedo 2026-09-29
     internal Matrix4x4 PartMatrix_1F0538(int part)
     {
         var m = ObjectMatrix_197150; // 2026-12-04
         if (_ownHull_4 is not null) return m; // Amedo
-        if (CollisionOgi_70 is { } ogi && part >= 0 && part < OgiHulls.Count(ogi)) return HullMatrix_1EB268(ogi, part, m); // Amedo 2026-12-06
+        if (CollisionOgi_70 is { } ogi && part >= 0 && part < OgiHulls.Count(ogi)) return HullMatrix_1EB268(part, m); // Amedo 2026-12-07
         return m;
     }
 

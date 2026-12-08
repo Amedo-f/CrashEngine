@@ -237,6 +237,17 @@ public sealed class CharacterLocomotion
     public bool ForcedVector;
     public Vector3 ForcedFromVector, ForcedToVector, ForcedCurrent;
 
+    // 2026-12-08
+    public void BouncePush_160548(float restitution, in Vector3 normal)
+    {
+        float along = GameMath.Ps2Dot(normal, ForcedCurrent);
+        float scale = GameMath.Ps2Add(restitution, 1f);
+        float x = GameMath.Ps2Mul(GameMath.Ps2Mul(normal.X, scale), -along);
+        float y = GameMath.Ps2Mul(GameMath.Ps2Mul(normal.Y, scale), -along);
+        float z = GameMath.Ps2Mul(GameMath.Ps2Mul(normal.Z, scale), -along);
+        ForcedCurrent = new Vector3(GameMath.Ps2Add(ForcedCurrent.X, x), GameMath.Ps2Add(ForcedCurrent.Y, y), GameMath.Ps2Add(ForcedCurrent.Z, z));
+    }
+
     // Amedo 2026-09-28
     public void ForceVector(Vector3 from, Vector3 to, int duration)
     {

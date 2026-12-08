@@ -37,18 +37,18 @@ public sealed partial class AgentLabAgent
 
     private bool MotionComplete => _moving && _translationDone && _rotationDone;
 
-    private ObjectPlace? _place; // Amedo 2026-12-07
+    private PlaceTransform? _place; // Amedo 2026-12-07
     private Matrix4x4 _placeMatrix = Matrix4x4.Identity; // Amedo 2026-12-07
 
     // Amedo 2026-12-07
-    internal ObjectPlace Place
+    internal PlaceTransform Place
     {
         get
         {
             if (_place is null)
             {
                 var m = Entity.Transform.LocalMatrix ?? Matrix4x4.CreateTranslation(Entity.Transform.Position);
-                MakePlace_25D828(new Vector4(m.Translation, 1f), ObjectPlace.AsVector(GameMath.MatrixToQuat_186900(m)));
+                MakePlace_25D828(new Vector4(m.Translation, 1f), PlaceTransform.AsVector(GameMath.MatrixToQuat_186900(m)));
             }
             return _place!;
         }
@@ -57,7 +57,7 @@ public sealed partial class AgentLabAgent
     // 2026-12-07
     internal void MakePlace_25D828(Vector4 position, Vector4 rotation)
     {
-        var place = new ObjectPlace().Construct_18AE40();
+        var place = new PlaceTransform().Construct_18AE40();
         place.Reset_199BE0();
         place.SyncPosition();
         place.MoveTo(position);
@@ -75,9 +75,9 @@ public sealed partial class AgentLabAgent
         if (m == CrashEngine.Importer.ChunkImporter.InstanceMatrix(s))
         {
             var q = GameMath.Euler_186780(RawAngle(s.RotationX), RawAngle(s.RotationY), RawAngle(s.RotationZ)); // 2026-12-07
-            return (new Vector4(s.Position.X, s.Position.Y, s.Position.Z, s.Position.W), ObjectPlace.AsVector(q)); // 2026-12-07
+            return (new Vector4(s.Position.X, s.Position.Y, s.Position.Z, s.Position.W), PlaceTransform.AsVector(q)); // 2026-12-07
         }
-        return (new Vector4(m.Translation, 1f), ObjectPlace.AsVector(GameMath.MatrixToQuat_186900(m)));
+        return (new Vector4(m.Translation, 1f), PlaceTransform.AsVector(GameMath.MatrixToQuat_186900(m)));
     }
 
     private static int RawAngle(Twinsanity.TwinsanityInterchange.Common.TwinIntegerRotation r) => (int)(r.Angle | (uint)r.Fract << 16); // 2026-12-07
@@ -137,7 +137,7 @@ public sealed partial class AgentLabAgent
         {
             var place = Place;
             place.SyncRotation(); // 2026-12-07
-            return ObjectPlace.AsQuaternion(place.Rotation); // 2026-12-07
+            return PlaceTransform.AsQuaternion(place.Rotation); // 2026-12-07
         }
     }
 
@@ -145,7 +145,7 @@ public sealed partial class AgentLabAgent
     {
         var place = Place;
         place.SyncRotation(); // 2026-12-07
-        if (!place.TurnTo(ObjectPlace.AsVector(rotation))) return; // 2026-12-07
+        if (!place.TurnTo(PlaceTransform.AsVector(rotation))) return; // 2026-12-07
         ShowPlace(); // Amedo 2026-12-07
         MarkMoved_197048(); // 2026-12-07
     }

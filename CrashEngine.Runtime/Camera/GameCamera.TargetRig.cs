@@ -118,10 +118,10 @@ public sealed partial class GameCamera
 
     private bool Same3(uint a, uint b) => M.F(a) == M.F(b) && M.F(a + 4) == M.F(b + 4) && M.F(a + 8) == M.F(b + 8);
 
-    private readonly ObjectPlace _nodePlace = new(); // Amedo 2026-12-07
+    private readonly PlaceTransform _nodePlace = new(); // Amedo 2026-12-07
 
     // Amedo 2026-12-07
-    private ObjectPlace LoadPlace(uint node)
+    private PlaceTransform LoadPlace(uint node)
     {
         _nodePlace.Matrix = M.M(node);
         _nodePlace.Position = M.V(node + 0x40);

@@ -82,7 +82,18 @@ public sealed partial class AgentLabAgent
         }
         uint shape = Arg(9);
         _damageHits.Clear();
-        if ((shape & 0xF0) != 0xF0) World.Unimplemented("command", 514, "CreateDamage target selector (0x141658)");
+        if ((shape & 0xF0) != 0xF0)
+        {
+            int hull = (int)((shape >> 4) & 0xF); // 2026-12-07
+            if (hull != 0) World.Unimplemented("command", 514, $"CreateDamage damage hull {hull}"); // Amedo 2026-12-07
+            else
+            {
+                var query = World.StartQuery(MaxDamageHits, 1, 0, true, this); // 2026-12-07
+                CrashEngine.Runtime.Physics.CollisionWorld.InstancesInDamageHull_141658(Cell, Chunk.Cells_160, hull, mask, query); // 2026-12-07
+                for (int k = 0; k < query.Count_4; k++)
+                    if (query.Results_0[k] is AgentCell { Agent: var hit } && !hit.Destroyed && hit.Entity.Active) _damageHits.Add(hit); // Amedo 2026-12-07
+            }
+        }
         else
             switch (shape & 0xF)
             {
@@ -91,7 +102,7 @@ public sealed partial class AgentLabAgent
                         if (o is AgentLabAgent hit && _damageHits.Count < MaxDamageHits) _damageHits.Add(hit);
                     break;
                 case 2: DamagePoints(pos, radius, 0f, mask); break;
-                case 3: DamagePoints(pos, radius, FloatValueOf(Arg(11)) * 0.5f, mask); break;
+                case 3: DamagePoints(pos, radius, FloatValueOf(Arg(11)), mask); break; // Amedo 2026-12-07
             }
         int amount = ValueOf(Arg(7)) & 0xFF;
         uint kind = Arg(6) | ((flags & 2) != 0 ? 0x400u : 0u);
@@ -113,15 +124,15 @@ public sealed partial class AgentLabAgent
         foreach (var h in _damageHits.ToList()) h.ReceiveDamage(kind, amount, strength, this, true);
     }
 
-    private void DamagePoints(Vector3 pos, float radius, float halfHeight, uint mask)
+    private void DamagePoints(Vector3 pos, float radius, float height, uint mask) // Amedo 2026-12-07
     {
-        if (halfHeight <= 0f) // Amedo
+        if (height <= 0f) // Amedo
         {
             foreach (var o in World.QuerySphere(pos, radius, mask, 1, this, boxes: false))
                 if (o is AgentLabAgent hit && _damageHits.Count < MaxDamageHits) _damageHits.Add(hit);
             return;
         }
-        _damageHits.AddRange(World.QueryCylinder_1E9018(pos, radius, halfHeight, mask, 1, this, MaxDamageHits)); // Amedo
+        _damageHits.AddRange(World.QueryCylinder_1E9018(pos, radius, height, mask, 1, this, MaxDamageHits)); // Amedo 2026-12-07
     }
 
     // Amedo
@@ -143,7 +154,7 @@ public sealed partial class AgentLabAgent
                 if ((other.AgentFlags & 1) != 0 || (other.ComponentMask & mask) == 0 || (other.AgentFlags & 8) != 8) continue;
                 var (omin, omax) = other.TreeBox;
                 if (!CollisionWorld.Overlap(min, max, omin, omax)) continue;
-                if (other.Body() is not { } ob || !ob.Parts.Any(p => ConvexHull.Overlaps_200370(hull, m, p.Hull, p.World))) continue;
+                if (other.Body() is not { } ob || !ob.Parts.Any(p => ConvexHull.HullsTouch_200370(hull, m, p.Hull, p.World))) continue; // 2026-12-07
                 found++;
                 Trace($"HitInstancesInBoxes {other.Entity.Name} {((flags & 4) != 0 ? $"message 0x{Arg(2) & 0xFFFF:X}" : $"hit 0x{Arg(1):X}")}");
                 if ((flags & 4) != 0) other.Deliver((ushort)(Arg(2) & 0xFFFF), this);
@@ -308,79 +319,15 @@ public sealed partial class AgentLabAgent
             if (a.Pickup is null) a.Touched_22FC98(0f, this);
     }
 
+    // Amedo 2026-12-07
     private float SegmentQuery(Vector3 from, Vector3 to, uint mask, uint require, uint exclude, List<AgentLabAgent> hits, int cap)
     {
-        float best = 1e30f;
-        var d = to - from;
-        foreach (var a in World.SegmentCandidates_1E9168(from, to, Chunk)) // Amedo
-        {
-            if (hits.Count >= cap) break;
-            if (ReferenceEquals(a, this) || a.Destroyed || !a.Entity.Active) continue;
-            if ((a.AgentFlags & exclude) != 0 || (a.ComponentMask & mask) == 0 || (a.AgentFlags & require) != require) continue;
-            var (bmin, bmax) = (a.Cell.BoxMin_40, a.Cell.BoxMax_50); // Amedo
-            if (!SegmentBox(from, d, bmin, bmax, out float t)) continue;
-            if (a.Body() is { Parts.Count: > 0 } body)
-            {
-                t = 1e30f;
-                foreach (var (hull, m) in body.Parts)
-                    if (SegmentHull(hull, m, from, to, out float th) && th < t) t = th;
-                if (1f < t) continue;
-            }
-            hits.Add(a);
-            if (t < best) best = t;
-        }
-        return best;
-    }
-
-    private static bool SegmentBox(in Vector3 p, in Vector3 d, in Vector3 min, in Vector3 max, out float t)
-    {
-        float t0 = 0f, t1 = 1f;
-        t = 0f;
-        for (int k = 0; k < 3; k++)
-        {
-            float o = k == 0 ? p.X : k == 1 ? p.Y : p.Z;
-            float v = k == 0 ? d.X : k == 1 ? d.Y : d.Z;
-            float lo = k == 0 ? min.X : k == 1 ? min.Y : min.Z;
-            float hi = k == 0 ? max.X : k == 1 ? max.Y : max.Z;
-            if (MathF.Abs(v) < 1e-8f)
-            {
-                if (o < lo || hi < o) return false;
-                continue;
-            }
-            float a = (lo - o) / v, b = (hi - o) / v;
-            if (b < a) (a, b) = (b, a);
-            t0 = MathF.Max(t0, a);
-            t1 = MathF.Min(t1, b);
-            if (t1 < t0) return false;
-        }
-        t = t0;
-        return true;
-    }
-
-    private static bool SegmentHull(CrashEngine.Runtime.Physics.ConvexHull hull, Matrix4x4 m, Vector3 from, Vector3 to, out float t)
-    {
-        t = 0f;
-        if (!Matrix4x4.Invert(m, out var inv)) return false;
-        var p = Vector3.Transform(from, inv);
-        var d = Vector3.Transform(to, inv) - p;
-        float t0 = 0f, t1 = 1f;
-        foreach (var f in hull.Faces)
-        {
-            var n = new Vector3(f.X, f.Y, f.Z);
-            float num = -(GameMath.Dot(n, p) + f.W);
-            float den = GameMath.Dot(n, d);
-            if (MathF.Abs(den) < 1e-8f)
-            {
-                if (num < 0f) return false;
-                continue;
-            }
-            float s = num / den;
-            if (den < 0f) t0 = MathF.Max(t0, s);
-            else t1 = MathF.Min(t1, s);
-            if (t1 < t0) return false;
-        }
-        t = t0;
-        return true;
+        var query = World.StartQuery(cap, exclude, require, true, this);
+        var hit = default(CrashEngine.Runtime.Physics.CollisionWorld.Triangle);
+        float nearest = CrashEngine.Runtime.Physics.CollisionWorld.ChunkInstancesRayCast_1F1740(Chunk.Cells_160, new Vector4(from, 1f), new Vector4(to, 1f), mask, query, false, ref hit); // 2026-12-07
+        for (int k = 0; k < query.Count_4; k++)
+            if (query.Results_0[k] is AgentCell { Agent: var a } && !a.Destroyed && a.Entity.Active) hits.Add(a);
+        return nearest;
     }
 
     // Amedo 2026-09-30

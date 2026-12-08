@@ -39,9 +39,7 @@ public sealed class HullBuilder
     {
         for (int i = 0; i < _pointCount; i++)
         {
-            var q = _points[i];
-            float dx = q.X - p.X, dy = q.Y - p.Y, dz = q.Z - p.Z;
-            if (MathF.Sqrt(dx * dx + dy * dy + dz * dz) < PointTolerance) return (byte)i;
+            if (Distance(_points[i], p) < PointTolerance) return (byte)i; // 2026-12-07
         }
         _points[_pointCount++] = p;
         return (byte)(_pointCount - 1);
@@ -125,9 +123,8 @@ public sealed class HullBuilder
             {
                 var pa = _points[_faceVerts[f, k]];
                 var pb = _points[_faceVerts[f, (k + 1) % n]];
-                var d = new Vector4(pa.X - pb.X, pa.Y - pb.Y, pa.Z - pb.Z, 1f);
-                float inv = GameMath.InvLength_11C030(Eps, d);
-                AddUnique(_dirs, ref _dirCount, new Vector4(d.X * inv, d.Y * inv, d.Z * inv, 1f));
+                var d = new Vector4(GameMath.Ps2Sub(pa.X, pb.X), GameMath.Ps2Sub(pa.Y, pb.Y), GameMath.Ps2Sub(pa.Z, pb.Z), 1f); // 2026-12-07
+                AddUnique(_dirs, ref _dirCount, Unit(d));
             }
         }
         return true;
@@ -143,7 +140,7 @@ public sealed class HullBuilder
             for (int i = 0; i < _pointCount; i++)
             {
                 var p = _points[i];
-                float s = plane.X * p.X + plane.Y * p.Y + plane.Z * p.Z + plane.W;
+                float s = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(plane.X, p.X), GameMath.Ps2Mul(plane.Y, p.Y)), GameMath.Ps2Mul(plane.Z, p.Z)), plane.W); // 2026-12-07
                 if (SideTolerance < s) above = true;
                 if (s < -SideTolerance) below = true;
             }
@@ -156,9 +153,7 @@ public sealed class HullBuilder
                     (_faceVerts[f, j], _faceVerts[f, n - 1 - j]) = (_faceVerts[f, n - 1 - j], _faceVerts[f, j]);
             }
             _planes[f] = plane;
-            var nrm = new Vector4(plane.X, plane.Y, plane.Z, 1f);
-            float inv = GameMath.InvLength_11C030(Eps, nrm);
-            AddUnique(_normals, ref _normalCount, new Vector4(nrm.X * inv, nrm.Y * inv, nrm.Z * inv, 1f));
+            AddUnique(_normals, ref _normalCount, Unit(new Vector4(plane.X, plane.Y, plane.Z, 1f))); // 2026-12-07
         }
         return true;
     }
@@ -168,12 +163,40 @@ public sealed class HullBuilder
         for (int j = 0; j < count; j++)
         {
             var q = list[j];
-            float ax = u.X - q.X, ay = u.Y - q.Y, az = u.Z - q.Z;
-            if (MathF.Sqrt(ax * ax + ay * ay + az * az) < AxisTolerance) return;
-            float bx = -u.X - q.X, by = -u.Y - q.Y, bz = -u.Z - q.Z;
-            if (MathF.Sqrt(bx * bx + by * by + bz * bz) < AxisTolerance) return;
+            if (Distance(q, u) < AxisTolerance) return; // 2026-12-07
+            if (Distance(q, new Vector4(-u.X, -u.Y, -u.Z, u.W)) < AxisTolerance) return;
         }
         list[count++] = u;
+    }
+
+    // 2026-12-07
+    private static float Distance(in Vector4 q, in Vector4 p)
+    {
+        float dx = GameMath.Ps2Sub(q.X, p.X), dy = GameMath.Ps2Sub(q.Y, p.Y), dz = GameMath.Ps2Sub(q.Z, p.Z);
+        return GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(dx, dx), GameMath.Ps2Mul(dy, dy)), GameMath.Ps2Mul(dz, dz)));
+    }
+
+    // 2026-12-07
+    private static Vector4 Unit(in Vector4 v)
+    {
+        float inverse = GameMath.InvLength_11C030(Eps, v);
+        return new Vector4(GameMath.Ps2Mul(v.X, inverse), GameMath.Ps2Mul(v.Y, inverse), GameMath.Ps2Mul(v.Z, inverse), v.W);
+    }
+
+    // 2026-12-07
+    public bool BuildPyramid_1FBD40(ReadOnlySpan<Vector4> points, ConvexHull hull)
+    {
+        Begin_1FFF00();
+        for (int index = 0; index < 5; index++) AddPoint_1FFF80(points[index]);
+        AddTriangle_1FB1F8(points[0], points[2], points[1]);
+        AddTriangle_1FB1F8(points[0], points[1], points[4]);
+        AddTriangle_1FB1F8(points[0], points[4], points[3]);
+        AddTriangle_1FB1F8(points[0], points[3], points[2]);
+        AddQuad_1FB450(points[1], points[2], points[3], points[4]);
+        EndPoints_1FFF20();
+        if (!CollectEdges_1FA7D0() || !CollectEdgeDirections_1FA938() || !CollectPlanesAndNormals_1FABF0()) return false;
+        PackInto_1FAFB0(hull);
+        return true;
     }
 
     private ConvexHull Pack_1FAFB0()

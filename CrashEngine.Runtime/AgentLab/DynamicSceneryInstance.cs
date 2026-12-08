@@ -30,6 +30,8 @@ public sealed class DynamicSceneryInstance
     public uint AgentFlags = InstanceFlags_1FE5E8 | 0x40000; // Amedo
     public uint ComponentMask => Components_1FE5E8;
     public Matrix4x4 GameMatrix => _matrix;
+    public PlaceTransform Place { get; } = new PlaceTransform().Construct_18AE40(); // Amedo 2026-12-07
+    internal IReadOnlyList<ConvexHull> Hulls => _hulls; // Amedo 2026-12-07
     private SceneryCell? _cell; // Amedo
     internal SceneryCell Cell => _cell ??= new SceneryCell(this);
 
@@ -95,37 +97,29 @@ public sealed class DynamicSceneryInstance
         Body.Collidable = (AgentFlags & 0x10) != 0;
         Body.Parts.Clear();
         foreach (var hull in _hulls) Body.Parts.Add((hull, _matrix));
+        Place.SetPlaceMatrix_18AF40(_matrix); // Amedo 2026-12-07
     }
 
     // Amedo
     internal void ChunkAddInstance_1F1940()
     {
-        var (min, max) = Box_1EB158();
-        Cell.BoxMin_40 = min;
-        Cell.BoxMax_50 = max;
+        CollisionBox(); // Amedo 2026-12-07
         AgentLabWorld.CellsSort_1EB020(Cell, AgentLabWorld.CellsOf_160(Chunk));
     }
 
     // Amedo
     internal void StepObjectCollision_1F0368()
     {
-        var (min, max) = Box_1EB158();
-        Cell.BoxMin_40 = min;
-        Cell.BoxMax_50 = max;
-        if (Cell.Grid_20 is { } grid) AgentLabWorld.CellsSort_1EB020(Cell, grid);
+        CollisionBox(); // Amedo 2026-12-07
+        if (Cell.Collision_10.Cells_10 is { } grid) AgentLabWorld.CellsSort_1EB020(Cell, grid); // Amedo 2026-12-07
     }
 
-    public (Vector3 Min, Vector3 Max) Box_1EB158()
+    // 2026-12-07
+    private void CollisionBox()
     {
-        if (Body.Parts.Count == 0) return (_matrix.Translation, _matrix.Translation);
-        var (min, max) = Body.Parts[0].Hull.Bounds(Body.Parts[0].World);
-        for (int i = 1; i < Body.Parts.Count; i++)
-        {
-            var (hmin, hmax) = Body.Parts[i].Hull.Bounds(Body.Parts[i].World);
-            min = Vector3.Min(min, hmin);
-            max = Vector3.Max(max, hmax);
-        }
-        return (min, max);
+        var collision = Cell.Collision_10;
+        Place.RotateAndTranslate_18AFA8();
+        collision.GetInstanceHullBounds_1EB158(Place.Matrix, ref collision.Box_30);
     }
 
     // Amedo

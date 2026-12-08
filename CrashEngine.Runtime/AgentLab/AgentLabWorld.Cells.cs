@@ -7,7 +7,6 @@ namespace CrashEngine.Runtime.AgentLab;
 public sealed partial class AgentLabWorld
 {
     private readonly List<InstanceCell> _moved_323540 = new();
-    private readonly int[] _volumeCells = new int[3 * 16 * 16 + 1];
     public int MovedProcessed { get; private set; }
 
     // Amedo
@@ -43,24 +42,26 @@ public sealed partial class AgentLabWorld
     // Amedo
     internal static void CellsSort_1EB020(InstanceCell cell, InstanceCell?[] grid)
     {
-        int index = cell.InstanceCell_1E8C88();
-        int old = cell.Index_24;
-        if (old == -1) InstanceCell.Insert_1999B0(grid, index, cell);
+        int index = InstanceCell.InstanceCell_1E8C88(cell); // Amedo 2026-12-07
+        var collision = cell.Collision_10; // Amedo 2026-12-07
+        int old = collision.Cell_14; // Amedo 2026-12-07
+        if (old == InstanceHulls.NoCell) InstanceCell.Insert_1999B0(grid, index, cell); // Amedo 2026-12-07
         else if (old != index)
         {
             InstanceCell.Remove_199938(grid, old, cell);
             InstanceCell.Insert_1999B0(grid, index, cell);
         }
-        cell.Index_24 = index;
-        cell.Grid_20 = grid;
+        collision.Cell_14 = index; // Amedo 2026-12-07
+        collision.Cells_10 = grid; // Amedo 2026-12-07
     }
 
     // Amedo
     internal static void CellsLeave(InstanceCell cell)
     {
-        if (cell.Grid_20 is not { } grid || cell.Index_24 == -1) return;
-        InstanceCell.Remove_199938(grid, cell.Index_24, cell);
-        cell.Index_24 = -1;
+        var collision = cell.Collision_10; // Amedo 2026-12-07
+        if (collision.Cells_10 is not { } grid || collision.Cell_14 == InstanceHulls.NoCell) return; // Amedo 2026-12-07
+        InstanceCell.Remove_199938(grid, collision.Cell_14, cell); // Amedo 2026-12-07
+        collision.Cell_14 = InstanceHulls.NoCell; // Amedo 2026-12-07
     }
 
     // Amedo
@@ -81,35 +82,42 @@ public sealed partial class AgentLabWorld
         {
             if (!a.InChunk_A0 || a.Asleep || a.Destroyed) continue;
             var c = a.Cell;
-            if (c.Index_24 == -1) { missing++; continue; }
+            if (c.Collision_10.Cell_14 == InstanceHulls.NoCell) { missing++; continue; } // Amedo 2026-12-07
             inGrid++;
             if (c.Queued_4) continue;
             if (a.CellBoxStale()) { stale++; if (staleNames.Count < 12) staleNames.Add(a.Entity.Name.Split("_act_").Last()); }
-            if (c.Index_24 != c.InstanceCell_1E8C88()) moved++;
+            if ((c.Place_8.Bits & (PlaceTransform.Moved | PlaceTransform.Turned)) == 0 && c.Collision_10.Cell_14 != InstanceCell.InstanceCell_1E8C88(c)) moved++; // Amedo 2026-12-07
         }
-        foreach (var d in DynamicScenery) if (d.Cell.Index_24 != -1) scenery++;
+        foreach (var d in DynamicScenery) if (d.Cell.Collision_10.Cell_14 != InstanceHulls.NoCell) scenery++; // Amedo 2026-12-07
         return $"in grid {inGrid}, missing {missing}, stale box {stale}, off cell {moved}, scenery {scenery}, moved processed {MovedProcessed}, draw list {DrawQueued.Front}+{DrawQueued.Back}" + (staleNames.Count > 0 ? $" (stale: {string.Join(", ", staleNames)})" : "");
     }
 
-    // Amedo
-    private static bool SphereTouchesBox(in Vector3 c, float r, in Vector3 min, in Vector3 max)
+    private readonly InstanceSearch _query = new(new InstanceCell?[0x100]); // Amedo 2026-12-07
+
+    // Amedo 2026-12-07
+    internal InstanceSearch StartQuery(int most, uint unwanted, uint wanted, bool allWanted, AgentLabAgent? skip)
     {
-        if (c.X + r < min.X || max.X < c.X - r) return false;
-        if (c.Y + r < min.Y || max.Y < c.Y - r) return false;
-        if (c.Z + r < min.Z || max.Z < c.Z - r) return false;
-        return true;
+        var query = _query.Start(most, unwanted, wanted, allWanted);
+        if (skip is not null) query.SkipInQuery_1EFCC8(skip.Cell);
+        return query;
     }
 
-    // Amedo
-    private static bool Skipped(InstanceCell cell, AgentLabAgent? skip, AgentLabAgent? parent) =>
-        cell is AgentCell { Agent: var a } && (ReferenceEquals(a, skip) || ReferenceEquals(a, parent) || a.Destroyed || !a.Entity.Active);
-
-    private static object Owner(InstanceCell cell) => cell switch
+    // Amedo 2026-12-07
+    private static void OwnersOf(InstanceSearch query, List<object> into)
     {
-        AgentCell a => a.Agent,
-        SceneryCell d => d.Scenery,
-        _ => ((TriggerCell)cell).Trigger,
-    };
+        for (int k = 0; k < query.Count_4; k++)
+            if (query.Results_0[k] is { } cell && !cell.Gone) into.Add(cell.Owner);
+    }
+
+    // Amedo 2026-12-07
+    private static void AgentsOf(InstanceSearch query, List<AgentLabAgent> into)
+    {
+        for (int k = 0; k < query.Count_4; k++)
+            if (query.Results_0[k] is AgentCell { Agent: var a } cell && !cell.Gone) into.Add(a);
+    }
+
+    // Amedo 2026-12-07
+    private static Physics.MinMaxBox BoxOf(in Vector3 min, in Vector3 max) => new() { Min = new Vector4(min, 1f), Max = new Vector4(max, 1f) };
 
     // Amedo
     public IReadOnlyList<object> QuerySphere(Vector3 center, float r, uint mask, uint exclude, AgentLabAgent? skip, bool boxes = true,
@@ -117,37 +125,20 @@ public sealed partial class AgentLabWorld
     {
         _sphere.Clear();
         if (ChunkOf(skip).Cells_160 is not { } grid) return _sphere.ToList();
-        var parent = skip?.Parent28;
-        float r2 = r * r;
-        int n = InstanceCell.CellsOfVolume_1E8D50(center - new Vector3(r), center + new Vector3(r), _volumeCells);
-        for (int i = 0; i < n && _sphere.Count < cap; i++)
-            for (var c = grid[_volumeCells[i]]; c is not null && _sphere.Count < cap; c = c.Next_14C)
-            {
-                if (Skipped(c, skip, parent) || !c.Filter_1EA1E8(mask, exclude, require, requireAll)) continue;
-                if (boxes ? !SphereTouchesBox(center, r, c.BoxMin_40, c.BoxMax_50) : !(GameMath.DistanceSq(center, c.Position_30) < r2)) continue;
-                _sphere.Add(Owner(c));
-            }
+        var query = StartQuery(cap, exclude, require, requireAll, skip); // Amedo 2026-12-07
+        Physics.CollisionWorld.ChunkInstancesInSphere_1F1778(grid, new Vector4(center, r), mask, query, boxes); // Amedo 2026-12-07
+        OwnersOf(query, _sphere); // Amedo 2026-12-07
         return _sphere.ToList();
     }
 
     // Amedo
-    public List<AgentLabAgent> QueryCylinder_1E9018(Vector3 center, float r, float halfHeight, uint mask, uint exclude, AgentLabAgent? skip, int cap)
+    public List<AgentLabAgent> QueryCylinder_1E9018(Vector3 center, float r, float height, uint mask, uint exclude, AgentLabAgent? skip, int cap)
     {
         var hits = new List<AgentLabAgent>();
         if (ChunkOf(skip).Cells_160 is not { } grid) return hits;
-        var parent = skip?.Parent28;
-        float lo = center.Y - halfHeight, hi = center.Y + halfHeight, r2 = r * r;
-        var reach = new Vector3(r, halfHeight, r);
-        int n = InstanceCell.CellsOfVolume_1E8D50(center - reach, center + reach, _volumeCells);
-        for (int i = 0; i < n && hits.Count < cap; i++)
-            for (var c = grid[_volumeCells[i]]; c is not null && hits.Count < cap; c = c.Next_14C)
-            {
-                if (c is not AgentCell { Agent: var a } || Skipped(c, skip, parent) || !c.Filter_1EA1E8(mask, exclude, 0, true)) continue;
-                if (!(lo < c.BoxMax_50.Y) || !(c.BoxMin_40.Y < hi)) continue;
-                var p = c.Position_30;
-                float dx = center.X - p.X, dz = center.Z - p.Z;
-                if (dx * dx + dz * dz < r2) hits.Add(a);
-            }
+        var query = StartQuery(cap, exclude, 0, true, skip); // Amedo 2026-12-07
+        Physics.CollisionWorld.ChunkInstancesInCylinder_1F18F0(height, grid, new Vector4(center, r), mask, query); // Amedo 2026-12-07
+        AgentsOf(query, hits); // Amedo 2026-12-07
         return hits;
     }
 
@@ -156,15 +147,9 @@ public sealed partial class AgentLabWorld
     {
         var hits = new List<AgentLabAgent>();
         if (ChunkOf(skip).Cells_160 is not { } grid) return hits;
-        var parent = skip?.Parent28;
-        int n = InstanceCell.CellsOfVolume_1E8D50(qmin, qmax, _volumeCells);
-        for (int i = 0; i < n && hits.Count < cap; i++)
-            for (var c = grid[_volumeCells[i]]; c is not null && hits.Count < cap; c = c.Next_14C)
-            {
-                if (c is not AgentCell { Agent: var a } || Skipped(c, skip, parent) || !c.Filter_1EA1E8(mask, exclude, require, requireAll)) continue;
-                if (!Physics.CollisionWorld.Overlap(qmin, qmax, c.BoxMin_40, c.BoxMax_50)) continue;
-                hits.Add(a);
-            }
+        var query = StartQuery(cap, exclude, require, requireAll, skip); // Amedo 2026-12-07
+        InstanceCell.QueryChunkInstances_1ECFC0(grid, BoxOf(qmin, qmax), mask, query); // Amedo 2026-12-07
+        AgentsOf(query, hits); // Amedo 2026-12-07
         return hits;
     }
 
@@ -173,14 +158,9 @@ public sealed partial class AgentLabWorld
     {
         var hits = new List<object>();
         if (ChunkOf(skip).Cells_160 is not { } grid) return hits;
-        var parent = skip?.Parent28;
-        int n = InstanceCell.CellsOfVolume_1E8D50(qmin, qmax, _volumeCells);
-        for (int i = 0; i < n && hits.Count < cap; i++)
-            for (var c = grid[_volumeCells[i]]; c is not null && hits.Count < cap; c = c.Next_14C)
-            {
-                if (Skipped(c, skip, parent) || !c.Filter_1EA1E8(mask, exclude, require, requireAll)) continue;
-                if (Physics.CollisionWorld.Overlap(qmin, qmax, c.BoxMin_40, c.BoxMax_50)) hits.Add(Owner(c));
-            }
+        var query = StartQuery(cap, exclude, require, requireAll, skip); // Amedo 2026-12-07
+        InstanceCell.QueryChunkInstances_1ECFC0(grid, BoxOf(qmin, qmax), mask, query); // Amedo 2026-12-07
+        OwnersOf(query, hits); // Amedo 2026-12-07
         return hits;
     }
 
@@ -190,13 +170,10 @@ public sealed partial class AgentLabWorld
         var hits = new List<LayoutTrigger>();
         if (!_triggersLoaded) LoadTriggers();
         if (chunk.Cells_160 is not { } grid) return hits;
-        int n = InstanceCell.CellsOfVolume_1E8D50(qmin, qmax, _volumeCells);
-        for (int i = 0; i < n && hits.Count < TriggerListCap; i++)
-            for (var c = grid[_volumeCells[i]]; c is not null && hits.Count < TriggerListCap; c = c.Next_14C)
-            {
-                if (c is not TriggerCell { Trigger: var t } || !c.Filter_1EA1E8(TriggerCell.TriggerComponent_80, exclude, require, requireAll)) continue;
-                if (Physics.CollisionWorld.Overlap(qmin, qmax, c.BoxMin_40, c.BoxMax_50)) hits.Add(t);
-            }
+        var query = StartQuery(TriggerListCap, exclude, require, requireAll, null); // Amedo 2026-12-07
+        InstanceCell.QueryChunkInstances_1ECFC0(grid, BoxOf(qmin, qmax), TriggerCell.TriggerComponent_80, query); // Amedo 2026-12-07
+        for (int k = 0; k < query.Count_4; k++) // Amedo 2026-12-07
+            if (query.Results_0[k] is TriggerCell { Trigger: var t }) hits.Add(t);
         return hits;
     }
 
@@ -205,24 +182,10 @@ public sealed partial class AgentLabWorld
     {
         var hits = new List<object>();
         if (chunk.Cells_160 is not { } grid) return hits;
-        for (int i = 0; i < InstanceCell.CellCount && hits.Count < cap; i++)
-            for (var c = grid[i]; c is not null && hits.Count < cap; c = c.Next_14C)
-            {
-                if (c is AgentCell { Agent: var a } && (a.Destroyed || !a.Entity.Active)) continue;
-                if (c.Filter_1EA1E8(mask, exclude, require, requireAll)) hits.Add(Owner(c));
-            }
+        var query = StartQuery(cap, exclude, require, requireAll, null); // Amedo 2026-12-07
+        InstanceCell.QueryChunkInstancesOfKinds_1F16B0(grid, mask, query); // Amedo 2026-12-07
+        OwnersOf(query, hits); // Amedo 2026-12-07
         return hits;
-    }
-
-    // Amedo
-    public IEnumerable<AgentLabAgent> SegmentCandidates_1E9168(Vector3 from, Vector3 to, WorldChunk chunk)
-    {
-        if (chunk.Cells_160 is not { } grid) yield break;
-        var cells = new int[_volumeCells.Length];
-        int n = InstanceCell.CellsOfVolume_1E8D50(Vector3.Min(from, to), Vector3.Max(from, to), cells);
-        for (int i = 0; i < n; i++)
-            for (var c = grid[cells[i]]; c is not null; c = c.Next_14C)
-                if (c is AgentCell { Agent: var a }) yield return a;
     }
 
     // Amedo
@@ -230,58 +193,32 @@ public sealed partial class AgentLabWorld
     {
         _overlap.Clear();
         if (ChunkOf(skip).Cells_160 is not { } grid) return _overlap;
-        var (qmin, qmax) = hull.Bounds(m);
-        var toHull = points ? GameMath.RigidInverse_18E808(m) : default; // Amedo
-        int n = InstanceCell.CellsOfVolume_1E8D50(qmin, qmax, _volumeCells);
-        for (int i = 0; i < n && _overlap.Count < max; i++)
-            for (var c = grid[_volumeCells[i]]; c is not null && _overlap.Count < max; c = c.Next_14C)
-            {
-                if (c is not AgentCell { Agent: var a } || ReferenceEquals(a, skip) || a.Destroyed || !a.Entity.Active || !c.Filter_1EA1E8(mask, exclude, 0, true)) continue;
-                if (points) // Amedo
-                {
-                    if (hull.IsPointInsideAt_200598(a.GameMatrix.Translation, toHull)) _overlap.Add(a);
-                    continue;
-                }
-                if (!Physics.CollisionWorld.Overlap(qmin, qmax, c.BoxMin_40, c.BoxMax_50) || a.Body() is not { } body) continue;
-                foreach (var (h, pm) in body.Parts)
-                {
-                    var (bmin, bmax) = h.Bounds(pm);
-                    if (!Physics.CollisionWorld.Overlap(qmin, qmax, bmin, bmax) || !Physics.ConvexHull.Overlaps_200370(hull, m, h, pm)) continue;
-                    _overlap.Add(a);
-                    break;
-                }
-            }
+        var query = StartQuery(max, exclude, 0, true, skip); // Amedo 2026-12-07
+        InstanceCell.ChunkInstancesInHull_1F17C8(grid, hull, m, mask, query, points); // Amedo 2026-12-07
+        for (int k = 0; k < query.Count_4; k++) // Amedo 2026-12-07
+            if (query.Results_0[k] is AgentCell { Agent: var a } cell && !cell.Gone) _overlap.Add(a);
         return _overlap;
     }
 
-    // Amedo
-    public IReadOnlyList<Character.CharacterBody> QueryBodies(Vector3 min, Vector3 max, uint mask, uint exclude, uint require, AgentLabAgent? skip, bool requireAll = false, bool skipLinks = true)
+    // Amedo 2026-12-08
+    internal void QueryInstances(AgentLabAgent? of, in Vector3 min, in Vector3 max, uint mask, InstanceSearch query)
     {
-        _bodies.Clear();
-        if (ChunkOf(skip).Cells_160 is not { } grid) return _bodies;
-        var linked = skipLinks ? skip?.Links.Where(l => l is not null).ToHashSet() : null;
-        int n = InstanceCell.CellsOfVolume_1E8D50(min, max, _volumeCells);
-        for (int i = 0; i < n && _bodies.Count < 64; i++)
-            for (var c = grid[_volumeCells[i]]; c is not null && _bodies.Count < 64; c = c.Next_14C)
+        if (ChunkOf(of).Cells_160 is { } grid) InstanceCell.QueryChunkInstances_1ECFC0(grid, BoxOf(min, max), mask, query);
+    }
+
+    // Amedo 2026-12-08
+    internal static void BodiesOf(InstanceSearch query, List<Character.CharacterBody> into)
+    {
+        into.Clear();
+        for (int k = 0; k < query.Count_4; k++)
+        {
+            var body = query.Results_0[k] switch
             {
-                if (!c.Filter_1EA1E8(mask, exclude, require, requireAll) || !Physics.CollisionWorld.Overlap(min, max, c.BoxMin_40, c.BoxMax_50)) continue;
-                Character.CharacterBody? body;
-                if (c is AgentCell { Agent: var a })
-                {
-                    if (ReferenceEquals(a, skip) || a.Destroyed || !a.Entity.Active || linked is not null && linked.Contains(a)) continue;
-                    body = a.Body();
-                }
-                else if (c is SceneryCell { Scenery: var d }) body = d.Body;
-                else continue;
-                if (body is null) continue;
-                foreach (var (hull, pm) in body.Parts)
-                {
-                    var (bmin, bmax) = hull.Bounds(pm);
-                    if (!Physics.CollisionWorld.Overlap(min, max, bmin, bmax)) continue;
-                    _bodies.Add(body);
-                    break;
-                }
-            }
-        return _bodies;
+                AgentCell { Agent: var a } cell when !cell.Gone => a.Body(),
+                SceneryCell { Scenery: var d } => d.Body,
+                _ => null,
+            };
+            if (body is not null) into.Add(body);
+        }
     }
 }

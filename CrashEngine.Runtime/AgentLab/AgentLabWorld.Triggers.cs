@@ -121,14 +121,10 @@ public sealed partial class AgentLabWorld
     {
         if (t.Chunk?.Cells_160 is not { } grid) return;
         var (qmin, qmax) = t.Bounds;
-        int n = InstanceCell.CellsOfVolume_1E8D50(qmin, qmax, _volumeCells);
-        for (int i = 0; i < n && into.Count < TriggerListCap; i++)
-            for (var c = grid[_volumeCells[i]]; c is not null && into.Count < TriggerListCap; c = c.Next_14C)
-            {
-                if (c is not AgentCell { Agent: var a } || a.Destroyed || !a.Entity.Active || !c.Filter_1EA1E8(t.Mask, 1, 0, true)) continue;
-                if (!Physics.CollisionWorld.Overlap(qmin, qmax, c.BoxMin_40, c.BoxMax_50)) continue;
-                if (HitsTrigger(t, a)) into.Add(a);
-            }
+        var query = StartQuery(_query.Results_0.Length, 1, 0, true, null); // Amedo 2026-12-07
+        InstanceCell.QueryChunkInstances_1ECFC0(grid, BoxOf(qmin, qmax), t.Mask, query); // Amedo 2026-12-07
+        for (int k = 0; k < query.Count_4 && into.Count < TriggerListCap; k++) // Amedo 2026-12-07
+            if (query.Results_0[k] is AgentCell { Agent: var a } cell && !cell.Gone && HitsTrigger(t, a)) into.Add(a);
     }
 
     // 2026-12-03
@@ -145,7 +141,7 @@ public sealed partial class AgentLabWorld
     private static bool HullHitsTrigger(LayoutTrigger t, Physics.ConvexHull hull, in System.Numerics.Matrix4x4 m)
     {
         var (min, max) = hull.Bounds(m);
-        return Physics.CollisionWorld.Overlap(t.Bounds.Min, t.Bounds.Max, min, max) && Physics.ConvexHull.Overlaps_200370(t.Hull, t.Matrix, hull, m);
+        return Physics.CollisionWorld.Overlap(t.Bounds.Min, t.Bounds.Max, min, max) && Physics.ConvexHull.HullsTouch_200370(t.Hull, t.Matrix, hull, m); // 2026-12-07
     }
 
     // 2026-12-04

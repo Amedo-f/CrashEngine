@@ -25,6 +25,14 @@ public sealed partial class AgentLabAgent
     private AgentLabAgent? LinkAt(int index) =>
         index >= 0 && index < _links.Count && _links[index].Agent is { Destroyed: false } a ? a : null;
 
+    // Amedo 2026-12-08
+    internal int AttachedCells(Span<InstanceCell?> into)
+    {
+        int count = _links.Count & 0x1F;
+        for (int index = 0; index < count; index++) into[index] = LinkAt(index)?.Cell;
+        return count;
+    }
+
     private bool AddLink(AgentLabAgent? other, bool isProtected = false)
     {
         AttachmentsOf_196E20(); // Amedo

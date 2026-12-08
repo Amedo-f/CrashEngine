@@ -211,13 +211,12 @@ public sealed partial class CharacterController
         // Amedo 2026-11-21
         static float L2(Vector3 v) => GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(v.X, v.X), GameMath.Ps2Mul(v.Y, v.Y)), GameMath.Ps2Mul(v.Z, v.Z));
         static Vector3 Scale(Vector3 v, float k) => new(GameMath.Ps2Mul(v.X, k), GameMath.Ps2Mul(v.Y, k), GameMath.Ps2Mul(v.Z, k));
-        static Vector3 Cross(Vector3 a, Vector3 b) => new(GameMath.Ps2Sub(GameMath.Ps2Mul(a.Y, b.Z), GameMath.Ps2Mul(a.Z, b.Y)), GameMath.Ps2Sub(GameMath.Ps2Mul(a.Z, b.X), GameMath.Ps2Mul(a.X, b.Z)), GameMath.Ps2Sub(GameMath.Ps2Mul(a.X, b.Y), GameMath.Ps2Mul(a.Y, b.X)));
         if (!(GameMath.Ps2Sqrt(L2(h1)) < 1000f) || !(GameMath.Ps2Sqrt(L2(h2)) < 1000f)) return;
         if (link.Leader_15FE50() is not { } lead || lead.MotionState is 6 or 10) return;
         var d = new Vector3(GameMath.Ps2Sub(h2.X, h1.X), GameMath.Ps2Sub(h2.Y, h1.Y), GameMath.Ps2Sub(h2.Z, h1.Z));
         d = Scale(d, GameMath.InvLength_11C030(ArmEps, new Vector4(d, 0f)));
         var up = new Vector3(m.M21, m.M22, m.M23);
-        var axis = Cross(up, d);
+        var axis = GameMath.Ps2Cross(up, d);
         up = Scale(up, GameMath.InvLength_11C030(ArmEps, new Vector4(up, 0f)));
         if (5e-5f < L2(axis))
         {
@@ -229,8 +228,8 @@ public sealed partial class CharacterController
         r0 = Scale(r0, GameMath.InvLength_11C030(ArmEps, new Vector4(r0, 0f)));
         var r1 = new Vector3(m.M21, m.M22, m.M23);
         r1 = Scale(r1, GameMath.InvLength_11C030(ArmEps, new Vector4(r1, 0f)));
-        var r2 = Cross(r0, r1);
-        r0 = Cross(r1, r2);
+        var r2 = GameMath.Ps2Cross(r0, r1);
+        r0 = GameMath.Ps2Cross(r1, r2);
         var mid = new Vector3(GameMath.Ps2Mul(GameMath.Ps2Add(h1.X, h2.X), 0.5f), GameMath.Ps2Mul(GameMath.Ps2Add(h1.Y, h2.Y), 0.5f), GameMath.Ps2Mul(GameMath.Ps2Add(h1.Z, h2.Z), 0.5f));
         set(new Matrix4x4(r0.X, r0.Y, r0.Z, 0f, r1.X, r1.Y, r1.Z, 0f, r2.X, r2.Y, r2.Z, 0f, mid.X, mid.Y, mid.Z, 1f));
     }

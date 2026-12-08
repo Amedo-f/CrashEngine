@@ -61,6 +61,7 @@ public sealed partial class AgentLabAgent
             else World.Unimplemented("command", 548, "Shoot launch of an agent (vt+0xD4)");
         }
         shot.SetActivityExtra(0xFFFF);
+        shot.SetAttachedTo_28(this); // 2026-12-07
         if (p is not null)
         {
             if ((bits & 0x4000) != 0) p.SetTarget(Slot118);

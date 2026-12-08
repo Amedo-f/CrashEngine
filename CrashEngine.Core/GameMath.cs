@@ -125,6 +125,7 @@ public static partial class GameMath
     public static float Ps2Add(float a, float b)
     {
         double s = (double)a + b;
+        if ((BitConverter.DoubleToInt64Bits(s) & 0x1FFFFFFF) != 0) return Chop(s, 0.0); // Amedo 2026-12-07
         double bv = s - a;
         double e = (a - (s - bv)) + (b - bv);
         return Chop(s, e);
@@ -315,6 +316,13 @@ public static partial class GameMath
     public static float InverseLength(Vector3 v) => InvLength_11C030(2.4999998e-09f, v.X, v.Y, v.Z);
 
     public static float Dot(Vector3 a, Vector3 b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
+
+    // 2026-12-07
+    public static float Ps2Dot(in Vector3 a, in Vector3 b) => Ps2Add(Ps2Add(Ps2Mul(a.X, b.X), Ps2Mul(a.Y, b.Y)), Ps2Mul(a.Z, b.Z));
+
+    // 2026-12-07
+    public static Vector3 Ps2Cross(in Vector3 a, in Vector3 b) =>
+        new(Ps2Sub(Ps2Mul(a.Y, b.Z), Ps2Mul(a.Z, b.Y)), Ps2Sub(Ps2Mul(a.Z, b.X), Ps2Mul(a.X, b.Z)), Ps2Sub(Ps2Mul(a.X, b.Y), Ps2Mul(a.Y, b.X)));
 
     public static float DistanceSq(Vector3 a, Vector3 b)
     {

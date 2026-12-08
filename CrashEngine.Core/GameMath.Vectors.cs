@@ -808,6 +808,53 @@ public static partial class GameMath
         return true;
     }
 
+    // 2026-12-07
+    public static Vector4 PlaneFromNormal_18D178(in Vector4 normal, in Vector4 point) =>
+        new(normal.X, normal.Y, normal.Z, -Ps2Add(Ps2Add(Ps2Mul(normal.X, point.X), Ps2Mul(normal.Y, point.Y)), Ps2Mul(normal.Z, point.Z)));
+
+    // 2026-12-07
+    public static int PlaneSide_18D240(float tolerance, in Vector4 plane, in Vector4 point)
+    {
+        float distance = Ps2Add(Ps2Add(Ps2Add(Ps2Mul(plane.X, point.X), Ps2Mul(plane.Y, point.Y)), Ps2Mul(plane.Z, point.Z)), plane.W);
+        if (distance < -tolerance) return 3;
+        if (!(tolerance < distance)) return 2;
+        return 0f < distance ? 1 : 3;
+    }
+
+    // 2026-12-07
+    public static void PointsBox_201428(ReadOnlySpan<Vector3> points, out Vector4 min, out Vector4 max)
+    {
+        min = max = new Vector4(points[0], 1f);
+        for (int index = 1; index < points.Length; index++)
+        {
+            var point = points[index];
+            min = new Vector4(MathF.Min(min.X, point.X), MathF.Min(min.Y, point.Y), MathF.Min(min.Z, point.Z), min.W);
+            max = new Vector4(MathF.Max(max.X, point.X), MathF.Max(max.Y, point.Y), MathF.Max(max.Z, point.Z), max.W);
+        }
+    }
+
+    // 2026-12-07
+    public static void GetBbox_201460(ReadOnlySpan<Vector3> points, in Matrix4x4 matrix, out Vector4 min, out Vector4 max)
+    {
+        min = max = Transform_18E4F0(matrix, new Vector4(points[0], 1f));
+        for (int index = 1; index < points.Length; index++)
+        {
+            var p = points[index]; // Amedo 2026-12-07
+            float x = Ps2Add(Ps2Add(Ps2Add(Ps2Mul(matrix.M11, p.X), Ps2Mul(matrix.M21, p.Y)), Ps2Mul(matrix.M31, p.Z)), matrix.M41); // Amedo 2026-12-07
+            float y = Ps2Add(Ps2Add(Ps2Add(Ps2Mul(matrix.M12, p.X), Ps2Mul(matrix.M22, p.Y)), Ps2Mul(matrix.M32, p.Z)), matrix.M42); // Amedo 2026-12-07
+            float z = Ps2Add(Ps2Add(Ps2Add(Ps2Mul(matrix.M13, p.X), Ps2Mul(matrix.M23, p.Y)), Ps2Mul(matrix.M33, p.Z)), matrix.M43); // Amedo 2026-12-07
+            min = new Vector4(MathF.Min(min.X, x), MathF.Min(min.Y, y), MathF.Min(min.Z, z), min.W); // Amedo 2026-12-07
+            max = new Vector4(MathF.Max(max.X, x), MathF.Max(max.Y, y), MathF.Max(max.Z, z), max.W); // Amedo 2026-12-07
+        }
+    }
+
+    // 2026-12-07
+    public static void ProjectOntoPlaneInPlace_18D490(in Vector4 plane, ref Vector3 point)
+    {
+        float distance = Ps2Add(Ps2Add(Ps2Add(Ps2Mul(plane.X, point.X), Ps2Mul(plane.Y, point.Y)), Ps2Mul(plane.Z, point.Z)), plane.W);
+        point = new Vector3(Ps2Sub(point.X, Ps2Mul(plane.X, distance)), Ps2Sub(point.Y, Ps2Mul(plane.Y, distance)), Ps2Sub(point.Z, Ps2Mul(plane.Z, distance)));
+    }
+
     // Amedo 2026-11-30
     public static Matrix4x4 BlendTransform(in Matrix4x4 a, in Matrix4x4 b, float t)
     {

@@ -77,13 +77,13 @@ public sealed class WallCling : Vehicle
     private bool Collide_150540(float dt)
     {
         var collision = Owner.Collision;
-        collision.Begin();
+        collision.BeginContacts_287FC0(); // 2026-12-08
         float speed = MathF.Sqrt(_velocity.X * _velocity.X + _velocity.Y * _velocity.Y + _velocity.Z * _velocity.Z);
         var mv = new Vector3(0f, 0f, speed * dt + 0.5f);
         var p = _place.Translation;
-        collision.Gather(Owner.CollisionWorld, p, ref mv, _box);
-        Owner.GatherAgents_2846E8(p, mv, _box, 0x5B010u);
-        var push = collision.PushOut_2849C8(p, true, true, true, Owner.BodyOf, out _);
+        collision.GatherTriangleContacts_284120(Owner.CollisionWorld, p, ref mv, _box); // 2026-12-08
+        Owner.GatherInstancesBesidesSelf(collision, p, mv, 0x5B010u, _box); // 2026-12-08
+        collision.Depenetrate_2849C8(p, out var push, true, true, true, Owner.BodyOf, out _); // 2026-12-08
         p += push;
         _place.Translation = p;
         if (0.001f < MathF.Sqrt(push.X * push.X + push.Y * push.Y + push.Z * push.Z))
@@ -92,9 +92,9 @@ public sealed class WallCling : Vehicle
             if (0.707f < n.Y) return true;
         }
         var z = new Vector3(_place.M31, _place.M32, _place.M33);
-        if (!collision.PointTest(p + z * 0.5f, 0x800, 0f)) return true;
+        if (!collision.PointInsideSolidContact_283D08(0f, p + z * 0.5f, ContactKind.SphereBit)) return true; // 2026-12-08
         var near = p + z * 0.02f;
-        if (!collision.PointTest(near, 0x800, 0f)) _place.Translation = near;
+        if (!collision.PointInsideSolidContact_283D08(0f, near, ContactKind.SphereBit)) _place.Translation = near; // 2026-12-08
         return false;
     }
 

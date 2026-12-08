@@ -101,6 +101,7 @@ public sealed partial class AgentLabWorld
     public Game.GameProgress Progress { get; } = new(); // Amedo
     public uint Progression { get => Progress.Word_04; set => Progress.Word_04 = value; } // Amedo
     public AgentLabAgent? GunHolder_30A5B0 { get; set; } // Amedo
+    public readonly Character.CharacterCollision Contacts_3C3CB0 = new(); // Amedo 2026-12-08
     public const uint PlayerModeSingle = 1; // Amedo 2026-10-05
     public Character.CharacterController? PlayerCharacter { get; set; } // Amedo 2026-09-27
     public bool RootLinksLoaded { get; set; } = true; // Amedo 2026-09-30
@@ -385,7 +386,6 @@ public sealed partial class AgentLabWorld
         foreach (var key in _standIns.Where(e => drop(e.Key, e.Value)).Select(e => e.Key).ToList()) _standIns.Remove(key);
     }
 
-    private readonly List<Character.CharacterBody> _bodies = new(); // Amedo 2026-09-27
     private readonly List<object> _overlap = new();
 
     public List<DynamicSceneryInstance> DynamicScenery { get; } = new(); // Amedo 2026-10-06

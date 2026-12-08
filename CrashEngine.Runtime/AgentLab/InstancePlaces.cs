@@ -16,7 +16,7 @@ public sealed class InstancePlace
     {
         get
         {
-            var place = new ObjectPlace().Construct_18AE40();
+            var place = new PlaceTransform().Construct_18AE40();
             place.TurnTo(Rotation);
             place.MoveTo(Position);
             return place.Rebuilt();

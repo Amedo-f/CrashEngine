@@ -158,11 +158,10 @@ public sealed partial class GameScene
 	{
 		if (e.Selector == AnimEventScan.NoSelector) return (e.System, false, false, 0xFFFF, -1f);
 		if (SurfaceById(surfaceId) is not { } s) return (e.System, false, false, 0xFFFF, -1f);
-		ushort particle = s.ParticleAt(e.Selector);
+		ushort particle = s.GetSurfaceParticle_281908((uint)e.Selector); // Amedo 2026-12-08
 		bool print = s.Id is 10 or 15;
 		float vol = -1f;
-		ushort sound = 0xFFFF;
-		if (e.Selector < 6) sound = s.SoundAt(e.Selector, out vol);
+		ushort sound = s.GetSurfaceSound_2819C8((uint)e.Selector, ref vol); // Amedo 2026-12-08
 		return (particle, print, particle == 0xFFFF && s.Id == 10, sound, vol);
 	}
 
