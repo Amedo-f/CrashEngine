@@ -22,6 +22,9 @@ public static partial class GameMath
 
     public static int Wrap16(int a) => ((a + 0x8000) & 0xFFFF) - 0x8000;
 
+    // Amedo 2026-12-09
+    public static float ZeroDenormal(float f) => (BitConverter.SingleToUInt32Bits(f) & 0x7F800000u) == 0 ? (float.IsNegative(f) ? -0f : 0f) : f;
+
     // Amedo 2026-12-06
     public static float CvtSW(int v)
     {

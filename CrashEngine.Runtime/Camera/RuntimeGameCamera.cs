@@ -399,31 +399,35 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
         _zones[i] = z with { Hull = hull, Matrix = matrix, Bounds = hull.Bounds(matrix), Position = position, Rotation = rotation, Scale = scale };
     }
 
+    // Amedo 2026-12-09
+    private static Vector4 ZeroDenormals(Twinsanity.TwinsanityInterchange.Common.Vector4 v) =>
+        new(GameMath.ZeroDenormal(v.X), GameMath.ZeroDenormal(v.Y), GameMath.ZeroDenormal(v.Z), GameMath.ZeroDenormal(v.W));
+
     // Amedo 2026-11-30
     private void WriteZoneData(uint zd, PS2AnyCamera cam)
     {
         var m = Memory;
         m.U(zd, cam.CameraHeader);
         m.U(zd + 4, cam.UnkShort); // Amedo 2026-10-06
-        m.F(zd + 0x10, cam.UnkFloat1);
-        m.V(zd + 0x20, new Vector4(cam.UnkVector1.X, cam.UnkVector1.Y, cam.UnkVector1.Z, cam.UnkVector1.W));
-        m.V(zd + 0x30, new Vector4(cam.UnkVector2.X, cam.UnkVector2.Y, cam.UnkVector2.Z, cam.UnkVector2.W));
-        m.F(zd + 0x40, cam.UnkFloat2);
-        m.F(zd + 0x44, cam.UnkFloat3);
+        m.F(zd + 0x10, GameMath.ZeroDenormal(cam.UnkFloat1)); // Amedo 2026-12-09
+        m.V(zd + 0x20, ZeroDenormals(cam.UnkVector1)); // Amedo 2026-12-09
+        m.V(zd + 0x30, ZeroDenormals(cam.UnkVector2)); // Amedo 2026-12-09
+        m.F(zd + 0x40, GameMath.ZeroDenormal(cam.UnkFloat2)); // Amedo 2026-12-09
+        m.F(zd + 0x44, GameMath.ZeroDenormal(cam.UnkFloat3)); // Amedo 2026-12-09
         m.U(zd + 0x48, cam.UnkInt1);
         m.U(zd + 0x4C, cam.UnkInt2);
         m.U(zd + 0x50, cam.UnkInt3);
         m.U(zd + 0x54, cam.UnkInt4);
         m.U(zd + 0x58, cam.UnkInt5);
         m.U(zd + 0x5C, cam.UnkInt6);
-        m.F(zd + 0x60, cam.UnkFloat4);
-        m.F(zd + 0x64, cam.UnkFloat5);
-        m.F(zd + 0x68, cam.UnkFloat6);
-        m.F(zd + 0x6C, cam.UnkFloat7);
+        m.F(zd + 0x60, GameMath.ZeroDenormal(cam.UnkFloat4)); // Amedo 2026-12-09
+        m.F(zd + 0x64, GameMath.ZeroDenormal(cam.UnkFloat5)); // Amedo 2026-12-09
+        m.F(zd + 0x68, GameMath.ZeroDenormal(cam.UnkFloat6)); // Amedo 2026-12-09
+        m.F(zd + 0x6C, GameMath.ZeroDenormal(cam.UnkFloat7)); // Amedo 2026-12-09
         m.U(zd + 0x70, cam.UnkInt7);
         m.U(zd + 0x74, cam.UnkInt8);
         m.U(zd + 0x78, cam.UnkInt9);
-        m.F(zd + 0x7C, cam.UnkFloat8);
+        m.F(zd + 0x7C, GameMath.ZeroDenormal(cam.UnkFloat8)); // Amedo 2026-12-09
         m.B(zd + 0x80, cam.UnkByte);
     }
 

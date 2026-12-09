@@ -204,7 +204,7 @@ public sealed class SplineCamera : SubCamera
     {
         _n = n;
         _len = len;
-        _invLen = 1f / len;
+        _invLen = GameMath.Ps2Div(1f, len); // 2026-12-09
         _p = p;
         _w = w;
         _lengths = lengths;
@@ -240,91 +240,100 @@ public sealed class SplineCamera : SubCamera
         return new SplineCamera(n, s.UnkFloat3, p, w, lengths, steps, s.UnkShort, s.UnkFloat2);
     }
 
+    // 2026-12-09
     public override float Compute_14(GameCamera cam, uint target, uint x, uint output)
     {
         var tv = cam.M.V(target);
         _hitSeg = -1;
         Closest_18A7E8(new Vector3(tv.X, tv.Y, tv.Z));
-        float t = (_hitU + _hitSeg) / _n;
+        float t = NearestParameter_18EB70();
         At_1C(cam, t, output);
-        float t2 = t + Lead_279728(t) / _lengths[_n - 1];
-        if (1f < t2) t2 = 1f;
-        else if (t2 < 0f) t2 = 0f;
+        float t2 = Clamp01(GameMath.Ps2Add(t, GameMath.Ps2Div(Lead_279728(t), _lengths[_n - 1])));
         Weight_279520(cam, t2, target, output);
         return t;
     }
 
+    // 2026-12-09
     public override void At_1C(GameCamera cam, float t, uint output)
     {
-        t += Lead_279728(t) / _lengths[_n - 1];
-        if (1f < t) t = 1f;
-        else if (t < 0f) t = 0f;
-        int i = Segment_18E958(t * (_n * _len), out float s);
+        t = Clamp01(GameMath.Ps2Add(t, GameMath.Ps2Div(Lead_279728(t), _lengths[_n - 1])));
+        int i = Segment_18E958(GameMath.Ps2Mul(t, GameMath.Ps2Mul(GameMath.CvtSW(_n), _len)), out float s);
         cam.M.V(output, new Vector4(Eval_18A018(s, i), 1f));
     }
 
+    // 2026-12-09
+    private float NearestParameter_18EB70() => GameMath.Ps2Div(GameMath.Ps2Add(_hitU, GameMath.CvtSW(_hitSeg)), GameMath.CvtSW(_n));
+
+    // 2026-12-09
     private int Segment_18E958(float d, out float s)
     {
         s = 0f;
-        if (d <= 0f) return 0;
+        if (!(0f < d)) return 0;
         float l = _len;
-        if (l * _n <= d)
+        if (GameMath.Ps2Mul(l, GameMath.CvtSW(_n)) <= d)
         {
             s = l;
             return _n - 1;
         }
-        if (_n < 1) return 0;
+        if (_n <= 0) return 0;
         if (d < l)
         {
             s = d;
             return 0;
         }
-        float prev, next = l, fj;
+        float prev, next = l;
         int k = 0, j = 2, idx;
         do
         {
             prev = next;
-            fj = j;
             idx = k + 1;
             if (_n <= idx) return 0;
-            j = k + 3;
-            next = l * fj;
+            next = GameMath.Ps2Mul(l, GameMath.CvtSW(j));
+            j = idx + 2;
             k = idx;
-        } while (l * fj <= d);
-        s = d - prev;
+        } while (next <= d);
+        s = GameMath.Ps2Sub(d, prev);
         return idx;
     }
 
+    // 2026-12-09
+    private static void Weights(float u, out float h00, out float h10, out float h01, out float h11)
+    {
+        float u2 = GameMath.Ps2Mul(u, u);
+        float u3 = GameMath.Ps2Mul(u2, u);
+        h11 = GameMath.Ps2Sub(u3, u2);
+        float c = GameMath.Ps2Sub(GameMath.Ps2Add(u3, u3), GameMath.Ps2Mul(u2, 3f));
+        h10 = GameMath.Ps2Add(GameMath.Ps2Sub(h11, u2), u);
+        h01 = -c;
+        h00 = GameMath.Ps2Add(c, 1f);
+    }
+
+    // 2026-12-09
     private Vector3 Eval_18A018(float s, int i)
     {
         if (_len < s) s = _len;
-        float u = s * _invLen;
-        float u2 = u * u;
-        float u3 = u2 * u;
-        float h11 = u3 - u2;
-        float c = (u3 + u3) - u2 * 3f;
-        float h10 = (h11 - u2) + u;
-        float h01 = -c;
-        float h00 = c + 1f;
+        Weights(GameMath.Ps2Mul(s, _invLen), out float h00, out float h10, out float h01, out float h11);
         return Blend_18A228(2 * i, h00, h10, h01, h11);
     }
 
+    // 2026-12-09
     private Vector3 Blend_18A228(int k, float h00, float h10, float h01, float h11)
     {
-        var r = _p[k] * h00;
-        r = new Vector3(r.X + _p[k + 1].X * h10, r.Y + _p[k + 1].Y * h10, r.Z + _p[k + 1].Z * h10);
-        r = new Vector3(r.X + _p[k + 2].X * h01, r.Y + _p[k + 2].Y * h01, r.Z + _p[k + 2].Z * h01);
-        return new Vector3(r.X + _p[k + 3].X * h11, r.Y + _p[k + 3].Y * h11, r.Z + _p[k + 3].Z * h11);
+        var r = GameMath.Ps2Mul(_p[k], h00);
+        r = GameMath.Ps2Add(r, GameMath.Ps2Mul(_p[k + 1], h10));
+        r = GameMath.Ps2Add(r, GameMath.Ps2Mul(_p[k + 2], h01));
+        return GameMath.Ps2Add(r, GameMath.Ps2Mul(_p[k + 3], h11));
     }
 
+    // 2026-12-09
     private void Closest_18A7E8(Vector3 target)
     {
         _hitDist = Far;
         int best = 0;
-        float bestD = GameMath.DistanceSq(_p[0], target);
+        float bestD = GameMath.Ps2DistanceSq(_p[0], target);
         for (int i = 2; i < _n * 2 + 2; i += 2)
         {
-            float d = GameMath.DistanceSq(_p[i], target);
+            float d = GameMath.Ps2DistanceSq(_p[i], target);
             if (d < bestD)
             {
                 bestD = d;
@@ -342,6 +351,7 @@ public sealed class SplineCamera : SubCamera
             if (SegmentClosest_18A350(target, start)) _hitSeg = start;
     }
 
+    // 2026-12-09
     private bool SegmentClosest_18A350(Vector3 target, int seg)
     {
         bool found = false;
@@ -350,9 +360,8 @@ public sealed class SplineCamera : SubCamera
         _target = target;
         _seg = seg;
         _bestU = 0f;
-        _bestDist = GameMath.DistanceSq(target, _fd0);
-        var end = _p[2 * seg + 2];
-        float dEnd = GameMath.DistanceSq(target, end);
+        _bestDist = GameMath.Ps2DistanceSq(target, _fd0);
+        float dEnd = GameMath.Ps2DistanceSq(target, _p[2 * seg + 2]);
         if (dEnd < _bestDist)
         {
             _bestDist = dEnd;
@@ -361,21 +370,13 @@ public sealed class SplineCamera : SubCamera
         float u = 0f;
         do
         {
-            var cur = _fd0;
-            float d = GameMath.DistanceSq(target, cur);
-            float next;
-            if (0f < u && d < _bestDist * Shrink)
+            float d = GameMath.Ps2DistanceSq(target, _fd0);
+            float next = GameMath.Ps2Add(u, h);
+            if (0f < u && d < GameMath.Ps2Mul(_bestDist, Shrink))
             {
                 float x = u, fx = d;
                 var distance = new DistanceAt { Camera = this };
                 GameMath.FindMinimum_18EC40(ref distance, 4, Tol, Tol, 0f, 1f, ref x, ref fx, true);
-                next = u + h;
-                float x2 = x * x;
-                float x3 = x2 * x;
-                float h11 = x3 - x2;
-                float c = (x3 + x3) - x2 * 3f;
-                float h10 = (h11 - x2) + x;
-                cur = Blend_18A228(2 * seg, c + 1f, h10, -c, h11);
                 _bestU = x;
                 _bestDist = fx;
                 if (fx < _hitDist)
@@ -385,51 +386,44 @@ public sealed class SplineCamera : SubCamera
                     _hitU = _bestU;
                 }
             }
-            else
+            else if (d < _hitDist)
             {
-                next = u + h;
-                if (d < _hitDist)
-                {
-                    found = true;
-                    _hitDist = d;
-                    _hitU = u;
-                }
+                found = true;
+                _hitDist = d;
+                _hitU = u;
             }
-            _fd0 += _fd1;
-            _fd1 += _fd2;
-            _fd2 += _fd3;
+            _fd0 = GameMath.Ps2Add(_fd0, _fd1);
+            _fd1 = GameMath.Ps2Add(_fd1, _fd2);
+            _fd2 = GameMath.Ps2Add(_fd2, _fd3);
             u = next;
         } while (u < 1f);
         return found;
     }
 
+    // 2026-12-09
     private void Differences_18A980(float h, int k)
     {
         Vector3 p0 = _p[k], t0 = _p[k + 1], p1 = _p[k + 2], t1 = _p[k + 3];
-        var sum = t0 + t1;
-        var d = p0 - p1;
-        var a = (d + d) + sum;
-        var b = d * -3f - (t0 + sum);
-        float h2 = h * h;
-        float h3 = h2 * h;
-        var ah3 = a * h3;
-        var bh2 = b * h2;
-        var ch = t0 * h;
+        var sum = GameMath.Ps2Add(t0, t1);
+        var d = GameMath.Ps2Sub(p0, p1);
+        var a = GameMath.Ps2Add(GameMath.Ps2Add(d, d), sum);
+        var b = GameMath.Ps2Sub(GameMath.Ps2Mul(d, -3f), GameMath.Ps2Add(t0, sum));
+        float h2 = GameMath.Ps2Mul(h, h);
+        float h3 = GameMath.Ps2Mul(h2, h);
+        var ah3 = GameMath.Ps2Mul(a, h3);
+        var bh2 = GameMath.Ps2Mul(b, h2);
+        var ch = GameMath.Ps2Mul(t0, h);
         _fd0 = p0;
-        _fd1 = (ah3 + bh2) + ch;
-        _fd3 = ah3 * 6f;
-        _fd2 = _fd3 + (bh2 + bh2);
+        _fd1 = GameMath.Ps2Add(GameMath.Ps2Add(ah3, bh2), ch);
+        _fd3 = GameMath.Ps2Mul(ah3, 6f);
+        _fd2 = GameMath.Ps2Add(_fd3, GameMath.Ps2Add(bh2, bh2));
     }
 
+    // 2026-12-09
     private float Distance_18A6D8(float u)
     {
-        float u2 = u * u;
-        float u3 = u2 * u;
-        float h11 = u3 - u2;
-        float c = (u3 + u3) - u2 * 3f;
-        float h10 = (h11 - u2) + u;
-        var p = Blend_18A228(2 * _seg, c + 1f, h10, -c, h11);
-        return GameMath.DistanceSq(_target, p);
+        Weights(u, out float h00, out float h10, out float h01, out float h11);
+        return GameMath.Ps2DistanceSq(_target, Blend_18A228(2 * _seg, h00, h10, h01, h11));
     }
 
     private struct DistanceAt : GameMath.IScalarFunction
@@ -438,12 +432,19 @@ public sealed class SplineCamera : SubCamera
         public readonly float At(float u) => Camera.Distance_18A6D8(u);
     }
 
+    // 2026-12-09
+    private int KeyIndex(float t)
+    {
+        float f = GameMath.Ps2Mul(t, GameMath.CvtSW(_n));
+        int k = GameMath.Trunc(f);
+        return f < GameMath.CvtSW(k) ? k - 1 : k;
+    }
+
+    // 2026-12-09
     private float Lead_279728(float t)
     {
         if ((_flags & 1) != 0) return Lead;
-        float f = t * _n;
-        int k = (int)f;
-        if (f < k) k--;
+        int k = KeyIndex(t);
         if (!(k < _n)) return 0f;
         uint pj = 0, nj = 0;
         float prev = LeadOf_27D160(Find_27C9D8(2 * k, true, ref pj));
@@ -451,11 +452,10 @@ public sealed class SplineCamera : SubCamera
         return Interpolate(t, prev, pj, next, nj);
     }
 
+    // 2026-12-09
     private void Weight_279520(GameCamera cam, float t, uint target, uint output)
     {
-        float f = t * _n;
-        int k = (int)f;
-        if (f < k) k--;
+        int k = KeyIndex(t);
         if (!(k < _n)) return;
         uint pj = 0, nj = 0;
         float prev = WeightOf_27D108(Find_27C9D8(2 * k, true, ref pj));
@@ -464,17 +464,24 @@ public sealed class SplineCamera : SubCamera
         cam.M.V(output, Lerp_18C948(kw, cam.M.V(output), cam.M.V(target)));
     }
 
+    // 2026-12-09
     private float Interpolate(float t, float prev, uint pj, float next, uint nj)
     {
-        float count = _n * 2 + 2;
-        float tn = Index(nj) / count;
-        float tp = Index(pj) / count;
-        float s = t - tp;
+        float count = GameMath.CvtSW(_n * 2 + 2);
+        float tn = GameMath.Ps2Div(Index(nj), count);
+        float tp = GameMath.Ps2Div(Index(pj), count);
+        float s = GameMath.Ps2Sub(t, tp);
         if (s < 0f) s = 0f;
-        return (next - prev) * (s / (tn - tp)) + prev;
+        return GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(next, prev), GameMath.Ps2Div(s, GameMath.Ps2Sub(tn, tp))), prev);
     }
 
-    private static float Index(uint j) => (int)j < 0 ? (float)(int)((j >> 1) | (j & 1)) * 2f : (int)j;
+    // 2026-12-09
+    private static float Index(uint j)
+    {
+        if ((int)j >= 0) return GameMath.CvtSW((int)j);
+        float half = GameMath.CvtSW((int)((j >> 1) | (j & 1)));
+        return GameMath.Ps2Add(half, half);
+    }
 
     private uint Find_27C9D8(int i, bool backward, ref uint j)
     {
@@ -495,9 +502,11 @@ public sealed class SplineCamera : SubCamera
         return w;
     }
 
-    private static float LeadOf_27D160(uint w) => (float)((w >> 8) & 0xFFFF) * LeadStep + -50f;
+    // 2026-12-09
+    private static float LeadOf_27D160(uint w) => GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.CvtSW((int)((w >> 8) & 0xFFFF)), LeadStep), -50f);
 
-    private static float WeightOf_27D108(uint w) => (float)(w & 0xFF) * WeightStep + -5f;
+    // 2026-12-09
+    private static float WeightOf_27D108(uint w) => GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.CvtSW((int)(w & 0xFF)), WeightStep), -5f);
 }
 
 // Amedo 2026-10-02
@@ -540,18 +549,18 @@ public sealed class BossAreaCamera : SubCamera
     private readonly float _pull, _heightCenter, _heightEdge, _turn;
     private Vector4 _prev;
 
-    public BossAreaCamera(BossCamera b) : base(KindBoss, b.UnkFloat2)
+    public BossAreaCamera(BossCamera b) : base(KindBoss, GameMath.ZeroDenormal(b.UnkFloat2)) // Amedo 2026-12-09
     {
         _toLocal = M(b.UnkMatrix1);
         _toWorld = M(b.UnkMatrix2);
-        _top = b.UnkVector.X;
-        _distance = b.UnkVector.Y;
-        _height = b.UnkVector.Z;
+        _top = GameMath.ZeroDenormal(b.UnkVector.X); // Amedo 2026-12-09
+        _distance = GameMath.ZeroDenormal(b.UnkVector.Y); // Amedo 2026-12-09
+        _height = GameMath.ZeroDenormal(b.UnkVector.Z); // Amedo 2026-12-09
         _scaled = b.UnkByte1 != 0;
-        _pull = b.UnkFloat3;
-        _heightCenter = b.UnkFloat4;
-        _heightEdge = b.UnkFloat5;
-        _turn = b.UnkFloat6;
+        _pull = GameMath.ZeroDenormal(b.UnkFloat3); // Amedo 2026-12-09
+        _heightCenter = GameMath.ZeroDenormal(b.UnkFloat4); // Amedo 2026-12-09
+        _heightEdge = GameMath.ZeroDenormal(b.UnkFloat5); // Amedo 2026-12-09
+        _turn = GameMath.ZeroDenormal(b.UnkFloat6); // Amedo 2026-12-09
         _sphere = b.UnkByte2 != 0;
     }
 
