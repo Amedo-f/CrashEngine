@@ -8,6 +8,7 @@ namespace CrashEngine.Runtime.Camera;
 public sealed partial class GameCamera
 {
     public const uint VtCutDirector = 0x304880, VtCutTargetRig = 0x304980, VtCutEyeRig = 0x3049B8;
+    public const uint VtFollowerBase = 0x304F60; // 2026-12-09
     private static readonly float Tiny = BitConverter.Int32BitsToSingle(0x312BCC76);
     private static readonly Vector4 UpAxis = new(0f, 1f, 0f, 1f);
 
@@ -484,7 +485,69 @@ public sealed partial class GameCamera
             if (camObj != 0) M.U(camObj + 4, M.U(camObj + 4) & 0xFFFDFFFF); // Amedo 2026-12-04
             SetActiveCamera_177A90(camObj); // 2026-12-04
         }
-        else if (cam == 4) Missing("0x1759B0 camera 4");
+        else if (cam == 4)
+        {
+            uint c9 = Component_192118(Handle(G + 0x200), 9); // 2026-12-09
+            DropCameraFollower_27B030(G + 0x470); // 2026-12-09
+            M.U(G + 0x47C, 0); // 2026-12-09
+            M.Q(G + 0x470, ((M.Q(G + 0x470) & ~8UL & ~2UL) | 2UL) & ~1UL); // 2026-12-09
+            DropTargetFollower_27AFD8(G + 0x470); // 2026-12-09
+            M.U(G + 0x478, 0); // 2026-12-09
+            M.Q(G + 0x470, M.Q(G + 0x470) & ~4UL); // 2026-12-09
+            DropTarget_27B088(G + 0x470); // 2026-12-09
+            M.U(G + 0x480, 0); // 2026-12-09
+            M.Q(G + 0x470, M.Q(G + 0x470) & ~0x10UL); // 2026-12-09
+            SetDirector_27B888(c9, G + 0x470, snap); // 2026-12-09
+        }
+    }
+
+    // 2026-12-09
+    public void DropTargetFollower_27AFD8(uint rig)
+    {
+        if ((M.Q(rig) & 4) != 0)
+        {
+            uint follower = M.U(rig + 8);
+            if (follower != 0) DestroyRigFollower(follower);
+        }
+        M.U(rig + 8, 0);
+    }
+
+    // 2026-12-09
+    public void DropCameraFollower_27B030(uint rig)
+    {
+        if ((M.Q(rig) & 8) != 0)
+        {
+            uint follower = M.U(rig + 0xC);
+            if (follower != 0) DestroyRigFollower(follower);
+        }
+        M.U(rig + 0xC, 0);
+    }
+
+    // 2026-12-09
+    public void DropTarget_27B088(uint rig)
+    {
+        if ((M.Q(rig) & 0x10) != 0)
+        {
+            uint target = M.U(rig + 0x10);
+            if (target != 0) DestroyRigTarget(target);
+        }
+        M.U(rig + 0x10, 0);
+    }
+
+    // 2026-12-09
+    private void DestroyRigFollower(uint follower)
+    {
+        uint table = M.U(follower);
+        if (table == VtFilter || table == VtFollowerBase) M.U(follower, VtFollowerBase);
+        else Missing($"follower destructor for vtable 0x{table:X}");
+    }
+
+    // 2026-12-09
+    private void DestroyRigTarget(uint target)
+    {
+        uint table = M.U(target + 0x64);
+        if (table == VtTargetBase || table == VtCutTargetRig) M.U(target + 0x64, VtTargetBase);
+        else Missing($"target destructor for vtable 0x{table:X}");
     }
 
     public void TransitionCamera_175CE0(int cam, int ticks, bool activate, uint mode)
