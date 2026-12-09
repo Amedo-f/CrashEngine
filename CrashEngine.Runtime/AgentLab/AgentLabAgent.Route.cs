@@ -218,7 +218,7 @@ public sealed partial class AgentLabAgent
 
     private void NowMoveForwards(uint valueWord)
     {
-        float step = GameMath.Ps2Mul(FloatValueOf(valueWord), (float)World.Dt); // 2026-12-07
+        float step = GameMath.Ps2Mul(FloatValueOf(valueWord), World.FrameSeconds_309D04); // 2026-12-09
         if (Place.MovePlaceLocally_19A430(new Vector4(0f, 0f, step, 1f)) == 0) return; // 2026-12-07
         ShowPlace(); // Amedo 2026-12-07
         MarkMoved_197048(); // 2026-12-07

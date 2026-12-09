@@ -20,6 +20,8 @@ public sealed partial class AgentLabWorld
     public PS2AnyTwinsanityRM2? GlobalRm2 { get; }
     public double Now { get; private set; }
     public double Dt { get; private set; }
+    public int StepTicks { get; private set; } // 2026-12-09
+    public float FrameSeconds_309D04 { get; private set; } // 2026-12-09
     private readonly List<AgentLabAgent> _awakeBodies = new(); // Amedo 2026-09-29
     private readonly List<(AgentLabAgent To, ushort Message, AgentLabAgent? From, int Touch, float Loudness)> _messages = new(), _dispatching = new(); // Amedo
 
@@ -414,15 +416,21 @@ public sealed partial class AgentLabWorld
         StepRunState_17D298(); // Amedo
         Clocks.GameTimeTick_191B10((int)ticks); // 2026-12-06
         GcDtTicks = (int)Clocks.Global_323530.Advance_08; // 2026-12-06
+        FrameSeconds_309D04 = GameMath.Ps2Mul(Clocks.FrameTime_04, Clocks.SecondsPerClockUnit_3097E0); // 2026-12-09
         Frame++;
         RecycleSpawned(); // Amedo 2026-09-28
         bool held = RunState_309718 == 3; // Amedo
         if (ChunkClocksRunning) // Amedo
         {
             Now = ClockTicks / 9000.0; // 2026-12-06
-            Dt = dt;
+            StepTicks = (int)Clocks.Clocks_08[GameClocks.ObjectClock].Advance_08; // 2026-12-09
+            Dt = GameMath.Ps2Mul(StepTicks, Clocks.SecondsPerClockUnit_3097E0); // 2026-12-09
         }
-        else Dt = 0.0;
+        else
+        {
+            StepTicks = 0; // 2026-12-09
+            Dt = 0.0;
+        }
         double worldDt = Dt; // Amedo
         MoviePlaying = MoviePlayer_309720?.Update_2AF0D8(ticks * (1.0 / 9000.0), _pauseSounds ??= () => Sounds?.PauseAll_1E5E50()) ?? false; // Amedo
         if (InputTape.Current is { } tape) // Amedo

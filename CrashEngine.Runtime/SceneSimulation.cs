@@ -435,6 +435,7 @@ public sealed partial class SceneSimulation
             GameCamera?.Hold();
             return;
         }
+        _cameraTicks = (uint)World.StepTicks; // 2026-12-09
         if (WillCross_1ED690())
         {
             _cameraDeferred = true;
@@ -466,7 +467,6 @@ public sealed partial class SceneSimulation
         InputTape.Current?.BeginStep(this); // Amedo
         Pad.UpdateButtons_2B2348((int)Math.Round(dt * 9000.0) * (1f / 9000f), World.PadFlags_30971C); // Amedo
         UseLogicalCamera(); // Amedo 2026-09-30
-        _cameraTicks = (uint)Math.Round(dt * 9000.0); // Amedo 2026-10-02
         World.CameraGroup_172A48 ??= StepCamera;
         HoldPlayerBeforeGame();
         using (PerfStats.Measure(PerfSection.Sim)) World.Step(dt); // Amedo 2026-09-28
@@ -493,19 +493,21 @@ public sealed partial class SceneSimulation
             World.DrawScene_1F11D8(GameCamera); // Amedo
         }
         StepAnimations_19FE38((int)Math.Round(World.Dt * 9000.0)); // Amedo
+        int particleTicks = (int)World.Clocks.Clocks_08[0].Advance_08; // 2026-12-09
+        if (0 < particleTicks) ParticleWorld.Dt = GameMath.Ps2Mul(particleTicks, World.Clocks.SecondsPerClockUnit_3097E0); // 2026-12-09
         using (PerfStats.Measure(PerfSection.Particles))
         {
             World.Particles?.Update(); // Amedo 2026-09-27
             if (!World.MoviePlaying && World.Particles is { LogicDriven: true } stepped) stepped.StepWithLogic(GameCameraEye()); // 2026-12-02
         }
         bool soundPaused = World.RunState_309718 == 3; // Amedo
+        float soundDt = GameMath.Ps2Mul((int)World.Clocks.Global_323530.Advance_08, World.Clocks.SecondsPerClockUnit_3097E0); // 2026-12-09
         if (!soundPaused && !World.MoviePlaying) // Amedo
             using (PerfStats.Measure(PerfSection.Sounds)) World.Sounds?.Update(); // Amedo 2026-09-28
         if (!World.MoviePlaying) // Amedo
-            using (PerfStats.Measure(PerfSection.Music)) World.Music?.Update((float)dt, soundPaused); // Amedo
+            using (PerfStats.Measure(PerfSection.Music)) World.Music?.Update(soundDt, soundPaused); // Amedo
         if (World.Sounds is { } groupsOwner && !World.MoviePlaying) // Amedo 2026-10-06
         {
-            float soundDt = (int)Math.Round(dt * 9000.0) * (1f / 9000f);
             groupsOwner.Groups.UpdateFade_1DFFD8(soundDt); // Amedo
             groupsOwner.Groups.Update_1DEEE0(soundDt);
         }
