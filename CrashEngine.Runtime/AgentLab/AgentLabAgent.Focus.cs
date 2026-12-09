@@ -88,6 +88,31 @@ public sealed partial class AgentLabAgent
         _hasFocusObject   = false;
     }
 
+    // 2026-12-09
+    private void SetFocusToPlayer_1211F8()
+    {
+        int slot = World.Progress.Character;
+        if (slot == 6 || World.PlayerSlot_570(slot) is not { } played) return;
+        FocusOn(played);
+    }
+
+    // 2026-12-09
+    private void SetFocusPositionToPlayer_1212D0()
+    {
+        if (World.Player is not { } player) return;
+        if (!TakesPackets) return;
+        Store(player.GamePosition);
+    }
+
+    // 2026-12-09
+    private void SetFocusToGameActor_121428(uint character)
+    {
+        if (!TakesPackets) return;
+        int slot = (int)(character & 0xFF);
+        if (slot == 6 || World.PlayerSlot_570(slot) is not { } actor) return;
+        FocusOn(actor);
+    }
+
     // Amedo
     private void FocusBesidePlayer_213970(float distance)
     {

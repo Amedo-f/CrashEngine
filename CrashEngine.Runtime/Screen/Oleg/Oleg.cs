@@ -95,7 +95,7 @@ public sealed partial class Oleg : WidgetController
     private static readonly Vector2 ShadowOffset_30A290 = new(0.01f, 0.01f);
 
     public byte PickupSprite_310, WumpaPending_311;
-    public int PickupGem_312;
+    public ushort PickupGem_312; // 2026-12-09
     public ulong Picture_318 = 25ul << 1 | 25ul << 9 | 12ul << 33 | 12ul << 41;
     public int SaveStatus_320;
     public int WumpaTimer_324;

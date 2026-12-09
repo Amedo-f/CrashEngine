@@ -205,13 +205,13 @@ public sealed class CharacterLook
 
     private static void Follow_1474D8(float dt, int[] current, int[] target)
     {
-        float max = dt * 1.6f;
+        float max = GameMath.Ps2Mul(dt, 1.6f); // 2026-12-09
         for (int k = 0; k < 3; k++)
         {
-            float d = (target[k] - current[k]) * 9.58738e-05f;
+            float d = GameMath.Ps2Mul(target[k] - current[k], 9.58738e-05f); // 2026-12-09
             if (max < d) d = max;
             else if (d < -max) d = -max;
-            current[k] += GameMath.Trunc(d * GameMath.RadToUnit);
+            current[k] += GameMath.Trunc(GameMath.Ps2Mul(d, GameMath.RadToUnit)); // 2026-12-09
         }
     }
 

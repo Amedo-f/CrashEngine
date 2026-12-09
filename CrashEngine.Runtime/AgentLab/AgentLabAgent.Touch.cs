@@ -23,7 +23,7 @@ public sealed partial class AgentLabAgent
     private bool HasInputNode_17B130 => ControllerType == 12 && (Instance.Source.ParamList3 is { Count: > 0 } p3 ? p3[0] : 6u) != 6u;
     public uint Motion10 { get; set; } = 3 | 0xFE000; // 2026-12-05
     public int LastHitType { get; private set; }
-    public double LastHitTime { get; private set; } = double.NegativeInfinity;
+    public double LastHitTime { get; private set; } // 2026-12-09
 
     private PS2AnyOGI? _hullOgi;
     private List<ConvexHull>? _localHulls;
@@ -70,6 +70,7 @@ public sealed partial class AgentLabAgent
     // 2026-12-05
     private void ResetPart()
     {
+        if (ControllerType == 17) GrabbableFlags_14 = 0; // 2026-12-09
         if (ControllerType is 17 or 20) return;
         ResetBasicPart_141838();
         if (ControllerType == 13) CratePartReset_140898();
@@ -82,7 +83,7 @@ public sealed partial class AgentLabAgent
         Motion10 = 3 | 0xFE000;
         Influence08 = 0f;
         LastHitType = 0;
-        LastHitTime = double.NegativeInfinity; // Amedo
+        LastHitTime = 0.0; // 2026-12-09
     }
 
     public CharacterBody? Body()
@@ -211,15 +212,12 @@ public sealed partial class AgentLabAgent
         return type < 4 ? 6 : type;
     }
 
-    private bool HitWithin(float window) => !double.IsNegativeInfinity(LastHitTime) && (World.NowTicks - TicksOf(LastHitTime)) * TickTime <= window; // Amedo
-
     // Amedo 2026-09-28
-    private void SetHitPoints(int value)
+    private void SetHitPoints_11F8C0(int value) // 2026-12-09
     {
         if (OwnCharacter is not { } c) // Amedo 2026-09-29
         {
-            if (ControllerType == 15) CreatureHitPoints = value & 0xFF; // Amedo 2026-09-28
-            else World.Unimplemented("command", 529, "SetHitPoints on a non-creature");
+            if (ControllerType == 15) CreatureHitPoints = value & 0xFF; // 2026-12-09
             return;
         }
         c.HitPoints = value;

@@ -128,15 +128,15 @@ public sealed partial class AgentLabAgent
             case 592: return DamageKind(0x1000000);
             case 636: return DamageKind(0x80000);
             case 524: return CreatureHitPoints;
-            case 520: return HitWithin(c.CheckInterval) ? 1f : 0f; // Amedo 2026-09-27
-            case 521: return LastHitType is 6 or 10 && HitWithin(c.CheckInterval) ? 1f : 0f; // Amedo 2026-09-27
-            case 522: return LastHitType is 7 or 11 && HitWithin(c.CheckInterval) ? 1f : 0f;
-            case 523: return LastHitType is 8 or 12 && HitWithin(c.CheckInterval) ? 1f : 0f;
-            case 534: return 6 <= LastHitType && HitWithin(c.CheckInterval) ? 1f : 0f;
-            case 535: return LastHitType == 4 && HitWithin(c.CheckInterval) ? 1f : 0f;
-            case 536: return LastHitType == 3 && HitWithin(c.CheckInterval) ? 1f : 0f;
-            case 537: return LastHitType == 5 && HitWithin(c.CheckInterval) ? 1f : 0f;
-            case 532: return LastHitType == 9 && HitWithin(c.CheckInterval) ? 1f : 0f; // Amedo 2026-10-05
+            case 520: return AgentWasTouched_12A238(c.CheckInterval); // 2026-12-09
+            case 521: return AgentWasSpun_12A2E8(c.CheckInterval); // 2026-12-09
+            case 522: return AgentWasKneeDropped_12A510(c.CheckInterval); // 2026-12-09
+            case 523: return AgentWasSlid_12A380(c.CheckInterval); // 2026-12-09
+            case 534: return AgentWasAttacked_12A290(c.CheckInterval); // 2026-12-09
+            case 535: return LastHitType == 4 && AttackedWithin_262940(c.CheckInterval) ? 1f : 0f; // 2026-12-09
+            case 536: return LastHitType == 3 && AttackedWithin_262940(c.CheckInterval) ? 1f : 0f; // 2026-12-09
+            case 537: return LastHitType == 5 && AttackedWithin_262940(c.CheckInterval) ? 1f : 0f; // 2026-12-09
+            case 532: return AgentWasHitByTiedPair_12A418(c.CheckInterval); // 2026-12-09
             case 120: return GamePosition.Y; // Amedo 2026-10-05
             case 168: return LedgeDrop_2405F0(c.Parameter); // Amedo 2026-10-05
             case 169: return World.CountedInstances_309D5C; // 2026-12-03
@@ -214,7 +214,7 @@ public sealed partial class AgentLabAgent
             case 134: return _pathAlong; // Amedo
             case 167: return SplineGap_225338(); // Amedo
             case 620: return SkateCrouch_12D0B0(); // Amedo
-            case 533: return LastHitType is 13 or 14 && HitWithin(c.CheckInterval) ? 1f : 0f; // Amedo
+            case 533: return AgentWasHitByThrownCharacter_12A490(c.CheckInterval); // 2026-12-09
             case 74: return Cycle_22AC40(0); // Amedo
             case 94: return _lookAt is { } la25 && (la25.A0 & 0x42000000) == 0x42000000 ? 1f : 0f; // Amedo
             case 95: return _lookAt is { } la26 && (la26.A0 & 0x44000000) == 0x44000000 ? 1f : 0f; // Amedo
@@ -229,7 +229,7 @@ public sealed partial class AgentLabAgent
             case 643: return ((World.Progression >> 16) & 0x1F) == c.Parameter ? 1f : 0f; // Amedo
             case 588: return DamageKind(0x20000); // Amedo
             case 641: return World.GameMode == 0xE ? 1f : 0f; // Amedo
-            case 519: return HasCrateNode && 0 < _crateWumpa ? 1f : 0f; // Amedo
+            case 519: return CrateHasWumpa_12A738(); // 2026-12-09
             case 177: return Region.RegionProfile.Current.Region == Region.GameRegion.Pal ? FocusInSameChunk_Pal_2521F8() : 0f; // Amedo 2026-11-11
         }
         World.Unimplemented("condition", c.ConditionIndex, AgentLabWorld.ConditionName(c.ConditionIndex));
@@ -280,6 +280,37 @@ public sealed partial class AgentLabAgent
 
     // Amedo 2026-09-30
     private Vector3? FocusTarget() => _hasFocusObject ? FocusObjectPosition : FocusPosition; // Amedo
+
+    // 2026-12-09
+    private bool AttackedWithin_262940(float window) => // 2026-12-09
+        GameMath.Ps2Mul(World.NowTicks - TicksOf(LastHitTime), World.Clocks.SecondsPerClockUnit_3097E0) <= window;
+
+    // 2026-12-09
+    private bool HitWithin_141748(float window) => LastHitType >= 6 && AttackedWithin_262940(window);
+
+    // 2026-12-09
+    private float AgentWasTouched_12A238(float window) => AttackedWithin_262940(window) ? 1f : 0f;
+
+    // 2026-12-09
+    private float AgentWasAttacked_12A290(float window) => HitWithin_141748(window) ? 1f : 0f;
+
+    // 2026-12-09
+    private float AgentWasSpun_12A2E8(float window) => AttackedWithin_262940(window) && LastHitType is 6 or 10 ? 1f : 0f;
+
+    // 2026-12-09
+    private float AgentWasSlid_12A380(float window) => AttackedWithin_262940(window) && LastHitType is 8 or 12 ? 1f : 0f;
+
+    // 2026-12-09
+    private float AgentWasHitByTiedPair_12A418(float window) => AttackedWithin_262940(window) && LastHitType == 9 ? 1f : 0f;
+
+    // 2026-12-09
+    private float AgentWasHitByThrownCharacter_12A490(float window) => AttackedWithin_262940(window) && LastHitType is 13 or 14 ? 1f : 0f;
+
+    // 2026-12-09
+    private float AgentWasKneeDropped_12A510(float window) => AttackedWithin_262940(window) && LastHitType is 7 or 11 ? 1f : 0f;
+
+    // 2026-12-09
+    private float CrateHasWumpa_12A738() => HasCrateNode && 0 < _crateWumpa ? 1f : 0f;
 
     // Amedo 2026-10-06
     private float ClearLineOfSightToFocus_225E68()

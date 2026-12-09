@@ -10,6 +10,14 @@ public sealed partial class AgentLabAgent
 
     internal bool IsGrabbable => ControllerType == 17;
     internal bool IsHookGrabbable_17AAB0 => ParamInt_2619D8(0) == 1;
+    internal uint GrabbableFlags_14 { get; private set; } // 2026-12-09
+
+    // 2026-12-09
+    private void SetChiChiGrass_11F348(uint setting)
+    {
+        if ((setting & 1) == 0 || !IsGrabbable) return;
+        GrabbableFlags_14 = (GrabbableFlags_14 & ~1u) | ((setting >> 16) & 1);
+    }
 
     internal Vector4? GrabbableLandingPoint_1724E8(Matrix4x4 node)
     {

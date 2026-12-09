@@ -116,7 +116,7 @@ public sealed partial class AgentLabWorld
         bool fresh = Game.GameProgress.MarkGem_17A1C0(ref Progress.LevelWord(Progress.Level), gem & 0x1F);
         Log?.Invoke($"[AgentLab {Now:0.00}s] gem {gem} in level {Progress.Level}{(fresh ? "" : " (already had it)")}");
         Oleg.PickupSprite_310 = (byte)(gem + 13);
-        Oleg.PickupGem_312 = gem & 0xF;
+        Oleg.PickupGem_312 = (ushort)((Oleg.PickupGem_312 & ~0xF) | (gem & 0xF)); // 2026-12-09
         Oleg.Show_259B20(Oleg.Groups_08[Oleg.PickupGroup], Seconds(0.3f), Seconds(1.5f));
         Oleg.PlayPickupEffect_16D0D0(0x25);
     }
@@ -156,6 +156,7 @@ public sealed partial class AgentLabWorld
     {
         HudMode = 2;
         WormTicks = ticks;
+        Progress.TimeLimit_78 = ticks; // 2026-12-09
         Progress.WormTotal = target & 0x3F;
         Progress.WormCount = target & 0x3F;
         Log?.Invoke($"[AgentLab {Now:0.00}s] whack-a-worm: {WormCount}/{WormTotal} in {ticks / 9000.0:0.##}s");

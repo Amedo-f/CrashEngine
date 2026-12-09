@@ -75,7 +75,7 @@ public sealed partial class AgentLabAgent
             case 52: _hasFocusObject = _hasFocusPosition = false; return;
             case 60:
             case 108: SetFocusPosition(a); return;
-            case 567: if (World.Player is { } focusPlayer) Store(focusPlayer.GamePosition); return; // Amedo
+            case 567: SetFocusPositionToPlayer_1212D0(); return; // 2026-12-09
             case 214: World.Rumble_27B4F0?.Invoke(BitConverter.UInt32BitsToSingle(Arg(0))); return; // Amedo
             case 187: case 188: case 189: case 190: case 191: ShadowCommand_224210(cmd.CommandIndex, a); return; // Amedo
             case 204: SetFocusPositionOffset_2150C0(a); return; // Amedo
@@ -97,9 +97,7 @@ public sealed partial class AgentLabAgent
                 if (_messageSource is { } source) AssignAgent(source, Arg(0));
                 else ClearAssignment_23DF90((int)(Arg(0) & 7)); // Amedo
                 return;
-            case 556:
-                if (World.Player is { } player) FocusOn(player);
-                return;
+            case 556: SetFocusToPlayer_1211F8(); return; // 2026-12-09
             case 557:
             case 564:
             case 565: RequestFocus(a); return;
@@ -119,9 +117,7 @@ public sealed partial class AgentLabAgent
             case 65: SendMessage(a); return;
             case 55: BroadcastUserMessage_250550(a); return; // Amedo 2026-09-29
             case 534: SetGlobalProgression_1203B8(Arg(0), Arg(1)); return;
-            case 576:
-                if ((Arg(0) & 0xFF) != 6 && World.PlayerSlot_570((int)(Arg(0) & 0xFF)) is { } slotPlayer) FocusOn(slotPlayer);
-                return;
+            case 576: SetFocusToGameActor_121428(Arg(0)); return; // 2026-12-09
             case 647: SetGlobalProgression2_120590(Arg(0), Arg(1)); return;
             case 648: SetCountedValue_11FA08(F(0)); return; // 2026-12-03
             case 649: ClearCountedValue_11FA60(); return; // 2026-12-03
@@ -221,15 +217,15 @@ public sealed partial class AgentLabAgent
             case 518: SetCrate_122EE8(Arg(1)); return; // Amedo
             case 621: FocusOnCamera_120068(); return; // Amedo
             case 602: World.FadeoutScreen_1124D0(Arg(0), F(1), F(3), F(4), F(5)); return; // Amedo
-            case 527: return; // Amedo
+            case 527: SetChiChiGrass_11F348(Arg(0)); return; // 2026-12-09
             case 584: return; // Amedo
             case 520: World.PickUpHealth_11A270(this); return; // Amedo 2026-10-04
             case 535: World.AddCrystal_122370(); return; // Amedo 2026-10-01
             case 537: World.AddGem_11A188((int)Arg(0)); return; // Amedo 2026-10-01
-            case 638: World.EnableBossMode_176D40(BitConverter.UInt32BitsToSingle(Arg(2)), ValueOf(Arg(1)), IconOgi_261548(Arg(0))); return; // Amedo 2026-10-01
+            case 638: EnableBossMode_1208D0(Arg(0), Arg(1), F(2)); return; // 2026-12-09
             case 639: World.DamageBoss_1796B8((int)Arg(0)); return; // Amedo 2026-10-01
             case 636: World.PlayerCharacter?.Gun?.AddAmmo_15F0A0((int)Arg(0)); return; // Amedo
-            case 596: World.StartWhackaworm_176E30(GameMath.Trunc(FloatValueOf(Arg(1)) * 9000f), ValueOf(Arg(2)), IconOgi_261548(Arg(0))); return; // Amedo 2026-10-01
+            case 596: StartWhackaworm_120B60(Arg(0), Arg(1), Arg(2)); return; // 2026-12-09
             case 597: World.ProgressWhackaworm_179748((int)Arg(0)); return; // Amedo 2026-10-01
             case 598: World.EndWhackaworm_17BB50(); return; // Amedo 2026-10-01
             case 640: World.ExitBossMode_17BAD0(); return; // Amedo 2026-10-01
@@ -299,8 +295,8 @@ public sealed partial class AgentLabAgent
             case 117: MakeNoise_2549E0(BitConverter.UInt32BitsToSingle(Arg(0)), BitConverter.UInt32BitsToSingle(Arg(1))); return; // Amedo
             case 156: SetNode150Fields_254B48(Arg(0)); return;
             case 167: SetSurface_253058(Arg(0)); return; // Amedo
-            case 528: ReduceHitPoints((int)Arg(0)); return; // Amedo 2026-09-28
-            case 529: SetHitPoints((int)Arg(0)); return;
+            case 528: ReduceHitPoints_11F798((int)Arg(0)); return; // 2026-12-09
+            case 529: SetHitPoints_11F8C0((int)Arg(0)); return; // 2026-12-09
             case 88: BeginMusic(a); return;
             case 89: EndContextMusic(a); return;
             case 176: EndMusic_224A10(a); return; // Amedo 2026-09-29
@@ -390,6 +386,22 @@ public sealed partial class AgentLabAgent
     // Amedo 2026-10-01
     public ushort IconOgi_261548(uint slot) =>
         slot != 0xFFFFFFFF && RootController().GameObject is { } obj && slot < obj.OGISlots.Count ? obj.OGISlots[(int)slot] : (ushort)0xFFFF;
+
+    // 2026-12-09
+    private void EnableBossMode_1208D0(uint iconSlot, uint health, float barLength)
+    {
+        int most = RootController().ValueOf(health);
+        World.EnableBossMode_176D40(barLength, most, IconOgi_261548(iconSlot));
+    }
+
+    // 2026-12-09
+    private void StartWhackaworm_120B60(uint iconSlot, uint seconds, uint total)
+    {
+        var root = RootController();
+        int count = root.ValueOf(total);
+        int time = GameMath.Trunc(GameMath.Ps2Mul(root.FloatValueOf(seconds), GameMath.SecToTick));
+        World.StartWhackaworm_176E30(time, count, IconOgi_261548(iconSlot));
+    }
 
     // Amedo
     private void ClearAnimation_221558(uint joint, uint time)

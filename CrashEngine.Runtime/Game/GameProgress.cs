@@ -15,7 +15,7 @@ public sealed class GameProgress
     public string StartChunk_10 = "", Chunk_1C = "", Chunk_28 = ""; // Amedo
     public readonly uint[] LevelWords_34 = new uint[LevelWords];
     public float BossIconWidth_74;
-    public int Field_78, WormTicks_7C;
+    public int TimeLimit_78, WormTicks_7C;
 
     public GameProgress() => Word_00 = 5u << 7;
 
@@ -75,13 +75,13 @@ public sealed class GameProgress
         Chunk_28 = other.Chunk_28;
         Array.Copy(other.LevelWords_34, LevelWords_34, LevelWords);
         BossIconWidth_74 = other.BossIconWidth_74;
-        Field_78 = other.Field_78;
+        TimeLimit_78 = other.TimeLimit_78;
         WormTicks_7C = other.WormTicks_7C;
     }
 
     public void Reset_167D38(int kind, int nowTicks)
     {
-        Field_78 = 0;
+        TimeLimit_78 = 0;
         WormTicks_7C = 0;
         Word_04 &= 0xFFFFFFF0u;
         Word_00 &= 0xFFF03FFFu;

@@ -16,7 +16,7 @@ public sealed partial class AgentLabAgent
 
     private void InitCreatureHitPoints() => CreatureHitPoints = ValueOf((2u << 3) | 1u) & 0xFF;
 
-    private void ReduceHitPoints(int amount)
+    private void ReduceHitPoints_11F798(int amount) // 2026-12-09
     {
         if (ControllerType != 15)
         {
@@ -219,7 +219,7 @@ public sealed partial class AgentLabAgent
     // Amedo
     internal void NoiseEvent_209A30(float loudness, AgentLabAgent? source)
     {
-        if (Pickup is not null || Projectile is not null) return; // 2026-12-06
+        if (!TakesPackets) return; // 2026-12-09
         if (_lookAt is { } look && (look.D0 & 0x20) == 0 && (look.D0 & 2) != 0 && source is not null) look.HearNoise_237380(loudness, source);
         if (((_node150 >> 40) & 1) != 0) World.PostMessage_197A30(this, (ushort)((_node150 >> 42) & 0xFFFF), source); // Amedo
     }

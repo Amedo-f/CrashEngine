@@ -9,6 +9,9 @@ public sealed partial class AgentLabAgent
 {
     public PickupAgent? Pickup { get; private set; }
 
+    // 2026-12-09
+    private bool TakesPackets => Pickup is null && Projectile is null;
+
     internal void TraceText(string text) => Trace(text);
 
     internal void ClearCollidable() => AgentFlags &= ~0x10u;
