@@ -652,13 +652,49 @@ public sealed partial class AgentLabAgent
         if (NoneKept_195C28()) World.RemoveAttachments_197480(this);
     }
 
-    // Amedo 2026-10-04
+    // 2026-12-10
     internal Matrix4x4 ExitAnchor_293B70(int exit)
     {
         if (Anim is not { } anim || !HasExitNode_2952A0(exit)) return UnitRows(AnchorMatrix(exit)); // Amedo
         if (anim.KeptExitPoint(exit, out var kept)) return kept; // Amedo
-        var m = UnitRows(AnchorMatrix(exit));
+        var place = Place;
+        place.RotateAndTranslate_18AFA8();
+        Matrix4x4 m;
+        if (BoundExitJoint_294DA8(exit) is { } joint)
+        {
+            var onJoint = GameMath.Mul_18E5A0(MeshDecoder.TwinMatToSys(Ogi!.ExitPoints[exit].Matrix), joint);
+            m = GameMath.Mul_18E5A0(onJoint, place.Matrix);
+        }
+        else m = place.Matrix;
+        m = NormalizedRows_293B70(m);
         anim.KeepExitPoint(exit, m); // Amedo
+        return m;
+    }
+
+    // 2026-12-10
+    private Matrix4x4? BoundExitJoint_294DA8(int exit)
+    {
+        if (Ogi is not { } ogi || exit >= ogi.ExitPoints.Count) return null;
+        uint joint = ogi.ExitPoints[exit].ParentJointIndex & 0xFF;
+        if (joint == 0xFF) return null;
+        return JointsOf(ogi).TryGetValue((int)joint, out var transform) ? transform : null; // Amedo
+    }
+
+    // 2026-12-10
+    private static Matrix4x4 NormalizedRows_293B70(Matrix4x4 m)
+    {
+        float inverse = GameMath.InvLength_11C030(2.4999998e-09f, m.M11, m.M12, m.M13);
+        m.M11 = GameMath.Ps2Mul(m.M11, inverse);
+        m.M12 = GameMath.Ps2Mul(m.M12, inverse);
+        m.M13 = GameMath.Ps2Mul(m.M13, inverse);
+        inverse = GameMath.InvLength_11C030(2.4999998e-09f, m.M21, m.M22, m.M23);
+        m.M21 = GameMath.Ps2Mul(m.M21, inverse);
+        m.M22 = GameMath.Ps2Mul(m.M22, inverse);
+        m.M23 = GameMath.Ps2Mul(m.M23, inverse);
+        inverse = GameMath.InvLength_11C030(2.4999998e-09f, m.M31, m.M32, m.M33);
+        m.M31 = GameMath.Ps2Mul(m.M31, inverse);
+        m.M32 = GameMath.Ps2Mul(m.M32, inverse);
+        m.M33 = GameMath.Ps2Mul(m.M33, inverse);
         return m;
     }
 

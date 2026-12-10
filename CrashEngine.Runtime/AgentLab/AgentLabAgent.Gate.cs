@@ -229,14 +229,7 @@ public sealed partial class AgentLabAgent
     // Amedo
     internal void CellBox_1EB158()
     {
-        if (OwnCharacter is not null) // Amedo 2026-12-07
-        {
-            var (min, max) = WorldBox(keep: true); // Amedo 2026-12-06
-            Cell.BoxMin_40 = min;
-            Cell.BoxMax_50 = max;
-            return;
-        }
-        SyncCollisionOgi(); // Amedo 2026-12-07
+        if (OwnCharacter is null) SyncCollisionOgi(); // Amedo 2026-12-10
         var collision = Cell.Collision_10; // 2026-12-07
         collision.GetInstanceHullBounds_1EB158(ObjectMatrix_197150, ref collision.Box_30); // 2026-12-07
     }
@@ -245,20 +238,6 @@ public sealed partial class AgentLabAgent
     internal (Vector3 Min, Vector3 Max) CollisionBoxThrough_1F2C10(Matrix4x4? link)
     {
         if (link is not { } matrix) return (Cell.BoxMin_40, Cell.BoxMax_50);
-        if (OwnCharacter is not null) // Amedo 2026-12-10
-        {
-            var (low, high) = (Cell.BoxMin_40, Cell.BoxMax_50);
-            var min = new Vector3(float.MaxValue);
-            var max = new Vector3(float.MinValue);
-            for (int corner = 0; corner < 8; corner++)
-            {
-                var p = new Vector3((corner & 1) != 0 ? high.X : low.X, (corner & 2) != 0 ? high.Y : low.Y, (corner & 4) != 0 ? high.Z : low.Z);
-                var t = GameMath.Transform_18E4F0(matrix, new Vector4(p, 1f));
-                min = Vector3.Min(min, new Vector3(t.X, t.Y, t.Z));
-                max = Vector3.Max(max, new Vector3(t.X, t.Y, t.Z));
-            }
-            return (min, max);
-        }
         Place.RotateAndTranslate_18AFA8();
         var placed = GameMath.Mul_18E5A0(ObjectMatrix_197150, matrix);
         var box = default(CrashEngine.Runtime.Physics.MinMaxBox);

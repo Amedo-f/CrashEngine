@@ -1229,17 +1229,23 @@ public sealed partial class CharacterController
         return s == 6 ? 6 : 3;
     }
 
-    // Amedo 2026-09-27
+    // 2026-12-10
     public float LowestPoint()
     {
-        var game = _getMatrix();
+        const float Reach = 0.45f;
+        if (Limbs.ExitPoint_293B70 is not { } exitPoint) return 0f; // Amedo
         float low = float.PositiveInfinity;
-        if (Limbs.ExitPosition(7, 0.45f, game) is { } toeA) low = toeA.Y;
-        if (Limbs.ExitPosition(6, 0.45f, game) is { } toeB && toeB.Y < low) low = toeB.Y;
-        if (Limbs.ExitPosition(5, 0f, game) is { } hips && hips.Y < low) low = hips.Y;
-        if (Limbs.ExitPosition(0, 0f, game) is { } head && head.Y < low) low = head.Y;
-        if (float.IsPositiveInfinity(low)) return 0f;
-        return low - game.Translation.Y - CenterOffset;
+        if (exitPoint(7) is { } left) low = GameMath.Ps2Add(GameMath.Ps2Mul(left.M32, Reach), left.M42);
+        if (exitPoint(6) is { } right)
+        {
+            float height = GameMath.Ps2Add(GameMath.Ps2Mul(right.M32, Reach), right.M42);
+            if (height < low) low = height;
+        }
+        if (exitPoint(5) is { } trail && trail.M42 < low) low = trail.M42;
+        if (exitPoint(0) is { } hand && hand.M42 < low) low = hand.M42;
+        if (float.IsPositiveInfinity(low)) return 0f; // Amedo
+        low = GameMath.Ps2Sub(low, _getMatrix().M42);
+        return GameMath.Ps2Sub(low, CenterOffset);
     }
 
     // 2026-12-08
@@ -1370,9 +1376,12 @@ public sealed partial class CharacterController
     // Amedo 2026-09-29
     public void Transfer_13BEA0(Matrix4x4 obj)
     {
-        GroundPoint = Vector3.Transform(GroundPoint, obj);
-        FallStart = Vector3.Transform(FallStart, obj);
+        var ground = GameMath.TransformVectorThroughLink_1E9A60(new Vector4(GroundPoint, 1f), obj, true); // 2026-12-10
+        GroundPoint = new Vector3(ground.X, ground.Y, ground.Z); // 2026-12-10
+        var fall = GameMath.TransformVectorThroughLink_1E9A60(new Vector4(FallStart, 1f), obj, true); // 2026-12-10
+        FallStart = new Vector3(fall.X, fall.Y, fall.Z); // 2026-12-10
         Override1A0 = Vector3.TransformNormal(Override1A0, obj); // Amedo 2026-11-19
+        Limbs.Anim?.MoveExitPointsThroughLink_295778(obj); // 2026-12-10
         PrevCenter_280 = Vector3.Transform(PrevCenter_280, obj); // Amedo 2026-11-14
         if (Link is { IsLeader: false } own) // Amedo 2026-10-05
         {

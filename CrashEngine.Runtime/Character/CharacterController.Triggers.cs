@@ -16,25 +16,19 @@ public sealed partial class CharacterController
     private void MakeBoxOfExitPoints_1395A0()
     {
         if (InstanceInt_2619D8?.Invoke(0) == 5) return;
-        var node = _getMatrix();
-        var inv = GameMath.RigidInverse_18E808(node);
-        var min = new Vector3(Far);
-        var max = new Vector3(-Far);
-        bool any = false;
+        var toLocal = GameMath.RigidInverse_18E808(_getMatrix()); // 2026-12-10
+        var box = default(MinMaxBox); // 2026-12-10
+        CollisionWorld.ResetBox_1FF7B8(ref box); // 2026-12-10
+        bool found = false;
         for (int exit = 0; exit < TriggerBoxPoints; exit++)
         {
-            if (Limbs.ExitPosition(exit, 0f, node) is not { } p) continue;
-            var local = Vector3.Transform(p, inv);
-            if (local.X < min.X) min.X = local.X;
-            if (local.Y < min.Y) min.Y = local.Y;
-            if (local.Z < min.Z) min.Z = local.Z;
-            if (max.X < local.X) max.X = local.X;
-            if (max.Y < local.Y) max.Y = local.Y;
-            if (max.Z < local.Z) max.Z = local.Z;
-            any = true;
+            if (Limbs.ExitPoint_293B70?.Invoke(exit) is not { } updated) continue; // 2026-12-10
+            var local = GameMath.Transform_18E4F0(toLocal, new Vector4(updated.M41, updated.M42, updated.M43, updated.M44)); // 2026-12-10
+            CollisionWorld.GrowBoxByPoint_1FF678(ref box, local); // 2026-12-10
+            found = true;
         }
-        if (!any) return; // 2026-12-03
-        InstanceBox_1F0168((min, max)); // 2026-12-03
+        if (!found) return; // 2026-12-03
+        InstanceBox_1F0168((new Vector3(box.Min.X, box.Min.Y, box.Min.Z), new Vector3(box.Max.X, box.Max.Y, box.Max.Z))); // 2026-12-10
         InstanceHullBounds_1EB158?.Invoke(); // 2026-12-03
     }
 

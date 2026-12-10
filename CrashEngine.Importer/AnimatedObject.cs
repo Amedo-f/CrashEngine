@@ -325,6 +325,13 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
         return false;
     }
 
+    // 2026-12-10
+    public void MoveExitPointsThroughLink_295778(System.Numerics.Matrix4x4 link)
+    {
+        for (int exit = 0; exit < _exitPoints.Length && exit < 64; exit++)
+            if ((_exitPointsKept & (1UL << exit)) != 0) _exitPoints[exit] = CrashEngine.Core.GameMath.Mul_18E5A0(_exitPoints[exit], link);
+    }
+
     // Amedo
     public void KeepExitPoint(int exit, System.Numerics.Matrix4x4 m)
     {
