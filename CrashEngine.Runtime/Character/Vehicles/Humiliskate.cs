@@ -898,7 +898,8 @@ public sealed class Humiliskate : Vehicle
     // 2026-12-04
     public override void RefuseUnloadedCrossing()
     {
-        Board.Translation = Vector3.Zero;
+        var kept = KeptPosition_C0; // 2026-12-10
+        Board = Board with { M41 = kept.X, M42 = kept.Y, M43 = kept.Z, M44 = kept.W }; // 2026-12-10
         Vel = Vector3.Zero;
     }
 

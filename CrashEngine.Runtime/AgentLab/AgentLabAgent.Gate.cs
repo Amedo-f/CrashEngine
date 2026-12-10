@@ -241,6 +241,31 @@ public sealed partial class AgentLabAgent
         collision.GetInstanceHullBounds_1EB158(ObjectMatrix_197150, ref collision.Box_30); // 2026-12-07
     }
 
+    // 2026-12-10
+    internal (Vector3 Min, Vector3 Max) CollisionBoxThrough_1F2C10(Matrix4x4? link)
+    {
+        if (link is not { } matrix) return (Cell.BoxMin_40, Cell.BoxMax_50);
+        if (OwnCharacter is not null) // Amedo 2026-12-10
+        {
+            var (low, high) = (Cell.BoxMin_40, Cell.BoxMax_50);
+            var min = new Vector3(float.MaxValue);
+            var max = new Vector3(float.MinValue);
+            for (int corner = 0; corner < 8; corner++)
+            {
+                var p = new Vector3((corner & 1) != 0 ? high.X : low.X, (corner & 2) != 0 ? high.Y : low.Y, (corner & 4) != 0 ? high.Z : low.Z);
+                var t = GameMath.Transform_18E4F0(matrix, new Vector4(p, 1f));
+                min = Vector3.Min(min, new Vector3(t.X, t.Y, t.Z));
+                max = Vector3.Max(max, new Vector3(t.X, t.Y, t.Z));
+            }
+            return (min, max);
+        }
+        Place.RotateAndTranslate_18AFA8();
+        var placed = GameMath.Mul_18E5A0(ObjectMatrix_197150, matrix);
+        var box = default(CrashEngine.Runtime.Physics.MinMaxBox);
+        Cell.Collision_10.GetInstanceHullBounds_1EB158(placed, ref box);
+        return (new Vector3(box.Min.X, box.Min.Y, box.Min.Z), new Vector3(box.Max.X, box.Max.Y, box.Max.Z));
+    }
+
     // Amedo
     internal bool CellBoxStale()
     {
@@ -283,38 +308,86 @@ public sealed partial class AgentLabAgent
         else front.Add(this);
     }
 
-    // Amedo
-    internal void StepObjectCollision_1F0368()
+    // 2026-12-10
+    internal Vector4 KeptPosition_C0 = new(0f, 0f, 0f, 1f);
+
+    // 2026-12-10
+    internal void StepQueued_197818()
     {
-        var collision = Cell.Collision_10; // 2026-12-07
+        bool stepped = !Asleep && StepObjectCollision_1F0368() is null;
+        var place = Place;
+        if (stepped)
+        {
+            place.SyncPosition();
+            bool moved = false;
+            if (!(KeptPosition_C0.X == place.Position.X && KeptPosition_C0.Y == place.Position.Y && place.Position.Z == KeptPosition_C0.Z))
+            {
+                place.MarkMoved();
+                place.Position = KeptPosition_C0;
+                moved = true;
+            }
+            if (moved)
+            {
+                ShowPlace(); // Amedo 2026-12-10
+                MarkMoved_197048();
+            }
+            StepObjectCollision_1F0368();
+        }
+        else
+        {
+            place.SyncPosition();
+            KeptPosition_C0 = place.Position;
+        }
+        Cell.Queued_4 = false;
+    }
+
+    // 2026-12-10
+    internal WorldChunk? StepObjectCollision_1F0368()
+    {
+        var collision = Cell.Collision_10;
         SyncCollisionOgi(); // Amedo 2026-12-07
-        if (collision.JointMatricesOgi_7C != collision.Ogi_70 && collision.Ogi_70 is not null) collision.MakeJointMatrices_1EACD8(); // 2026-12-07
-        if (Cell.Collision_10.HullMatrix_1C is null) Place.RotateAndTranslate_18AFA8(); // 2026-12-07
-        if (!InChunk_A0) return;
-        var cell = Cell;
-        if (cell.Collision_10.HullMatrix_1C is null) CellBox_1EB158(); // Amedo 2026-12-07
-        if (_treeNode is null && Chunk.Tree?.Root is not null) return;
-        if (cell.Collision_10.HullMatrix_1C is null) UpdateCollisionCell_1EAAC0(); // Amedo 2026-12-07
+        if (collision.JointMatricesOgi_7C != collision.Ogi_70 && collision.Ogi_70 is not null) collision.MakeJointMatrices_1EACD8();
+        if (collision.HullMatrix_1C is null)
+        {
+            Place.RotateAndTranslate_18AFA8();
+            CellBox_1EB158();
+        }
+        if (_treeNode is null) return UpdateInstanceChunk_1979A8();
+        if (collision.HullMatrix_1C is not null) return InChunk_A0 ? Chunk : null;
+        return UpdateCollisionCell_1EAAC0();
+    }
+
+    // 2026-12-10
+    internal WorldChunk? UpdateInstanceChunk_1979A8()
+    {
+        if (!InChunk_A0) return null;
+        if ((AgentFlags & 0x20000) == 0) return Chunk;
+        return World.ChunkUpdateInstanceChunk_1ED690 is { } update ? update(this) : Chunk; // Amedo 2026-12-10
     }
 
     private const float CellEps_1EAAC0 = 4.99999987e-05f; // Amedo
 
-    // Amedo
-    private void UpdateCollisionCell_1EAAC0()
+    // 2026-12-10
+    private WorldChunk? UpdateCollisionCell_1EAAC0()
     {
         var cell = Cell;
         var root = Chunk.Tree?.Root;
         if ((AgentFlags & 0x80000) != 0)
         {
-            if (root is not null) MoveToNode_1F0418(root);
-            return;
+            if (root is not null) MoveToNode_1F0418(root); // Amedo
+            return Chunk;
         }
-        if (_treeNode is not null && SceneryTree.Contain(_treeNode, cell.BoxMin_40, cell.BoxMax_50, CellEps_1EAAC0) != 1)
+        if (SceneryTree.Contain(_treeNode!, cell.BoxMin_40, cell.BoxMax_50, CellEps_1EAAC0) != 1)
         {
-            if (Chunk.Tree!.Find(cell.BoxMin_40, cell.BoxMax_50) is { } node) MoveToNode_1F0418(node);
-            return;
+            if (Chunk.Tree?.Find(cell.BoxMin_40, cell.BoxMax_50) is { } node)
+            {
+                MoveToNode_1F0418(node);
+                return Chunk;
+            }
+            return UpdateInstanceChunk_1979A8();
         }
         if (cell.Collision_10.Cells_10 is { } grid) AgentLabWorld.CellsSort_1EB020(cell, grid); // Amedo 2026-12-07
+        return UpdateInstanceChunk_1979A8();
     }
 
     // Amedo 2026-09-28

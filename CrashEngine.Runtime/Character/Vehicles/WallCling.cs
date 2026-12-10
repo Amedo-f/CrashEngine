@@ -132,8 +132,9 @@ public sealed class WallCling : Vehicle
     {
         if (!linkLoaded)
         {
-            _place.Translation = Vector3.Zero;
-            _place.M44 = 1f;
+            var kept = KeptPosition_C0; // 2026-12-10
+            _place.Translation = new Vector3(kept.X, kept.Y, kept.Z); // 2026-12-10
+            _place.M44 = kept.W; // 2026-12-10
             _velocity = Vector3.Zero;
             return false;
         }

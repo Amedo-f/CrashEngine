@@ -31,13 +31,17 @@ public sealed partial class AgentLabWorld
     // Amedo
     private static void StepQueued_197818(InstanceCell cell)
     {
-        if ((cell.Flags_4 & 1) == 0)
+        if (cell is AgentCell { Agent: var agent }) // 2026-12-10
         {
-            if (cell is AgentCell { Agent: var agent }) agent.StepObjectCollision_1F0368();
-            else if (cell is SceneryCell { Scenery: var scenery }) scenery.StepObjectCollision_1F0368();
+            agent.StepQueued_197818(); // 2026-12-10
+            return;
         }
+        if ((cell.Flags_4 & 1) == 0 && cell is SceneryCell { Scenery: var scenery }) scenery.StepObjectCollision_1F0368(); // Amedo 2026-12-10
         cell.Queued_4 = false;
     }
+
+    // 2026-12-10
+    public Func<AgentLabAgent, WorldChunk?>? ChunkUpdateInstanceChunk_1ED690 { get; set; }
 
     // Amedo
     internal static void CellsSort_1EB020(InstanceCell cell, InstanceCell?[] grid)

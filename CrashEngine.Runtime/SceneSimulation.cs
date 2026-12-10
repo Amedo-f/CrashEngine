@@ -427,7 +427,6 @@ public sealed partial class SceneSimulation
     }
 
     private uint _cameraTicks; // Amedo 2026-10-02
-    private bool _cameraDeferred;
 
     // Amedo 2026-10-02
     private void StepCamera()
@@ -438,11 +437,6 @@ public sealed partial class SceneSimulation
             return;
         }
         _cameraTicks = (uint)World.StepTicks; // 2026-12-09
-        if (WillCross_1ED690())
-        {
-            _cameraDeferred = true;
-            return;
-        }
         using (PerfStats.Measure(PerfSection.Camera)) GameCamera?.Step(Pad, _cameraTicks);
     }
 
@@ -474,20 +468,13 @@ public sealed partial class SceneSimulation
         using (PerfStats.Measure(PerfSection.Sim)) World.Step(dt); // Amedo 2026-09-28
         if (World.ResetPending) // Amedo 2026-09-28
         {
-            _cameraDeferred = false; // Amedo 2026-10-02
             ResetScene();
         }
         else
         {
             using (PerfStats.Measure(PerfSection.Streaming)) // Amedo 2026-09-29
             {
-                CheckCrossing_1ED690(); // Amedo 2026-09-28
                 FocusPlayedCharacter_GameUpdate(); // 2026-12-04
-                if (_cameraDeferred) // Amedo 2026-10-02
-                {
-                    _cameraDeferred = false;
-                    using (PerfStats.Measure(PerfSection.Camera)) GameCamera?.Step(Pad, _cameraTicks);
-                }
                 StepStreaming();
                 UpdateLook_19B280(); // Amedo 2026-09-29
                 UpdateChunkDraw_1ECB58(); // Amedo 2026-10-06

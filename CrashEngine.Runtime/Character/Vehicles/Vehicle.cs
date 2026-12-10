@@ -39,6 +39,9 @@ public abstract class Vehicle
     }
     // 2026-12-10
     public void ForgetOther_1602A0() => Other = null;
+
+    // 2026-12-10
+    protected Vector4 KeptPosition_C0 => Owner.Self is AgentLab.AgentLabAgent agent ? agent.KeptPosition_C0 : new Vector4(0f, 0f, 0f, 1f);
     public virtual bool UpdateFrames() => false;
     public virtual void Step(float dt) { }
     public virtual void Transfer(Matrix4x4 obj) { }

@@ -208,6 +208,7 @@ public sealed partial class SceneSimulation
         _anchorHidden.Clear();
         World.RootChunk.Host = chunkRoot;
         World.ChunkLink_1F1CC0 = (from, to) => ResourceOf(from)?.Links?.FirstOrDefault(l => ReferenceEquals(l.Target?.Tag, to)); // Amedo 2026-10-05
+        World.ChunkUpdateInstanceChunk_1ED690 = ChunkUpdateInstanceChunk_1ED690; // 2026-12-10
         World.InCameraFrustum_227380 = p => GameCamera is { } cam && cam.InFrustum_227380(p); // Amedo 2026-10-05
         World.CameraObjectPosition = () => GameCamera is { } cam ? cam.Pose.Translation : null; // Amedo
         World.CameraObjectMatrix = () => GameCamera is { } cam ? cam.Pose : null; // Amedo
@@ -229,16 +230,46 @@ public sealed partial class SceneSimulation
 
     private readonly List<StreamResource> _stepResources = new(); // Amedo
 
-    private void CheckCrossing_1ED690()
+    // 2026-12-10
+    private WorldChunk? ChunkUpdateInstanceChunk_1ED690(AgentLabAgent agent)
     {
-        if (Streamer is null || World.Player is not { Destroyed: false } player || World.PlayerCharacter is not { } character) return;
-        if (ResourceOf(player.Chunk)?.Links is not { } links) return;
-        var best = Select_1ED690(links, player.Chunk, player.GamePosition); // Amedo 2026-09-29
-        if (best?.Target is { ObjectsLoaded: false } pending && _parsing.ContainsKey(pending.Name)) FinishNow(pending); // Amedo 2026-09-29
-        if (best?.Target is { ObjectsLoaded: true, Tag: WorldChunk target } && !ReferenceEquals(target, player.Chunk))
-            Cross_197650(player, character, best, target);
-        else if (best is not null && best.Target is not { ObjectsLoaded: true }) RefuseUnloaded_13BEA0(player); // 2026-12-04
-        CheckCharacterCrossings_1979A8(); // Amedo 2026-09-29
+        var chunk = agent.Chunk;
+        if (Streamer is null || ResourceOf(chunk)?.Links is not { } links) return chunk; // Amedo
+        StreamLink? found = null;
+        int deepest = 1;
+        foreach (var l in links)
+            if (deepest < l.Field && LinkTakesInstance_1E9B48(l, agent))
+            {
+                deepest = l.Field;
+                found = l;
+            }
+        if (found is null)
+        {
+            if (CellOfInstance(chunk, agent, null)) return chunk;
+            foreach (var l in links)
+                if (LinkTakesInstance_1E9B48(l, agent))
+                {
+                    found = l;
+                    break;
+                }
+            if (found is null) return null;
+        }
+        bool player = ReferenceEquals(agent, World.Player) && World.PlayerCharacter is not null;
+        if (player && found.Target is { ObjectsLoaded: false } pending && _parsing.ContainsKey(pending.Name)) FinishNow(pending); // Amedo 2026-09-29
+        if (found.Target is not { ObjectsLoaded: true, Tag: WorldChunk target })
+        {
+            RefuseUnloaded_13BEA0(agent);
+            return null;
+        }
+        if (ReferenceEquals(target, chunk)) return chunk;
+        if (player) Cross_197650(agent, World.PlayerCharacter!, found, target);
+        else if (InstancesOf(target) is { } home)
+        {
+            var moving = new List<AgentLabAgent>();
+            Transfer_197650(agent, MeshDecoder.TwinMatToSys(found.Source.ObjectMatrix), target, home, moving);
+            _log?.Invoke($"[stream] character crossed {chunk.Name} -> {target.Name} at {agent.GamePosition} ({string.Join(", ", moving.Select(a => a.Entity.Name.Split("_act_").Last()))})"); // Amedo
+        }
+        return agent.Chunk;
     }
 
     // 2026-12-04
@@ -249,63 +280,20 @@ public sealed partial class SceneSimulation
         else c.TriggerSelf(41);
     }
 
-    // Amedo 2026-10-02
-    private bool WillCross_1ED690()
+    // 2026-12-10
+    private static bool CellOfInstance(WorldChunk chunk, AgentLabAgent agent, Matrix4x4? link)
     {
-        if (Streamer is null || World.Player is not { Destroyed: false } player || World.PlayerCharacter is null) return false;
-        if (ResourceOf(player.Chunk)?.Links is not { } links) return false;
-        return Select_1ED690(links, player.Chunk, player.GamePosition)?.Target is { Tag: WorldChunk target } t
-            && !ReferenceEquals(target, player.Chunk) && (t.ObjectsLoaded || _parsing.ContainsKey(t.Name));
+        if (chunk.Tree?.Root is null) return true; // Amedo
+        var (min, max) = agent.CollisionBoxThrough_1F2C10(link);
+        return chunk.Tree.Find(min, max) is not null;
     }
 
-    // Amedo 2026-09-29
-    private static StreamLink? Select_1ED690(List<StreamLink> links, WorldChunk chunk, Vector3 pos)
+    // 2026-12-10
+    private static bool LinkTakesInstance_1E9B48(StreamLink link, AgentLabAgent agent)
     {
-        StreamLink? best = null;
-        int bestField = 1;
-        foreach (var l in links)
-            if (bestField < l.Field && RegionTest_1E9B48(l, pos))
-            {
-                best = l;
-                bestField = l.Field;
-            }
-        if (best is null && !InsideRoot(chunk, pos))
-            foreach (var l in links)
-                if (RegionTest_1E9B48(l, pos)) return l;
-        return best;
-    }
-
-    // Amedo 2026-09-29
-    private void CheckCharacterCrossings_1979A8()
-    {
-        var agents = World.Agents;
-        for (int i = 0; i < agents.Count; i++)
-        {
-            var agent = agents[i];
-            if (agent.Destroyed || ReferenceEquals(agent, World.Player)) continue; // Amedo
-            if (!agent.InChunk_A0) continue; // Amedo 2026-11-17
-            if ((agent.AgentFlags & 0x20000) != 0x20000) continue; // Amedo 2026-10-05
-            if (ResourceOf(agent.Chunk)?.Links is not { } links) continue;
-            var best = Select_1ED690(links, agent.Chunk, agent.GamePosition);
-            if (best is null) continue; // 2026-12-04
-            if (best.Target is not { ObjectsLoaded: true }) { RefuseUnloaded_13BEA0(agent); continue; } // 2026-12-04
-            if (best.Target.Tag is not WorldChunk target || ReferenceEquals(target, agent.Chunk)) continue;
-            if (InstancesOf(target) is not { } home) continue;
-            var from = agent.Chunk;
-            var moving = new List<AgentLabAgent>();
-            Transfer_197650(agent, MeshDecoder.TwinMatToSys(best.Source.ObjectMatrix), target, home, moving);
-            _log?.Invoke($"[stream] character crossed {from.Name} -> {target.Name} at {agent.GamePosition} ({string.Join(", ", moving.Select(a => a.Entity.Name.Split("_act_").Last()))})");
-        }
-    }
-
-    private static bool InsideRoot(WorldChunk chunk, Vector3 p) =>
-        chunk.Tree?.Root is not { } n || (n.Min.X <= p.X && p.X <= n.Max.X && n.Min.Y <= p.Y && p.Y <= n.Max.Y && n.Min.Z <= p.Z && p.Z <= n.Max.Z);
-
-    private static bool RegionTest_1E9B48(StreamLink link, Vector3 p)
-    {
-        if (link.Wall is { } wall) return wall.Contains_1EC0C8(p);
+        if (link.Wall is { } wall) return wall.Contains_1EC0C8(agent.GamePosition);
         if ((link.Flags & StreamLink.TargetReady) == 0 || (link.Flags & 0x3F80) == 0 || link.Target?.Tag is not WorldChunk target) return false;
-        return InsideRoot(target, Vector3.Transform(p, MeshDecoder.TwinMatToSys(link.Source.ObjectMatrix)));
+        return CellOfInstance(target, agent, MeshDecoder.TwinMatToSys(link.Source.ObjectMatrix));
     }
 
     private void Cross_197650(AgentLabAgent player, Character.CharacterController character, StreamLink link, WorldChunk target)
