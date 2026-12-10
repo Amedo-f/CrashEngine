@@ -15,7 +15,7 @@ public abstract class Vehicle
     }
 
     public CharacterController Owner { get; }
-    public CharacterController? Other { get; }
+    public CharacterController? Other { get; private set; }
     public bool Driver { get; }
     public Matrix4x4 Frame = Matrix4x4.Identity;
     public bool Suspended; // Amedo
@@ -37,6 +37,8 @@ public abstract class Vehicle
         if (sourceNode is not { } node || !HasBody || Velocity is not { } v) return; // Amedo
         SetVelocity(v + Vector3.TransformNormal(velocity, node));
     }
+    // 2026-12-10
+    public void ForgetOther_1602A0() => Other = null;
     public virtual bool UpdateFrames() => false;
     public virtual void Step(float dt) { }
     public virtual void Transfer(Matrix4x4 obj) { }

@@ -120,14 +120,14 @@ public sealed partial class CharacterController
             other.Binding = null;
             other.Pad = null;
             other._setMatrix(vehicle.Frame);
-            other.DestroyComponents_1351A0();
+            other.DestroyComponents_1351A0(false); // 2026-12-10
             other.CreateComponents_134F18();
             if (!quiet) other._trigger(ExitVehicleSlot);
             other.InstanceBox_1F0168(null);
         }
         Binding = null;
         _setMatrix(vehicle.Frame);
-        DestroyComponents_1351A0();
+        DestroyComponents_1351A0(false); // 2026-12-10
         CreateComponents_134F18();
         if (!quiet) _trigger(ExitVehicleSlot);
         InstanceBox_1F0168(null);
@@ -140,11 +140,12 @@ public sealed partial class CharacterController
         AltShape_1F0168(box);
     }
 
-    private void DestroyComponents_1351A0()
+    private void DestroyComponents_1351A0(bool destroyed)
     {
         DestroyLink_14DCA8(); // Amedo 2026-10-05
         if (Vehicle is { } vehicle)
         {
+            if (destroyed) vehicle.ForgetOther_1602A0(); // 2026-12-10
             vehicle.Destroy();
             Vehicle = null;
         }

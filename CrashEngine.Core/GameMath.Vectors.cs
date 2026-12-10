@@ -429,6 +429,15 @@ public static partial class GameMath
         return MatrixToQuat_186900(Mul_18E5A0(turn, obj));
     }
 
+    // 2026-12-10
+    public static void AddToDiagonal_18CD58(ref Matrix4x4 m, bool all, float value)
+    {
+        m.M11 = Ps2Add(m.M11, value);
+        m.M22 = Ps2Add(m.M22, value);
+        m.M33 = Ps2Add(m.M33, value);
+        if (all) m.M44 = Ps2Add(m.M44, value);
+    }
+
     public static Matrix4x4 AxisAngle_18CEA8(Vector3 axis, int angle, bool normalized) // Amedo 2026-11-21
     {
         if (angle == 0) return Matrix4x4.Identity;
@@ -742,6 +751,22 @@ public static partial class GameMath
         return new Vector3(Ps2Sub(v.X, Ps2Mul(n.X, d)), Ps2Sub(v.Y, Ps2Mul(n.Y, d)), Ps2Sub(v.Z, Ps2Mul(n.Z, d)));
     }
 
+    // 2026-12-10
+    public static void RemoveAlong_18DC90(ref Vector4 v, in Vector4 axis, bool unitAxis)
+    {
+        float d = Ps2Add(Ps2Add(Ps2Mul(v.X, axis.X), Ps2Mul(v.Y, axis.Y)), Ps2Mul(v.Z, axis.Z));
+        if (d == 0f) return;
+        if (!unitAxis)
+        {
+            float nn = Ps2Add(Ps2Add(Ps2Mul(axis.X, axis.X), Ps2Mul(axis.Y, axis.Y)), Ps2Mul(axis.Z, axis.Z));
+            d = Ps2Mul(d, 2.4999998e-09f < nn ? Ps2Div(1f, nn) : 0f);
+        }
+        float x = Ps2Mul(axis.X, d), y = Ps2Mul(axis.Y, d), z = Ps2Mul(axis.Z, d);
+        v.Y = Ps2Sub(v.Y, y);
+        v.Z = Ps2Sub(v.Z, z);
+        v.X = Ps2Sub(v.X, x);
+    }
+
     public static Vector4 PerpendicularOf_18DA40(Vector4 v)
     {
         float xx = Ps2Mul(v.X, v.X), zz = Ps2Mul(v.Z, v.Z); // Amedo 2026-11-21
@@ -808,6 +833,10 @@ public static partial class GameMath
         return true;
     }
 
+    // 2026-12-10
+    public static Vector4 PlaneThrough_18D130(in Vector3 normal, in Vector3 point) =>
+        new(normal.X, normal.Y, normal.Z, -Ps2Add(Ps2Add(Ps2Mul(normal.X, point.X), Ps2Mul(normal.Y, point.Y)), Ps2Mul(normal.Z, point.Z)));
+
     // 2026-12-07
     public static Vector4 PlaneFromNormal_18D178(in Vector4 normal, in Vector4 point) =>
         new(normal.X, normal.Y, normal.Z, -Ps2Add(Ps2Add(Ps2Mul(normal.X, point.X), Ps2Mul(normal.Y, point.Y)), Ps2Mul(normal.Z, point.Z)));
@@ -846,6 +875,13 @@ public static partial class GameMath
             min = new Vector4(MathF.Min(min.X, x), MathF.Min(min.Y, y), MathF.Min(min.Z, z), min.W); // Amedo 2026-12-07
             max = new Vector4(MathF.Max(max.X, x), MathF.Max(max.Y, y), MathF.Max(max.Z, z), max.W); // Amedo 2026-12-07
         }
+    }
+
+    // 2026-12-10
+    public static void ProjectOntoPlane_18D400(in Vector4 plane, in Vector3 point, ref Vector3 target)
+    {
+        float distance = Ps2Add(Ps2Add(Ps2Add(Ps2Mul(plane.X, point.X), Ps2Mul(plane.Y, point.Y)), Ps2Mul(plane.Z, point.Z)), plane.W);
+        target = new Vector3(Ps2Sub(target.X, Ps2Mul(plane.X, distance)), Ps2Sub(target.Y, Ps2Mul(plane.Y, distance)), Ps2Sub(target.Z, Ps2Mul(plane.Z, distance)));
     }
 
     // 2026-12-07

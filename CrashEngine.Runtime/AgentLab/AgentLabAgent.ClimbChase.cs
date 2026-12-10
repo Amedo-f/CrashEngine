@@ -35,10 +35,10 @@ public sealed partial class AgentLabAgent
             n *= GameMath.InverseLength(n);
             var (bmin, bmax) = CommittedBox;
             var foot = (bmax - bmin) * 0.5f + bmin - n * _logicalRadius;
-            float w = -(n.X * foot.X + n.Y * foot.Y + n.Z * foot.Z);
+            var plane = GameMath.PlaneThrough_18D130(n, foot); // 2026-12-10
             var aim = _moveTarget;
             if ((ctrl.Flags & PhysicsController.TouchedTerrain) != 0)
-                aim -= n * (n.X * aim.X + n.Y * aim.Y + n.Z * aim.Z + w);
+                GameMath.ProjectOntoPlane_18D400(plane, _moveTarget, ref aim); // 2026-12-10
             var dir = aim - foot;
             dir *= GameMath.InverseLength(dir);
             var right = Vector3.Cross(n, dir);

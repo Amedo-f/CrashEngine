@@ -116,5 +116,38 @@ public sealed class WallCling : Vehicle
         _place.Translation = p;
     }
 
+    // 2026-12-10
+    public override void Push_160168(Vector3 velocity, Matrix4x4? sourceNode) => Push_160B88(velocity, sourceNode);
+
+    // 2026-12-10
+    private void Push_160B88(Vector3 push, Matrix4x4? place)
+    {
+        if (place is not { } node) return;
+        var turned = GameMath.Rotate3_18E4B8(node, new Vector4(push, 1f));
+        _velocity = new Vector3(GameMath.Ps2Add(_velocity.X, turned.X), GameMath.Ps2Add(_velocity.Y, turned.Y), GameMath.Ps2Add(_velocity.Z, turned.Z));
+    }
+
+    // 2026-12-10
+    private bool CanChangeChunk_160AE8(bool linkLoaded, in Matrix4x4 obj)
+    {
+        if (!linkLoaded)
+        {
+            _place.Translation = Vector3.Zero;
+            _place.M44 = 1f;
+            _velocity = Vector3.Zero;
+            return false;
+        }
+        _place = GameMath.Mul_18E5A0(_place, obj);
+        var v = GameMath.TransformVectorThroughLink_1E9A60(new Vector4(_velocity, 1f), obj, false);
+        _velocity = new Vector3(v.X, v.Y, v.Z);
+        return true;
+    }
+
+    // 2026-12-10
+    public override void Transfer(Matrix4x4 obj) => CanChangeChunk_160AE8(true, obj);
+
+    // 2026-12-10
+    public override void RefuseUnloadedCrossing() => CanChangeChunk_160AE8(false, Matrix4x4.Identity);
+
     public override void Destroy() => Owner.Body5 = null;
 }

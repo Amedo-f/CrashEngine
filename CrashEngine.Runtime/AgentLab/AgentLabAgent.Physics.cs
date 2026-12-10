@@ -432,14 +432,35 @@ public sealed partial class AgentLabAgent
         if ((ctrl.Flags & PhysicsController.Inactive) != 0) return;
         int type = ctrl.TerrainType;
         bool hit;
-        if (type == 6)
-        {
-            World.Unimplemented("physics", type, "terrain handler 0x248E88");
-            hit = false;
-        }
+        if (type == 6) hit = SlideAgainstWorld_248E88(ctrl, cache, _sphereCenter, _logicalRadius); // 2026-12-10
         else if (type == 5) hit = SphereOnTerrain(ctrl, cache, world, dt, new Vector3(GameMath.Ps2Mul(_logicalRadius, ctrl.Ratio), _logicalRadius, GameMath.Ps2Mul(_logicalRadius, ctrl.Ratio))); // 2026-12-07
         else hit = SphereOnTerrain(ctrl, cache, world, dt);
         if (hit) ctrl.Flags |= PhysicsController.TouchedTerrainNow | PhysicsController.TouchedTerrain;
+    }
+
+    // 2026-12-10
+    private bool SlideAgainstWorld_248E88(PhysicsController ctrl, TriangleCache cache, Vector3 sphere, float radius)
+    {
+        var start = sphere;
+        var center = sphere;
+        var before = _velocity;
+        bool touched = false;
+        foreach (var tri in cache.Triangles)
+        {
+            if (!CollisionWorld.SphereTouchesTriangle_27F980(radius, tri, center, out var pushed)) continue;
+            touched = true;
+            float slideX = GameMath.Ps2Mul(GameMath.Ps2Sub(center.X, pushed.X), ctrl.Grip);
+            float slideY = GameMath.Ps2Mul(GameMath.Ps2Sub(center.Y, pushed.Y), ctrl.Grip);
+            float slideZ = GameMath.Ps2Mul(GameMath.Ps2Sub(center.Z, pushed.Z), ctrl.Grip);
+            center = new Vector3(GameMath.Ps2Sub(center.X, slideX), GameMath.Ps2Sub(center.Y, slideY), GameMath.Ps2Sub(center.Z, slideZ));
+        }
+        if (!touched) return false;
+        center = new Vector3(GameMath.Ps2Sub(center.X, start.X), GameMath.Ps2Sub(center.Y, start.Y), GameMath.Ps2Sub(center.Z, start.Z));
+        MoveBy_197048(center);
+        float acrossX = GameMath.Ps2Sub(before.X, _velocity.X);
+        float acrossZ = GameMath.Ps2Sub(before.Z, _velocity.Z);
+        Impact_23D6A8(GameMath.Ps2Mul(GameMath.Ps2Add(GameMath.Ps2Mul(acrossX, acrossX), GameMath.Ps2Mul(acrossZ, acrossZ)), 25f));
+        return true;
     }
 
     private bool SphereOnTerrain(PhysicsController ctrl, TriangleCache cache, CollisionWorld world, float dt, Vector3? ellipsoid = null)

@@ -44,7 +44,7 @@ public sealed partial class AgentLabAgent
         }
         _pairHits = World.QueryBoxObjects_1ECFC0(qmin, qmax, PairMask_309D78, 1, 0x10, true, this, 0x40); // Amedo
         if ((ctrl.State & ForceVolumesState) != 0) ForceVolumes_247930(); // Amedo
-        if (type == 6) MoveBy_197048(Repel_2480A8(ctrl, center, r)); // Amedo
+        if (type == 6) RepelFromInstances_2482D8(ctrl, center, r); // 2026-12-10
         else
         {
             foreach (var hit in _pairHits)
@@ -339,8 +339,9 @@ public sealed partial class AgentLabAgent
 
     private void MoveBy_197048(Vector3 push)
     {
-        if (MathF.Abs(push.X) <= 5e-5f && MathF.Abs(push.Y) <= 5e-5f && MathF.Abs(push.Z) <= 5e-5f) return;
-        SetLocalPosition(LocalMatrix.Translation + push);
+        if (!Place.MoveBy(new Vector4(push, 0f))) return; // 2026-12-10
+        ShowPlace(); // 2026-12-10
+        MarkMoved_197048(); // 2026-12-10
     }
 
     private bool ContactLanding_24A9D8(PhysicsController ctrl, object other, uint otherFlags, Vector3 push) // Amedo 2026-10-06
@@ -441,6 +442,9 @@ public sealed partial class AgentLabAgent
         }
         _velocity += rel * -(1f - k);
     }
+
+    // 2026-12-10
+    private void RepelFromInstances_2482D8(PhysicsController ctrl, Vector3 sphere, float radius) => MoveBy_197048(Repel_2480A8(ctrl, sphere, radius));
 
     // Amedo
     private Vector3 Repel_2480A8(PhysicsController ctrl, Vector3 center, float r)

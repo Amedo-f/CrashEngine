@@ -1,4 +1,5 @@
 using System.Numerics;
+using CrashEngine.Core;
 using Twinsanity.TwinsanityInterchange.Common.DynamicScenery;
 using static Twinsanity.TwinsanityInterchange.Common.Animation.Enums;
 
@@ -50,21 +51,30 @@ public static class DynamicScenerySampler
 
         int Angle(TransformType t)
         {
-            if (t == TransformType.Static) return (int)(anim.StaticTransformations[si++].Value * RadToAngle);
+            if (t == TransformType.Static) return ReadTrackAngle_201098(true, anim.StaticTransformations[si++].Value, 0f, 0f); // 2026-12-10
             int k = ai++;
             if (curVals is null || nextVals is null) return 0;
-            int a = (int)(curVals[k]  * RadToAngle);
-            int b = (int)(nextVals[k] * RadToAngle);
-            int d = a - b;
-            if (d > 0x8000) a -= 0x10000;
-            else if (d < -0x8000) a += 0x10000;
-            return (int)((b * AngleToRad * frac + a * AngleToRad * (1f - frac)) * RadToAngle);
+            return ReadTrackAngle_201098(false, curVals[k], nextVals[k], frac); // 2026-12-10
         }
 
         var pos = new Vector3(Value(m.TranslateX), Value(m.TranslateY), Value(m.TranslateZ));
         int ax = Angle(m.RotateX), ay = Angle(m.RotateY), az = Angle(m.RotateZ);
         float w = Value(m.RotateW); // Amedo
         return (pos, AnglesToQuaternion(ax, ay, az), w);
+    }
+
+    // 2026-12-10
+    public static int ReadTrackAngle_201098(bool isStatic, float current, float next, float blend)
+    {
+        if (isStatic) return GameMath.FromValue_11BFA0(current, 0);
+        int from = GameMath.FromValue_11BFA0(current, 0);
+        int to = GameMath.FromValue_11BFA0(next, 0);
+        int difference = from - to;
+        if (0x8000 < difference) from += -0x10000;
+        else if (difference < -0x8000) from += 0x10000;
+        float toPart = GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.CvtSW(to), AngleToRad), blend);
+        float fromPart = GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.CvtSW(from), AngleToRad), GameMath.Ps2Sub(1f, blend));
+        return GameMath.Trunc(GameMath.Ps2Mul(GameMath.Ps2Add(toPart, fromPart), RadToAngle));
     }
 
     public static Quaternion AnglesToQuaternion(int ax, int ay, int az)

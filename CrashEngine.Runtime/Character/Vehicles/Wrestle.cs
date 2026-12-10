@@ -146,23 +146,30 @@ public sealed class Wrestle : Vehicle
 
     private void Contact_161520(CollisionWorld.Triangle tri) => Owner.SurfaceMessage_140958(Owner.CollisionWorld.SurfaceAt(tri.Surface));
 
-    public override bool UpdateFrames()
+    public override bool UpdateFrames() => Place_1552B0(); // 2026-12-10
+
+    // 2026-12-10
+    private bool Place_1552B0()
     {
         if (Body is not { } body) return true;
         var m = body.World;
-        var deformed = Squash * m;
-        deformed.M41 = m.M41 + SquashOffset.X;
-        deformed.M42 = m.M42 + SquashOffset.Y;
-        deformed.M43 = m.M43 + SquashOffset.Z;
+        var deformed = GameMath.Mul_18E5A0(Squash, m);
+        deformed.M41 = GameMath.Ps2Add(deformed.M41, SquashOffset.X);
+        deformed.M42 = GameMath.Ps2Add(deformed.M42, SquashOffset.Y);
+        deformed.M43 = GameMath.Ps2Add(deformed.M43, SquashOffset.Z);
         PartnerMatrix = deformed;
         CrashMatrix = deformed;
-        var p = new Vector3(m.M41, m.M42 + (0.05f - Radius), m.M43);
-        var fwd = new Vector3(Heading.X, 0f, Heading.Z);
-        fwd *= GameMath.InverseLength(fwd);
-        var up = Vector3.UnitY;
-        var right = new Vector3(fwd.Z, up.Z * fwd.X - up.X * fwd.Z, up.X * fwd.Y - up.Y * fwd.X);
-        right *= GameMath.InverseLength(right);
-        Frame = new Matrix4x4(right.X, right.Y, right.Z, 0f, up.X, up.Y, up.Z, 0f, fwd.X, fwd.Y, fwd.Z, 0f, p.X, p.Y, p.Z, 1f);
+        float py = GameMath.Ps2Add(m.M42, GameMath.Ps2Sub(0.05f, Radius));
+        float inverse = GameMath.InvLength_11C030(2.4999998e-09f, Heading.X, 0f, Heading.Z);
+        float fx = GameMath.Ps2Mul(Heading.X, inverse), fy = GameMath.Ps2Mul(0f, inverse), fz = GameMath.Ps2Mul(Heading.Z, inverse);
+        float sx = fz;
+        float sy = GameMath.Ps2Sub(GameMath.Ps2Mul(0f, fx), GameMath.Ps2Mul(0f, fz));
+        float sz = GameMath.Ps2Sub(GameMath.Ps2Mul(0f, fy), GameMath.Ps2Mul(1f, fx));
+        inverse = GameMath.InvLength_11C030(2.4999998e-09f, sx, sy, sz);
+        Frame = new Matrix4x4(GameMath.Ps2Mul(sx, inverse), GameMath.Ps2Mul(sy, inverse), GameMath.Ps2Mul(sz, inverse), 0f,
+                              0f, 1f, 0f, 0f,
+                              fx, fy, fz, 0f,
+                              m.M41, py, m.M43, m.M44);
         return true;
     }
 
@@ -490,7 +497,20 @@ public sealed class Wrestle : Vehicle
         if (2.4f < Timer2 || dy < -0.707f) Tactic = 0;
     }
 
-    public override void Transfer(Matrix4x4 obj) => LastVelocity = Vector3.TransformNormal(LastVelocity, obj);
+    // 2026-12-10
+    private bool CanChangeChunk_1614B0(bool linkLoaded, in Matrix4x4 obj)
+    {
+        if (!linkLoaded) return false;
+        var v = GameMath.TransformVectorThroughLink_1E9A60(new Vector4(LastVelocity, 1f), obj, false);
+        LastVelocity = new Vector3(v.X, v.Y, v.Z);
+        return true;
+    }
+
+    // 2026-12-10
+    public override void Transfer(Matrix4x4 obj) => CanChangeChunk_1614B0(true, obj);
+
+    // 2026-12-10
+    public override void RefuseUnloadedCrossing() => CanChangeChunk_1614B0(false, Matrix4x4.Identity);
 
     public override void Destroy()
     {

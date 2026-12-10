@@ -193,7 +193,7 @@ public sealed partial class CharacterController
         State70 &= ~0x3000ul;
         HomeChunk_90 = null;
         GroundPoint = Position;
-        DestroyComponents_1351A0();
+        DestroyComponents_1351A0(true); // 2026-12-10
         CreateComponents_134F18(true); // 2026-12-04
         ClearTriggers_110?.Invoke();
         ClearSharedTail();

@@ -219,9 +219,11 @@ public static class Ellipsoids
             }
         }
         float shift = -F(e, 0xF0);
-        S(e, 0x100, F(e, 0x100) + shift);
-        S(e, 0x114, F(e, 0x114) + shift);
-        S(e, 0x128, F(e, 0x128) + shift);
+        var diagonal = new Matrix4x4 { M11 = F(e, 0x100), M22 = F(e, 0x114), M33 = F(e, 0x128) }; // 2026-12-10
+        GameMath.AddToDiagonal_18CD58(ref diagonal, false, shift); // 2026-12-10
+        S(e, 0x100, diagonal.M11); // 2026-12-10
+        S(e, 0x114, diagonal.M22); // 2026-12-10
+        S(e, 0x128, diagonal.M33); // 2026-12-10
     }
 
     private static Vector3 TransformAt(float[] e, int m, Vector3 v)

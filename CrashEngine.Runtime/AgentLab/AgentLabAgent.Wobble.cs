@@ -28,6 +28,8 @@ public sealed partial class AgentLabAgent
         public float SettleDistance2 = 4f; // Amedo
         public bool HasRestPose;
         public Vector3 SpringBox;
+        public Vector3 LastPosition_40; // 2026-12-10
+        public float RollRate_90 = 4f; // 2026-12-10
     }
 
     private bool _springRest_88; // Amedo
@@ -75,6 +77,7 @@ public sealed partial class AgentLabAgent
             w.PhaseOffset[i] = w.Phase[i]; // Amedo
         }
         w.SubMode = (int)(WArg(args, 27) & 7);
+        if (mode == 0) w.RollRate_90 = GameMath.Ps2Div(1f, _logicalRadius); // 2026-12-10
         UpdateWobble(StepDt);
     }
 
@@ -311,9 +314,71 @@ public sealed partial class AgentLabAgent
             7 when _storedSpace is { } stored => Vector3.TransformNormal(w.Offset, stored),
             _ => w.Offset,
         };
-        if ((a & 0x0C008000) != 0) World.Unimplemented("command", 12, "position wobble flags 0x0C008000");
-        if (!place.MoveBy(new Vector4(offset, 0f))) return; // 2026-12-07
-        ShowPlace(); // Amedo 2026-12-07
-        MarkMoved_197048(); // 2026-12-07
+        if (place.MoveBy(new Vector4(offset, 0f))) // 2026-12-10
+        {
+            ShowPlace(); // Amedo 2026-12-07
+            MarkMoved_197048(); // 2026-12-07
+        }
+        if ((a & 0x0C008000) == 0) return; // 2026-12-10
+        place.SyncPosition(); // 2026-12-10
+        var position = new Vector3(place.Position.X, place.Position.Y, place.Position.Z); // 2026-12-10
+        var moved = new Vector3(GameMath.Ps2Sub(position.X, w.LastPosition_40.X), GameMath.Ps2Sub(position.Y, w.LastPosition_40.Y), GameMath.Ps2Sub(position.Z, w.LastPosition_40.Z)); // 2026-12-10
+        switch ((a >> 26) & 3) // 2026-12-10
+        {
+            case 1: RollAlongY_22E138(w.RollRate_90, ref moved); break; // 2026-12-10
+            case 2: RollAlongX_22E2F8(w.RollRate_90, ref moved); break; // 2026-12-10
+            case 3: SpinAlongMove_22E4B0(moved, ((WArg(args, 27) >> 6) & 1) != 0, WFloat(args, 9)); break; // 2026-12-10
+            default: World.Unimplemented("command", 12, "position wobble faces its move (0x23A6D8)"); break; // 2026-12-10
+        }
+        w.LastPosition_40 = position; // 2026-12-10
+    }
+
+    // 2026-12-10
+    private void RollAlongY_22E138(float rate, ref Vector3 moved)
+    {
+        float length = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(moved.X, moved.X), GameMath.Ps2Mul(moved.Y, moved.Y)), GameMath.Ps2Mul(moved.Z, moved.Z)));
+        if (!(0.001f < length)) return;
+        float inverse = GameMath.Ps2Div(1f, length);
+        float turn = GameMath.Ps2Mul(length, rate);
+        moved = new Vector3(GameMath.Ps2Mul(moved.X, inverse), GameMath.Ps2Mul(moved.Y, inverse), GameMath.Ps2Mul(moved.Z, inverse));
+        int angle = GameMath.FromValue_11BFA0(turn, 0);
+        var axis = new Vector3(GameMath.Ps2Sub(GameMath.Ps2Mul(1f, moved.Z), GameMath.Ps2Mul(0f, moved.Y)),
+                               GameMath.Ps2Sub(GameMath.Ps2Mul(0f, moved.X), GameMath.Ps2Mul(0f, moved.Z)),
+                               GameMath.Ps2Sub(GameMath.Ps2Mul(0f, moved.Y), GameMath.Ps2Mul(1f, moved.X)));
+        var rotation = GameMath.AxisAngle_18D798(axis, angle);
+        if (Place.TurnPlace_19A5B8(PlaceTransform.AsVector(rotation)) != 0) MarkMoved_197048();
+    }
+
+    // 2026-12-10
+    private void RollAlongX_22E2F8(float rate, ref Vector3 moved)
+    {
+        float length = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(moved.X, moved.X), GameMath.Ps2Mul(moved.Y, moved.Y)), GameMath.Ps2Mul(moved.Z, moved.Z)));
+        float inverse = GameMath.Ps2Div(1f, length);
+        float turn = GameMath.Ps2Mul(length, rate);
+        moved = new Vector3(GameMath.Ps2Mul(moved.X, inverse), GameMath.Ps2Mul(moved.Y, inverse), GameMath.Ps2Mul(moved.Z, inverse));
+        int angle = GameMath.FromValue_11BFA0(turn, 0);
+        var place = Place;
+        place.RotateAndTranslate_18AFA8();
+        var forward = new Vector3(place.Matrix.M31, place.Matrix.M32, place.Matrix.M33);
+        float axisY = GameMath.Ps2Sub(GameMath.Ps2Mul(moved.Z, forward.X), GameMath.Ps2Mul(moved.X, forward.Z));
+        if (axisY < 0f) angle = -angle;
+        if (place.TurnPlaceAboutZ_19A8F8(angle) != 0) MarkMoved_197048();
+    }
+
+    // 2026-12-10
+    private void SpinAlongMove_22E4B0(Vector3 moved, bool bySize, float degreesPerUnit)
+    {
+        int angle = GameMath.FromValue_11BFA0(degreesPerUnit, 1);
+        int axis;
+        float amount;
+        if (moved.X != 0f) { axis = 0; amount = moved.X; }
+        else if (moved.Y != 0f) { axis = 1; amount = moved.Y; }
+        else if (moved.Z != 0f) { axis = 2; amount = moved.Z; }
+        else return;
+        if (bySize) amount = MathF.Abs(amount);
+        int turn = GameMath.Trunc(GameMath.Ps2Mul(GameMath.CvtSW(angle), amount));
+        var place = Place;
+        uint turned = axis == 0 ? place.TurnPlaceAboutX_19A788(turn) : axis == 1 ? place.TurnPlaceAboutY_19A840(turn) : place.TurnPlaceAboutZ_19A8F8(turn);
+        if (turned != 0) MarkMoved_197048();
     }
 }

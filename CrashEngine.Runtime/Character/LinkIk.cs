@@ -21,6 +21,8 @@ public sealed class LinkIk
         public float X, Y, Len;
         public float LocalCos, LocalSin, AbsCos, AbsSin;
         public bool Limited;
+        public byte TurnScaled_38 = 0; // 2026-12-10
+        public float TurnShare_3C = 0f; // 2026-12-10
         public float MinCos, MinSin, MaxCos, MaxSin;
     }
 
@@ -78,7 +80,7 @@ public sealed class LinkIk
 
     private int Output_18B290(float tol, Vector3[] points, int iterations)
     {
-        int n = Ccd_182378(iterations, tol);
+        int n = RunIkSolver_18B6E0(iterations, tol); // 2026-12-10
         int k = 0;
         for (var j = _head!; j.Next is { } next; j = next)
             points[k++] = _dir * next.X + new Vector3(0f, next.Y, 0f) + _origin;
@@ -150,8 +152,78 @@ public sealed class LinkIk
         return done;
     }
 
+    // 2026-12-10
+    private static void SinCosTimes_183ED0(ref float sine, ref float cosine, uint times)
+    {
+        switch (times)
+        {
+            case 0:
+                sine = 0f;
+                cosine = 1f;
+                break;
+            case 2:
+                float twice = GameMath.Ps2Add(cosine, cosine);
+                sine = GameMath.Ps2Mul(sine, twice);
+                cosine = GameMath.Ps2Sub(GameMath.Ps2Mul(cosine, twice), 1f);
+                break;
+            case 3:
+                float s3 = sine;
+                sine = GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Mul(s3, -4f), GameMath.Ps2Mul(s3, s3)), GameMath.Ps2Mul(s3, 3f));
+                float c3 = cosine;
+                cosine = GameMath.Ps2Sub(GameMath.Ps2Mul(GameMath.Ps2Mul(c3, 4f), GameMath.Ps2Mul(c3, c3)), GameMath.Ps2Mul(c3, 3f));
+                break;
+            case 4:
+                float s4 = sine, c4 = cosine;
+                float fourSineCosine = GameMath.Ps2Mul(GameMath.Ps2Mul(c4, 4f), s4);
+                float cosineSquared = GameMath.Ps2Mul(c4, c4);
+                float newCosine = GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(GameMath.Ps2Mul(cosineSquared, cosineSquared), cosineSquared), 8f), 1f);
+                sine = GameMath.Ps2Sub(fourSineCosine, GameMath.Ps2Mul(GameMath.Ps2Add(fourSineCosine, fourSineCosine), GameMath.Ps2Mul(s4, s4)));
+                cosine = newCosine;
+                Normalize_18C548(ref sine, ref cosine, 2.4999998e-09f);
+                break;
+        }
+    }
+
+    // 2026-12-10
+    private static void ScaleIkTurn_184020(ref float sine, ref float cosine, int terms, float share)
+    {
+        int count = terms << 1;
+        float shareSquared = GameMath.Ps2Mul(share, share);
+        int angle = GameMath.Atan2_182918(sine, cosine);
+        float multipleSine = sine, multipleCosine = cosine;
+        int shareOfHalfTurn = GameMath.FromValue_11BFA0(GameMath.Ps2Mul(share, 3.1415927f), 0);
+        var (_, shareSine) = GameMath.CosSin_18B918(shareOfHalfTurn);
+        float scale = GameMath.Ps2Mul(shareSine, 0.63661975f);
+        sine = 0f;
+        cosine = GameMath.Ps2Div(0.5f, share);
+        float sign = 1f;
+        for (int term = 1; term <= count; term++)
+        {
+            SinCosTimes_183ED0(ref multipleSine, ref multipleCosine, (uint)term);
+            float inverse = GameMath.Ps2Div(1f, GameMath.Ps2Sub(GameMath.CvtSW(term * term), shareSquared));
+            sine = GameMath.Ps2Add(sine, GameMath.Ps2Mul(sign, GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.CvtSW(term), multipleSine), inverse)));
+            cosine = GameMath.Ps2Add(cosine, GameMath.Ps2Mul(sign, GameMath.Ps2Mul(GameMath.Ps2Mul(share, multipleCosine), inverse)));
+            sign = -sign;
+        }
+        sine = GameMath.Ps2Mul(sine, scale);
+        cosine = GameMath.Ps2Mul(cosine, scale);
+        Normalize_18C548(ref sine, ref cosine, 2.4999998e-09f);
+        int scaled = GameMath.Trunc(GameMath.Ps2Mul(GameMath.CvtSW(angle), share));
+        var (scaledCosine, scaledSine) = GameMath.CosSin_18B918(scaled);
+        sine = scaledSine;
+        cosine = scaledCosine;
+    }
+
+    // 2026-12-10
+    private int RunIkSolver_18B6E0(int iterations, float tol) => Ccd_182378(iterations, tol);
+
     private static void Rotate_18B4A0(Joint j, float s, float c)
     {
+        if (j.TurnScaled_38 != 0) // 2026-12-10
+        {
+            float scaledSine = s, scaledCosine = c; // 2026-12-10
+            ScaleIkTurn_184020(ref scaledSine, ref scaledCosine, 2, j.TurnShare_3C); // 2026-12-10
+        }
         Rotate_18C670(ref j.LocalSin, ref j.LocalCos, s, c, RotEps);
         Clamp_181EF0(j, ref j.LocalSin, ref j.LocalCos, ClampEps);
     }

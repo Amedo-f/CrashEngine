@@ -95,10 +95,10 @@ public sealed partial class AgentLabAgent
         var head = new Vector3(move.X * k + start.X, move.Y * k + start.Y, move.Z * k + start.Z);
         SetNodePosition(head);
         if (_rope is not { } rope) return;
-        rope.Step_162220(World.NowTicks, new Vector4(head, _grapleEnd.W), _grapleStart);
+        rope.Step_162220(World.Clocks.Clocks_08[GameClocks.ObjectClock], GrapleRope.Gravity_30B770, new Vector4(head, _grapleEnd.W), _grapleStart); // 2026-12-10
         var inv = GameMath.RigidInverse_18E808(old);
-        var p1 = GameMath.Transform_18E4F0(inv, rope.Head);
-        var p2 = GameMath.Transform_18E4F0(inv, rope.Start);
+        var p1 = GameMath.Transform_18E4F0(inv, rope.Chain_110!.Last_1C.Position_10); // 2026-12-10
+        var p2 = GameMath.Transform_18E4F0(inv, rope.Chain_110!.First_18.Position_10); // 2026-12-10
         var min = new Vector3(1e30f);
         var max = new Vector3(-1e30f);
         foreach (var p in (ReadOnlySpan<Vector4>)[p1, p2])
@@ -121,7 +121,7 @@ public sealed partial class AgentLabAgent
     private void GrapleInit_140EB0()
     {
         if (_rope is not null) return;
-        _rope = new GrapleRope(this);
-        _rope.Enable_1912A8(0);
+        _rope = new GrapleRope(1f, this); // 2026-12-10
+        _rope.BlendIn_1912A8(0); // 2026-12-10
     }
 }
