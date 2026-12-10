@@ -221,14 +221,6 @@ public sealed class ConvexHull
         Edges     = [(0, 1), (1, 2), (2, 3), (3, 0), (0, 4), (4, 5), (5, 1), (5, 6), (6, 2), (6, 7), (7, 3), (7, 4)],
     };
 
-    public void SetBox(Vector3 min, Vector3 max)
-    {
-        Points[0] = new(min.X, min.Y, min.Z); Points[1] = new(max.X, min.Y, min.Z); Points[2] = new(max.X, min.Y, max.Z); Points[3] = new(min.X, min.Y, max.Z);
-        Points[4] = new(min.X, max.Y, min.Z); Points[5] = new(max.X, max.Y, min.Z); Points[6] = new(max.X, max.Y, max.Z); Points[7] = new(min.X, max.Y, max.Z);
-        Faces[0] = new(0f, -1f, 0f, min.Y); Faces[1] = new(0f, 0f, -1f, min.Z); Faces[2] = new(1f, 0f, 0f, -max.X);
-        Faces[3] = new(0f, 0f, 1f, -max.Z); Faces[4] = new(-1f, 0f, 0f, min.X); Faces[5] = new(0f, 1f, 0f, -max.Y);
-    }
-
     // 2026-12-07
     public (Vector3 Min, Vector3 Max) Bounds(in Matrix4x4 m)
     {

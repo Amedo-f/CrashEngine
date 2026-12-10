@@ -108,6 +108,46 @@ public sealed class InstanceHulls
         for (int index = 0; index < count; index++) Surfaces_80![index] = HullOwnSurface_1F00A0(index);
     }
 
+    // 2026-12-09
+    public void MarkThinAndCopySurfaces_1EAF10()
+    {
+        const float thinSize = 0.05f;
+        float x = MathF.Abs(GameMath.Ps2Sub(OwnBox_50.Max.X, OwnBox_50.Min.X));
+        float y = MathF.Abs(GameMath.Ps2Sub(OwnBox_50.Max.Y, OwnBox_50.Min.Y));
+        float z = MathF.Abs(GameMath.Ps2Sub(OwnBox_50.Max.Z, OwnBox_50.Min.Z));
+        float thinnest = x <= y ? MathF.Min(x, z) : MathF.Min(y, z);
+        if (thinnest < thinSize) Bits_20 |= Thin;
+        CopyHullSurfaces_1F0018();
+    }
+
+    // 2026-12-09
+    public void ReleaseCollisionHull_1EFF28() => Hull_4 = null;
+
+    // 2026-12-09
+    public void SetCollisionBox_1F0168(in Vector4 min, in Vector4 max, bool makeHull, bool ownBoxToo)
+    {
+        if (makeHull) Hull_4 = ConvexHull.Box(new Vector3(min.X, min.Y, min.Z), new Vector3(max.X, max.Y, max.Z));
+        Box_30.Min = min;
+        Box_30.Max = max;
+        if (!ownBoxToo) return;
+        OwnBox_50.Min = min;
+        OwnBox_50.Max = max;
+    }
+
+    // 2026-12-09
+    public void SetCentredCollisionBox_1F0218(in Vector4 extent, bool makeHull, bool ownBoxToo)
+    {
+        var low = new Vector4(-extent.X, -extent.Y, -extent.Z, extent.W);
+        SetCollisionBox_1F0168(low, extent, makeHull, ownBoxToo);
+    }
+
+    // 2026-12-09
+    public void SetCollisionSolid_1EFF60(bool solid)
+    {
+        Owner_0.Flags_4 = solid ? Owner_0.Flags_4 | 0x80000u : Owner_0.Flags_4 & ~0x80000u;
+        Owner_0.QueueObject_197048();
+    }
+
     // 2026-12-07
     public void SetAllHullSurfaces_1F0638(ushort surface)
     {

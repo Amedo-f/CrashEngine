@@ -55,7 +55,7 @@ public sealed partial class AgentLabAgent : Component
     public uint AgentFlags
     {
         get => _agentFlags;
-        private set
+        internal set // Amedo 2026-12-09
         {
             _agentFlags = value;
             if (ControllerType >= 0 && Instance is { } inst) inst.RuntimeFlags = value; // Amedo 2026-10-01

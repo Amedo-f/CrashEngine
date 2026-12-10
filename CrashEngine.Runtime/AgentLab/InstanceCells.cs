@@ -33,7 +33,7 @@ public abstract partial class InstanceCell
         set => Collision_10.Box_30.Max = new Vector4(value, 1f);
     }
 
-    public abstract uint Flags_4 { get; }
+    public abstract uint Flags_4 { get; set; } // Amedo 2026-12-09
     public abstract uint Components_D4 { get; }
 
     public readonly InstanceHulls Collision_10; // 2026-12-07
@@ -159,7 +159,7 @@ public sealed class AgentCell : InstanceCell
 {
     public readonly AgentLabAgent Agent;
     public AgentCell(AgentLabAgent agent) => Agent = agent;
-    public override uint Flags_4 => Agent.AgentFlags;
+    public override uint Flags_4 { get => Agent.AgentFlags; set => Agent.AgentFlags = value; } // Amedo 2026-12-09
     public override uint Components_D4 => Agent.ComponentMask;
     public override PlaceTransform Place_8 => Agent.Place; // Amedo 2026-12-07
     public override bool CopyModelJointTransform(uint joint, ref Matrix4x4 transform) => Agent.ModelJointTransform(joint, ref transform); // Amedo 2026-12-07
@@ -176,7 +176,7 @@ public sealed class TriggerCell : InstanceCell
     public readonly LayoutTrigger Trigger;
     public TriggerCell(LayoutTrigger trigger) => Trigger = trigger;
     public override object Owner => Trigger; // Amedo 2026-12-08
-    public override uint Flags_4 => 0;
+    public override uint Flags_4 { get; set; } // Amedo 2026-12-09
     public override uint Components_D4 => TriggerComponent_80;
     private PlaceTransform? _place; // Amedo 2026-12-07
 
@@ -198,7 +198,7 @@ public sealed class SceneryCell : InstanceCell
 {
     public readonly DynamicSceneryInstance Scenery;
     public SceneryCell(DynamicSceneryInstance scenery) => Scenery = scenery;
-    public override uint Flags_4 => Scenery.AgentFlags;
+    public override uint Flags_4 { get => Scenery.AgentFlags; set => Scenery.AgentFlags = value; } // Amedo 2026-12-09
     public override uint Components_D4 => Scenery.ComponentMask;
     public override PlaceTransform Place_8 => Scenery.Place; // Amedo 2026-12-07
     public override IReadOnlyList<Physics.ConvexHull>? DynamicSceneryHulls => Scenery.Hulls; // Amedo 2026-12-07

@@ -1,4 +1,5 @@
 using System.Numerics;
+using CrashEngine.Core;
 using CrashEngine.Runtime.Character;
 using CrashEngine.Runtime.Physics;
 using PS2AnyOGI = Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code.PS2AnyOGI;
@@ -114,12 +115,11 @@ public sealed partial class AgentLabAgent
         return _collisionBody;
     }
 
-    // Amedo
+    // 2026-12-09
     private void SetCollisionBoxSize_221108(float sx, float sy, float sz)
     {
-        var ext = new Vector3(sx * 0.5f, sy * 0.5f, sz * 0.5f);
-        _ownHull_4 = ConvexHull.Box(-ext, ext);
-        SetBoxOverride_1F0168((-ext, ext));
+        var extent = new Vector4(GameMath.Ps2Mul(sx, 0.5f), GameMath.Ps2Mul(sy, 0.5f), GameMath.Ps2Mul(sz, 0.5f), 1f);
+        Cell.Collision_10.SetCentredCollisionBox_1F0218(extent, makeHull: true, ownBoxToo: false);
         StepObjectCollision_1F0368(); // 2026-12-03
     }
 

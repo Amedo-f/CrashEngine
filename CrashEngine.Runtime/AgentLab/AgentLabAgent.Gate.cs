@@ -133,7 +133,13 @@ public sealed partial class AgentLabAgent
     private (Vector3 Min, Vector3 Max) WorldBox(bool keep = false) // Amedo 2026-12-06
     {
         var m = ObjectMatrix_197150; // 2026-12-04
-        if (_ogiBox is null && OwnCharacter is null && CollisionOgi_70 is { } hullOgi && CrashEngine.Runtime.Physics.OgiHulls.Count(hullOgi) > 0) return HullBox_1EB158(hullOgi, m, keep); // Amedo 2026-12-06
+        if (_ownHull_4 is not null) // 2026-12-09
+        {
+            var box = default(CrashEngine.Runtime.Physics.MinMaxBox);
+            Cell.Collision_10.GetInstanceHullBounds_1EB158(m, ref box);
+            return (new Vector3(box.Min.X, box.Min.Y, box.Min.Z), new Vector3(box.Max.X, box.Max.Y, box.Max.Z));
+        }
+        if (OwnCharacter is null && CollisionOgi_70 is { } hullOgi && CrashEngine.Runtime.Physics.OgiHulls.Count(hullOgi) > 0) return HullBox_1EB158(hullOgi, m, keep); // Amedo 2026-12-06
         if (!_hasBox) return (m.Translation, m.Translation);
         var min = new Vector3(float.MaxValue);
         var max = new Vector3(float.MinValue);
@@ -325,10 +331,8 @@ public sealed partial class AgentLabAgent
     private void SetSolid_1A1200(bool solid)
     {
         _modelSolid = solid;
-        if (Ogi is not null) SetCollisionSolid_1EFF60(solid);
+        if (Ogi is not null) Cell.Collision_10.SetCollisionSolid_1EFF60(solid); // 2026-12-09
     }
-
-    private void SetCollisionSolid_1EFF60(bool solid) => AgentFlags = solid ? AgentFlags | 0x80000u : AgentFlags & ~0x80000u; // Amedo
 
     internal void UpdateMetric(Vector3 viewer)
     {

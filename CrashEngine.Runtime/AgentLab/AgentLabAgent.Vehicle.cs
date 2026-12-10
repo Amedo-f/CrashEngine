@@ -1,15 +1,11 @@
 using System.Numerics;
 using CrashEngine.Runtime.Character.Vehicles;
-using CrashEngine.Runtime.Physics;
 
 namespace CrashEngine.Runtime.AgentLab;
 
 // Amedo 2026-09-29
 public sealed partial class AgentLabAgent
 {
-    private (Vector3 Min, Vector3 Max, bool Has)? _ogiBox;
-    private ConvexHull? _setBoxHull;
-
     internal void SetCollidable(bool on) => AgentFlags = on ? AgentFlags | 0x10u : AgentFlags & ~0x10u;
 
     internal void SnowCloud_150AD0(Matrix4x4? matrix)
@@ -25,23 +21,16 @@ public sealed partial class AgentLabAgent
         cloud.ApplyRendered();
     }
 
+    // 2026-12-09
     internal void SetBoxOverride_1F0168((Vector3 Min, Vector3 Max)? box)
     {
+        var collision = Cell.Collision_10;
         if (box is { } b)
         {
-            if (_setBoxHull is null) _setBoxHull = ConvexHull.Box(b.Min, b.Max);
-            else _setBoxHull.SetBox(b.Min, b.Max);
-            _ownHull_4 = _setBoxHull;
-            _ogiBox ??= (_boxMin, _boxMax, _hasBox);
-            _boxMin = b.Min;
-            _boxMax = b.Max;
-            _hasBox = true;
+            collision.SetCollisionBox_1F0168(new Vector4(b.Min, 1f), new Vector4(b.Max, 1f), makeHull: true, ownBoxToo: false);
             return;
         }
-        _ownHull_4 = null;
-        if (_ogiBox is not { } saved) return;
-        (_boxMin, _boxMax, _hasBox) = saved;
-        _ogiBox = null;
+        collision.ReleaseCollisionHull_1EFF28();
         CellBox_1EB158(); // Amedo
     }
 

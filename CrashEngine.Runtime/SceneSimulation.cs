@@ -237,6 +237,8 @@ public sealed partial class SceneSimulation
         World.Register(agent);
         agent.ChunkAddInstance_1F1940(); // Amedo
         MakePlaces_12DF70(agent, chunk); // Amedo
+        agent.SyncCollisionOgi(); // Amedo 2026-12-09
+        agent.Cell.Collision_10.MarkThinAndCopySurfaces_1EAF10(); // 2026-12-09
         return agent;
     }
 
