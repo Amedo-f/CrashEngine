@@ -42,7 +42,7 @@ public sealed partial class GameScene : Scene
                 _objectTransplantSelectedLevel = lvl;
                 _objectTransplantObjectList = LoadObjectListForLevel(lvl);
                 _showObjectTransplantLevelPicker = false;
-                _showObjectTransplantObjectPicker = true;
+                _windowChrome.Show("##objtransplantobj", ref _showObjectTransplantObjectPicker); // Amedo 2026-12-11
             }
         }
         ImGui.EndChild();

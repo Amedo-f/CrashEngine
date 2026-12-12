@@ -82,6 +82,11 @@ public sealed class PackageReader : IDisposable
     public IEnumerable<BHRecord> GetByExtension(string ext) =>
         _records.Where(r => r.Path.EndsWith(ext, StringComparison.OrdinalIgnoreCase));
 
+    // Amedo 2026-12-10
+    public bool Has(string path) =>
+        ShadowDir is not null && File.Exists(GamePaths.OnDisk(ShadowDir, path)) ||
+        _records.Exists(x => x.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
+
     public MemoryStream OpenRecord(BHRecord record)
     {
         if (_root is not null)

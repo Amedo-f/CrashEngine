@@ -38,7 +38,7 @@ public sealed partial class GameScene : Scene
                 _triggerTransplantSelectedLevel = lvl;
                 _triggerTransplantList = LoadTriggerListForLevel(lvl);
                 _showTriggerTransplantLevelPicker = false;
-                _showTriggerTransplantPicker = true;
+                _windowChrome.Show("##trigtransplantpick", ref _showTriggerTransplantPicker); // Amedo 2026-12-11
             }
         }
         ImGui.EndChild();

@@ -5,7 +5,7 @@ namespace CrashLauncher;
 
 public sealed partial class GameScene
 {
-    private static readonly string[] UiCategories = { "Start Menu", "Boot Sequence", "Legal / Copyright", "Loading Screens", "Level Titles", "Icons", "Decal", "Fonts", "FMV / Cutscenes", "Effects" };
+    private static readonly string[] UiCategories = { "Start Menu", "Boot Sequence", "Legal / Copyright", "Loading Screens", "Level Titles", "Icons", "Decal", "Fonts", "FMV / Cutscenes" }; // Amedo 2026-12-11
     private string _uiCategory = "Loading Screens";
 
     private void DrawUiBrowser()
@@ -58,9 +58,6 @@ public sealed partial class GameScene
                 break;
             case "FMV / Cutscenes":
                 DrawUiFmvList();
-                break;
-            case "Effects":
-                DrawEffectsBrowser();
                 break;
         }
         ImGui.EndChild();

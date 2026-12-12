@@ -26,7 +26,7 @@ public sealed partial class GameScene
     {
         _addBehTargetObjId = targetObjId;
         _addBehLevelFilter = "";
-        _showAddBehLevelPicker = true;
+        _windowChrome.Show("##addbehlevel", ref _showAddBehLevelPicker); // Amedo 2026-12-11
     }
 
     private void DrawAddBehaviourWindows()
@@ -71,7 +71,7 @@ public sealed partial class GameScene
                 _addBehObjectList = LoadObjectListForLevel(lvl);
                 _addBehObjectFilter = "";
                 _showAddBehLevelPicker = false;
-                _showAddBehObjectPicker = true;
+                _windowChrome.Show("##addbehobj", ref _showAddBehObjectPicker); // Amedo 2026-12-11
             }
         }
         ImGui.EndChild();
@@ -102,7 +102,7 @@ public sealed partial class GameScene
                     _addBehList = ids.Select(i => new AddBehEntry { Id = i, Sel = true,
                         Label = $"Behaviour 0x{i:X}  ({(i % 2 == 0 ? "Starter" : "Graph")})" }).ToList();
                     _showAddBehObjectPicker = false;
-                    _showAddBehListPicker = true;
+                    _windowChrome.Show("##addbehlist", ref _showAddBehListPicker); // Amedo 2026-12-11
                 }
             }
         ImGui.EndChild();

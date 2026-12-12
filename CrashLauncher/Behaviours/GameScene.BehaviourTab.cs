@@ -87,8 +87,7 @@ public sealed partial class GameScene
     {
         if (_focusBehaviourTab)
         {
-            _showBehaviour = true;
-            _windowChrome.Reveal(BehaviourWindowName);
+            _windowChrome.Show(BehaviourWindowName, ref _showBehaviour); // Amedo 2026-12-11
             ImGui.SetNextWindowFocus();
             _focusBehaviourTab = false;
         }

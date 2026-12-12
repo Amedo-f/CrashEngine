@@ -31,7 +31,7 @@ public sealed partial class GameScene
         _addToAssetsTargets = sceneryTargets;
         _addToAssetsName = "Custom";
         _addToAssetsNewFolder = "";
-        _showAddToAssetsPopup = true;
+        _windowChrome.Show("##addtoassets", ref _showAddToAssetsPopup); // Amedo 2026-12-11
     }
 
     private void DrawAddToAssetsPopup()
@@ -136,7 +136,7 @@ public sealed partial class GameScene
         _addObjectTarget = objectEntity;
         _addObjectName = "Object";
         _addObjectNewFolder = "";
-        _showAddObjectToAssetsPopup = true;
+        _windowChrome.Show("##addobjtoassets", ref _showAddObjectToAssetsPopup); // Amedo 2026-12-11
     }
 
     private List<(GpuMesh Mesh, Material Mat, Matrix4x4 Model)> CollectEntityMeshParts(Entity e)

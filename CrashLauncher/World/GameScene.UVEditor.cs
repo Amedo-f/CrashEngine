@@ -70,7 +70,7 @@ public sealed partial class GameScene : Scene
         _uvSelected.Clear();
         _uvPan = new Vector2(0.1f, 0.1f);
         _uvZoom = 1f;
-        _uvEditorOpen = true;
+        _windowChrome.Show("###uveditor", ref _uvEditorOpen); // Amedo 2026-12-11
     }
 
     private void DrawUvEditorWindow()

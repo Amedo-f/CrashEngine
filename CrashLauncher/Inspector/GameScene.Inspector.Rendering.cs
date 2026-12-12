@@ -51,7 +51,7 @@ public sealed partial class GameScene : Scene
                         {
                             _texturePickerTargetMat = mat;
                             _texturePickerLevel = null;
-                            _showTexturePicker = true;
+                            _windowChrome.Show("##texpicker", ref _showTexturePicker); // Amedo 2026-12-11
                         }
 
                         if (ImGui.Button("Reset Texture to Original##mrreset", new Vector2(-1f, 0f)))
@@ -68,7 +68,7 @@ public sealed partial class GameScene : Scene
                         {
                             _vertexColorPickerTargets = new List<Entity> { e };
                             _vertexColorPickerLevel = null;
-                            _showVertexColorPicker = true;
+                            _windowChrome.Show("##vcpicker", ref _showVertexColorPicker); // Amedo 2026-12-11
                         }
 
                         var sceneryTargets = _selectedSet.Where(x => x.Parent?.Get<SceneryTile>() is not null).ToList();
@@ -78,7 +78,7 @@ public sealed partial class GameScene : Scene
                             {
                                 _vertexColorPickerTargets = sceneryTargets;
                                 _vertexColorPickerLevel = null;
-                                _showVertexColorPicker = true;
+                                _windowChrome.Show("##vcpicker", ref _showVertexColorPicker); // Amedo 2026-12-11
                             }
                         }
                     }

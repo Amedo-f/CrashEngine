@@ -36,18 +36,41 @@ public sealed class WindowChrome
         _workSize = size;
     }
 
-    public void Reveal(string name)
+    // Amedo 2026-12-11
+    public bool MenuItem(string title, ref bool open)
     {
-        if (_states.TryGetValue(name, out var state) && state.Minimized) Restore(state);
+        var state = StateOf(title);
+        bool shown = open && state is not { Minimized: true };
+        if (!ImGui.MenuItem(title, null, shown)) return false;
+        if (shown) open = false;
+        else Show(title, ref open);
+        return true;
+    }
+
+    // Amedo 2026-12-11
+    public void Show(string window, ref bool open)
+    {
+        if (StateOf(window) is { Minimized: true } state)
+        {
+            if (open) Restore(state);
+            else Unminimize(state);
+        }
+        open = true;
+    }
+
+    private State? StateOf(string window)
+    {
+        if (_states.TryGetValue(window, out var exact)) return exact;
+        bool id = window.StartsWith("##", StringComparison.Ordinal);
+        foreach (var (name, state) in _states)
+            if (id ? name.EndsWith(window, StringComparison.Ordinal) : state.Title == window) return state;
+        return null;
     }
 
     public bool Begin(string name, ref bool open, ImGuiWindowFlags flags = ImGuiWindowFlags.None)
     {
         if (!_states.TryGetValue(name, out var state)) _states[name] = state = new State { Title = TitleOf(name) };
-        int frame = ImGui.GetFrameCount();
-        bool reopened = state.LastFrame < frame - 1;
-        state.LastFrame = frame;
-        if (state.Minimized && reopened) Unminimize(state);
+        state.LastFrame = ImGui.GetFrameCount(); // Amedo 2026-12-11
         if (state.Minimized || ImGui.GetTime() < state.HiddenUntil) return false;
 
         if (state.FocusNextFrame) ImGui.SetNextWindowFocus();

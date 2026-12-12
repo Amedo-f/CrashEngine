@@ -41,7 +41,7 @@ public sealed partial class GameScene : Scene
             {
                 _conditionPickerTargetEntity = e;
                 _conditionPickerFilter = "";
-                _showConditionPicker = true;
+                _windowChrome.Show("##condpicker", ref _showConditionPicker); // Amedo 2026-12-11
             }
         }
     }
