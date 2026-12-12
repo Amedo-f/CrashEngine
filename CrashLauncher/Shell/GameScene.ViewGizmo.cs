@@ -70,6 +70,17 @@ public sealed partial class GameScene
 			if (ImGui.SmallButton("Bones##showarmature")) _showArmature = !_showArmature;
 			if (_showArmature) ImGui.PopStyleColor();
 			ImGui.SameLine();
+			ImGui.BeginDisabled(!_showArmature); // Amedo 2026-12-11
+			foreach (var (style, label, help) in ArmatureStyles)
+			{
+				bool on = _armatureStyle == style;
+				if (on) ImGui.PushStyleColor(ImGuiCol.Button, active);
+				if (ImGui.SmallButton($"{label}##armstyle")) _armatureStyle = style;
+				if (on) ImGui.PopStyleColor();
+				if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(help);
+				ImGui.SameLine();
+			}
+			ImGui.EndDisabled(); // Amedo 2026-12-11
 		}
 		ImGui.NewLine();
 		ImGui.End();

@@ -15,7 +15,7 @@ public sealed partial class GameScene
     {
         bool scene = _workspace == Workspace.Scene;
         if (ImGui.BeginMenu("File")) { DrawFileMenu(); ImGui.EndMenu(); }
-        if (ImGui.BeginMenu("Edit")) { DrawEditMenu(); ImGui.EndMenu(); }
+        if (ImGui.BeginMenu("Edit", _workspace != Workspace.Particles)) { DrawEditMenu(); ImGui.EndMenu(); } // Amedo 2026-12-11
         if (ImGui.BeginMenu("GameObject", scene)) { DrawGameObjectMenu(); ImGui.EndMenu(); }
         if (ImGui.BeginMenu("Collision", scene)) { DrawCollisionMenu(); ImGui.EndMenu(); }
         if (ImGui.BeginMenu("View", scene)) { DrawViewMenu(); ImGui.EndMenu(); }
@@ -37,7 +37,7 @@ public sealed partial class GameScene
         if (ImGui.MenuItem("Reset ALL Levels From Disc (every level back to the original)...")) _openResetAllConfirmPopup = true; // Amedo 2026-11-19
         ImGui.PopStyleColor();
         ImGui.Separator();
-        if (ImGui.MenuItem("Build...")) _showBuildWindow = true;
+        if (ImGui.MenuItem("Build...")) _windowChrome.Show("Build", ref _showBuildWindow); // Amedo 2026-12-11
         ImGui.EndDisabled();
         ImGui.Separator();
         if (ImGui.BeginMenu("Import")) { DrawImportMenu(); ImGui.EndMenu(); } // Amedo 2026-11-22
@@ -106,16 +106,16 @@ public sealed partial class GameScene
     {
         if (ImGui.MenuItem("Cube")) _pendingSpawn = true;
         ImGui.Separator();
-        if (ImGui.MenuItem("Crash (full, with scripts)...")) _showCrashPicker = true;
+        if (ImGui.MenuItem("Crash (full, with scripts)...")) _windowChrome.Show("##crashpicker", ref _showCrashPicker); // Amedo 2026-12-11
         if (ImGui.MenuItem("Object (full, from another level)..."))
         {
             _objectTransplantLevelFilter = "";
-            _showObjectTransplantLevelPicker = true;
+            _windowChrome.Show("##objtransplantlevel", ref _showObjectTransplantLevelPicker); // Amedo 2026-12-11
         }
         if (ImGui.MenuItem("Trigger (from another level)..."))
         {
             _triggerTransplantLevelFilter = "";
-            _showTriggerTransplantLevelPicker = true;
+            _windowChrome.Show("##trigtransplantlevel", ref _showTriggerTransplantLevelPicker); // Amedo 2026-12-11
         }
         ImGui.Separator();
         if (ImGui.MenuItem("Trigger")) AddTriggerHere(); // Amedo 2026-12-02
@@ -248,24 +248,30 @@ public sealed partial class GameScene
     {
         if (_workspace == Workspace.Scene)
         {
-            ImGui.MenuItem("Hierarchy", null, ref _showHierarchy);
-            ImGui.MenuItem("Inspector", null, ref _showInspector);
-            ImGui.MenuItem("Project", null, ref _showProject);
-            ImGui.MenuItem("Console", null, ref _showConsole);
-            ImGui.MenuItem("Behaviour", null, ref _showBehaviour);
+            _windowChrome.MenuItem("Hierarchy", ref _showHierarchy); // Amedo 2026-12-11
+            _windowChrome.MenuItem("Inspector", ref _showInspector); // Amedo 2026-12-11
+            _windowChrome.MenuItem("Project", ref _showProject); // Amedo 2026-12-11
+            _windowChrome.MenuItem("Console", ref _showConsole); // Amedo 2026-12-11
+            _windowChrome.MenuItem("Behaviour", ref _showBehaviour); // Amedo 2026-12-11
+        }
+        else if (_workspace == Workspace.Particles) // Amedo 2026-12-11
+        {
+            _windowChrome.MenuItem("Effects", ref _showFxEffects); // Amedo 2026-12-11
+            _windowChrome.MenuItem("Inspector", ref _showInspector); // Amedo 2026-12-11
+            _windowChrome.MenuItem("Curves", ref _showFxCurves); // Amedo 2026-12-11
         }
         else
         {
-            ImGui.MenuItem("Characters", null, ref _showAnimCharacters);
-            ImGui.MenuItem("Bones", null, ref _showAnimBones);
-            ImGui.MenuItem("Inspector", null, ref _showInspector);
-            ImGui.MenuItem("Timeline", null, ref _showAnimTimeline);
+            _windowChrome.MenuItem("Characters", ref _showAnimCharacters); // Amedo 2026-12-11
+            _windowChrome.MenuItem("Bones", ref _showAnimBones); // Amedo 2026-12-11
+            _windowChrome.MenuItem("Inspector", ref _showInspector); // Amedo 2026-12-11
+            _windowChrome.MenuItem("Timeline", ref _showAnimTimeline); // Amedo 2026-12-11
         }
         ImGui.Separator();
-        ImGui.MenuItem("Build", null, ref _showBuildWindow);
-        ImGui.MenuItem("Game Settings", null, ref _showGameSettings);
-        ImGui.MenuItem("UI Browser", null, ref _showUiBrowser);
-        ImGui.MenuItem("Default.rm2 Data", null, ref _showGlobalData);
+        _windowChrome.MenuItem("Build", ref _showBuildWindow); // Amedo 2026-12-11
+        _windowChrome.MenuItem("Game Settings", ref _showGameSettings); // Amedo 2026-12-11
+        _windowChrome.MenuItem("UI Browser", ref _showUiBrowser); // Amedo 2026-12-11
+        _windowChrome.MenuItem("Default.rm2 Data", ref _showGlobalData); // Amedo 2026-12-11
         ImGui.Separator();
         if (ImGui.MenuItem("Reset Layout")) ResetWorkspaceLayout();
     }
@@ -273,7 +279,7 @@ public sealed partial class GameScene
     // Amedo
     private void DrawHelpMenu()
     {
-        ImGui.MenuItem("Shortcuts", null, ref _showShortcuts);
-        ImGui.MenuItem("About", null, ref _showAbout);
+        _windowChrome.MenuItem("Shortcuts", ref _showShortcuts); // Amedo 2026-12-11
+        _windowChrome.MenuItem("About", ref _showAbout); // Amedo 2026-12-11
     }
 }

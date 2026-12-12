@@ -57,19 +57,23 @@ public sealed partial class GameScene
 			return false;
 		}
 		System.Numerics.Vector4 vector = System.Numerics.Vector4.Transform(new System.Numerics.Vector4(world, 1f), _camera.View * _camera.Projection);
-		if (vector.W <= 0f)
+		if (vector.W <= ViewNearW) // Amedo 2026-12-11
 		{
 			return false;
 		}
-		float num = vector.X / vector.W;
-		float num2 = vector.Y / vector.W;
-		if (num < -1f || num > 1f || num2 < -1f || num2 > 1f)
-		{
-			return false;
-		}
-		screen = ViewOrigin + new System.Numerics.Vector2((num + 1f) * 0.5f * (float)sw, (1f - num2) * 0.5f * (float)sh); // Amedo
+		screen = ClipToScreen(vector, sw, sh); // Amedo 2026-12-11
 		return true;
 	}
+
+	private const float ViewNearW = 0.01f; // Amedo 2026-12-11
+
+	// Amedo 2026-12-11
+	private static System.Numerics.Vector2 ClipToScreen(System.Numerics.Vector4 c, int sw, int sh) =>
+		ViewOrigin + new System.Numerics.Vector2((c.X / c.W + 1f) * 0.5f * sw, (1f - c.Y / c.W) * 0.5f * sh);
+
+	// Amedo 2026-12-11
+	private static void ClipToView(ImGuiNET.ImDrawListPtr dl) =>
+		dl.PushClipRect(ViewOrigin, ViewOrigin + new System.Numerics.Vector2(ViewW, ViewH), true);
 
 	private Entity? HitTestCameraIcons(System.Numerics.Vector2 mouse, int sw, int sh)
 	{

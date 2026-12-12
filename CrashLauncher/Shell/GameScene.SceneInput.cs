@@ -45,29 +45,22 @@ public sealed partial class GameScene : Scene
 		}
 	}
 
-	private void UpdateSceneMouse()
+	// Amedo 2026-12-11
+	private void SyncGizmoRenderers()
 	{
-		bool flag = Input.Mouse(MouseButton.Right);
-		bool flag2 = Input.Mouse(MouseButton.Left);
-		bool flag3 = flag2 && !_mouseWasDown;
-		bool flag4 = !flag2 && _mouseWasDown;
-		_mouseWasDown = flag2;
-		int width = ViewW; // Amedo
-		int height = ViewH;
-		System.Numerics.Vector2 mousePosition = Input.MousePosition;
-		bool flag5 = !flag && !ImGui.GetIO().WantCaptureMouse && !PlayFullView && MouseInView(mousePosition); // Amedo
 		if (_gizmoRenderer != null)
 		{
-			_gizmoRenderer.Visible = _selected != null && !flag && !_choosingDuplicateDirection && _gizmoMode == GizmoMode.Move && !PlayFullView; // Amedo 2026-09-28
+			_gizmoRenderer.Visible = _selected != null && !_choosingDuplicateDirection && _gizmoMode == GizmoMode.Move && !PlayFullView;
 			if (_selected != null)
 			{
 				_gizmoRenderer.GizmoPos = GizmoPivot();
 				_gizmoRenderer.GizmoScale = GizmoScale();
 			}
+			_gizmoRenderer.HotAxis = _gizmoDragging ? _gizmoAxis : _gizmoHover;
 		}
 		if (_dupGizmoRenderer != null)
 		{
-			_dupGizmoRenderer.Visible = _choosingDuplicateDirection && !flag;
+			_dupGizmoRenderer.Visible = _choosingDuplicateDirection;
 			if (_choosingDuplicateDirection)
 			{
 				_dupGizmoRenderer.GizmoPos = _dupGizmoPivot;
@@ -77,12 +70,12 @@ public sealed partial class GameScene : Scene
 		WorldLightingSettings worldLightingSettings = _selected?.Get<WorldLightingSettings>();
 		if (worldLightingSettings != null)
 		{
-			System.Numerics.Vector3 translation = _selected.Transform.World.Translation;
+			System.Numerics.Vector3 translation = _selected!.Transform.World.Translation;
 			float gizmoScale = GizmoScale() * 1.6f;
 			for (int i = 0; i < worldLightingSettings.ArrowRenderers.Count && i < worldLightingSettings.Directional.Count; i++)
 			{
 				GizmoRenderer gizmoRenderer = worldLightingSettings.ArrowRenderers[i];
-				gizmoRenderer.Visible = !flag && !PlayFullView; // Amedo 2026-09-28
+				gizmoRenderer.Visible = !PlayFullView;
 				gizmoRenderer.GizmoPos = translation;
 				gizmoRenderer.GizmoScale = gizmoScale;
 				gizmoRenderer.GizmoRot = RotationBetween(System.Numerics.Vector3.UnitX, worldLightingSettings.Directional[i].Direction);
@@ -97,6 +90,19 @@ public sealed partial class GameScene : Scene
 			}
 			_lastLightingSelected = null;
 		}
+	}
+
+	private void UpdateSceneMouse()
+	{
+		bool flag = Input.Mouse(MouseButton.Right);
+		bool flag2 = Input.Mouse(MouseButton.Left);
+		bool flag3 = flag2 && !_mouseWasDown;
+		bool flag4 = !flag2 && _mouseWasDown;
+		_mouseWasDown = flag2;
+		int width = ViewW; // Amedo
+		int height = ViewH;
+		System.Numerics.Vector2 mousePosition = Input.MousePosition;
+		bool flag5 = !flag && !ImGui.GetIO().WantCaptureMouse && !PlayFullView && MouseInView(mousePosition); // Amedo
 		_gizmoHover = ((!(_selected != null && flag5) || _choosingDuplicateDirection) ? (-1) : ((_gizmoMode == GizmoMode.Move) ? GetGizmoHoverAxis(mousePosition, width, height) : GetRotateHoverAxis(mousePosition, width, height)));
 		_dupGizmoHover = ((_choosingDuplicateDirection && flag5) ? GetDuplicateHoverDir(mousePosition, width, height) : (-1));
 		if (flag3 && flag5)
@@ -175,6 +181,7 @@ public sealed partial class GameScene : Scene
 				UpdateRotateDrag(mousePosition, width, height);
 			}
 		}
+		SyncGizmoRenderers(); // Amedo 2026-12-11
 		if (flag4)
 		{
 			if (_gizmoDragging)

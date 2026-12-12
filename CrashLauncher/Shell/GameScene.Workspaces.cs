@@ -1,5 +1,10 @@
+using CrashEngine.Core;
 using CrashEngine.Renderer;
 using ImGuiNET;
+using Silk.NET.OpenGL;
+using Twinsanity.TwinsanityInterchange.Common.Lights;
+using PS2AnyScenery = Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.SM2.PS2AnyScenery;
+using TwinVec4 = Twinsanity.TwinsanityInterchange.Common.Vector4;
 using System.Numerics;
 
 namespace CrashLauncher;
@@ -7,9 +12,9 @@ namespace CrashLauncher;
 // Amedo 2026-10-04
 public sealed partial class GameScene
 {
-	private enum Workspace { Scene, Animation }
+	private enum Workspace { Scene, Animation, Particles }
 
-	private static readonly Workspace[] Workspaces = { Workspace.Scene, Workspace.Animation };
+	private static readonly Workspace[] Workspaces = { Workspace.Scene, Workspace.Animation, Workspace.Particles }; // Amedo 2026-12-11
 	private Workspace _workspace = Workspace.Scene;
 	private Workspace? _pendingWorkspace;
 	private bool _pendingWorkspaceReset;
@@ -64,7 +69,52 @@ DockSpace       ID=0x50DE06D3 Window=0x5B220BC7 Pos=0,32 Size=1920,977 Split=Y
   DockNode      ID=0x00000022 Parent=0x50DE06D3 SizeRef=1920,275
 ";
 
-	private static string DefaultLayoutOf(Workspace ws) => ws == Workspace.Animation ? AnimationDockLayout : DefaultDockLayout;
+	// Amedo 2026-12-11
+	private const string ParticlesDockLayout =
+@"[Window][##dockhost]
+Pos=0,32
+Size=1920,977
+Collapsed=0
+
+[Window][##topbar]
+Pos=0,0
+Size=1920,32
+Collapsed=0
+
+[Window][Effects##fx]
+Pos=0,32
+Size=325,700
+Collapsed=0
+DockId=0x00000023,0
+
+[Window][Inspector##panel]
+Pos=1505,32
+Size=415,700
+Collapsed=0
+DockId=0x00000028,0
+
+[Window][Curves##fx]
+Pos=0,734
+Size=1920,275
+Collapsed=0
+DockId=0x00000022,0
+
+[Docking][Data]
+DockSpace       ID=0x50DE06D3 Window=0x5B220BC7 Pos=0,32 Size=1920,977 Split=Y
+  DockNode      ID=0x00000021 Parent=0x50DE06D3 SizeRef=1920,700 Split=X
+    DockNode    ID=0x00000023 Parent=0x00000021 SizeRef=325,700
+    DockNode    ID=0x00000024 Parent=0x00000021 SizeRef=1593,700 Split=X
+      DockNode  ID=0x00000027 Parent=0x00000024 SizeRef=1176,700 CentralNode=1
+      DockNode  ID=0x00000028 Parent=0x00000024 SizeRef=415,700
+  DockNode      ID=0x00000022 Parent=0x50DE06D3 SizeRef=1920,275
+";
+
+	private static string DefaultLayoutOf(Workspace ws) => ws switch // Amedo 2026-12-11
+	{
+		Workspace.Animation => AnimationDockLayout,
+		Workspace.Particles => ParticlesDockLayout,
+		_ => DefaultDockLayout,
+	};
 
 	// Amedo
 	private static string MigrateLayout(string ini) => ini
@@ -91,7 +141,7 @@ DockSpace       ID=0x50DE06D3 Window=0x5B220BC7 Pos=0,32 Size=1920,977 Split=Y
 	{
 		if (!_defaultLayoutApplied)
 		{
-			if (_stageSkyHidden) { RenderPipeline.SkydomeOverride = _stageSkyBackup; _stageSkyHidden = false; }
+			LeaveStageBackdrop(); // Amedo 2026-12-11
 			ImGui.LoadIniSettingsFromMemory(LayoutOf(_workspace));
 			_defaultLayoutApplied = true;
 			_savedWorkspaceLayout = null;
@@ -108,10 +158,12 @@ DockSpace       ID=0x50DE06D3 Window=0x5B220BC7 Pos=0,32 Size=1920,977 Split=Y
 		{
 			StoreWorkspaceLayout(force: true);
 			if (_workspace == Workspace.Animation) LeaveAnimationStage();
+			if (_workspace == Workspace.Particles) LeaveParticleStage(); // Amedo 2026-12-11
 			_workspace = next;
 			ImGui.LoadIniSettingsFromMemory(LayoutOf(next));
 			_savedWorkspaceLayout = null;
 			if (next == Workspace.Animation) EnterAnimationStage();
+			if (next == Workspace.Particles) EnterParticleStage(); // Amedo 2026-12-11
 		}
 		_pendingWorkspace = null;
 		if (++_workspaceSaveTick >= 120)
@@ -135,8 +187,104 @@ DockSpace       ID=0x50DE06D3 Window=0x5B220BC7 Pos=0,32 Size=1920,977 Split=Y
 
 	private void ShowAllPanels()
 	{
-		_showHierarchy = _showInspector = _showProject = _showConsole = true;
-		_showAnimCharacters = _showAnimBones = _showAnimTimeline = true;
+		_windowChrome.Show("Hierarchy", ref _showHierarchy); // Amedo 2026-12-11
+		_windowChrome.Show("Inspector", ref _showInspector); // Amedo 2026-12-11
+		_windowChrome.Show("Project", ref _showProject); // Amedo 2026-12-11
+		_windowChrome.Show("Console", ref _showConsole); // Amedo 2026-12-11
+		_windowChrome.Show("Characters", ref _showAnimCharacters); // Amedo 2026-12-11
+		_windowChrome.Show("Bones", ref _showAnimBones); // Amedo 2026-12-11
+		_windowChrome.Show("Timeline", ref _showAnimTimeline); // Amedo 2026-12-11
+		_windowChrome.Show("Effects", ref _showFxEffects); // Amedo 2026-12-11
+		_windowChrome.Show("Curves", ref _showFxCurves); // Amedo 2026-12-11
+	}
+
+	private static readonly Vector3 StageBackdrop = new(0.239f, 0.239f, 0.239f); // Amedo 2026-12-11
+	private static readonly PS2AnyScenery StageLights = BuildStageLights(); // Amedo 2026-12-11
+
+	// Amedo 2026-12-11
+	private static PS2AnyScenery BuildStageLights()
+	{
+		var s = new PS2AnyScenery { HasLighting = true };
+		s.AmbientLights.Add(new AmbientLight { Radius = 1.1f, Color = new TwinVec4(1f, 1f, 1f, 1f) });
+		s.DirectionalLights.Add(StageLight(1.2f, GameMath.Normalize(new Vector3(0.4f, 0.8f, 0.45f))));
+		s.DirectionalLights.Add(StageLight(0.5f, GameMath.Normalize(new Vector3(-0.5f, 0.3f, -0.6f))));
+		return s;
+	}
+
+	private static DirectionalLight StageLight(float strength, Vector3 toLight) => new()
+	{
+		Radius = strength,
+		Color = new TwinVec4(1f, 1f, 1f, 1f),
+		UnkVec3 = new TwinVec4(toLight.X, toLight.Y, toLight.Z, 0f),
+	};
+	private static bool _stageSkyHidden;
+	private static IReadOnlyList<(GpuMesh Mesh, Material Mat)>? _stageSkyBackup;
+	private static (int? Fog, Vector3 Color)? _stageFogBackup; // Amedo 2026-12-11
+
+	// Amedo 2026-12-11
+	private sealed class StageGrid : Component
+	{
+		private const int Extent = 40;
+		private GpuMesh? _mesh;
+
+		public override void OnLoad()
+		{
+			var verts = new List<GpuMesh.Vertex>();
+			var minor = new Vector4(0.275f, 0.275f, 0.275f, 1f);
+			var major = new Vector4(0.33f, 0.33f, 0.33f, 1f);
+			var axisX = new Vector4(0.72f, 0.24f, 0.29f, 1f);
+			var axisZ = new Vector4(0.42f, 0.62f, 0.16f, 1f);
+			for (int i = -Extent; i <= Extent; i++)
+			{
+				if (i == 0) continue;
+				var col = i % 5 == 0 ? major : minor;
+				verts.Add(V(new Vector3(-Extent, 0f, i), col));
+				verts.Add(V(new Vector3(Extent, 0f, i), col));
+				verts.Add(V(new Vector3(i, 0f, -Extent), col));
+				verts.Add(V(new Vector3(i, 0f, Extent), col));
+			}
+			verts.Add(V(new Vector3(-Extent, 0f, 0f), axisX));
+			verts.Add(V(new Vector3(Extent, 0f, 0f), axisX));
+			verts.Add(V(new Vector3(0f, 0f, -Extent), axisZ));
+			verts.Add(V(new Vector3(0f, 0f, Extent), axisZ));
+			_mesh = new GpuMesh(Engine.Instance.GL, verts.ToArray(), PrimitiveType.Lines);
+		}
+
+		public override void OnRender(GL gl)
+		{
+			if (_mesh is null || RenderPipeline.Instance is not { } pipeline) return;
+			Material.ApplyVertexColorsOnly(pipeline.Shader, Matrix4x4.CreateTranslation(Transform.World.Translation)); // Amedo 2026-11-15
+			GlState.Culling(gl, false);
+			_mesh.Draw(gl);
+		}
+
+		public override void OnDestroy() => _mesh?.Dispose();
+
+		private static GpuMesh.Vertex V(Vector3 p, Vector4 c) => new() { Position = p, Normal = Vector3.UnitY, UV = Vector2.Zero, Color = c };
+	}
+
+	// Amedo 2026-12-11
+	private static void EnterStageBackdrop()
+	{
+		if (_stageSkyHidden) return;
+		_stageSkyBackup = RenderPipeline.SkydomeOverride;
+		RenderPipeline.SkydomeOverride = Array.Empty<(GpuMesh, Material)>();
+		_stageSkyHidden = true;
+		if (RenderPipeline.Instance is not { } rp) return;
+		_stageFogBackup = (rp.FogOverride, rp.FogOverrideColor);
+		rp.FogOverride = -1;
+		rp.FogOverrideColor = StageBackdrop;
+	}
+
+	// Amedo 2026-12-11
+	private static void LeaveStageBackdrop()
+	{
+		if (!_stageSkyHidden) return;
+		RenderPipeline.SkydomeOverride = _stageSkyBackup;
+		_stageSkyHidden = false;
+		_stageSkyBackup = null;
+		if (_stageFogBackup is { } fog && RenderPipeline.Instance is { } rp) (rp.FogOverride, rp.FogOverrideColor) = fog;
+		_stageFogBackup = null;
 	}
 
 	private const float WorkspaceTabHeight = 24f;
@@ -213,6 +361,14 @@ DockSpace       ID=0x50DE06D3 Window=0x5B220BC7 Pos=0,32 Size=1920,977 Split=Y
 				dl.AddLine(c + new Vector2(i * 2.5f - 1f, -5f), c + new Vector2(i * 2.5f + 1f, 5f), color, 1.2f);
 				dl.AddLine(c + new Vector2(-5f, i * 2.5f), c + new Vector2(5f, i * 2.5f), color, 1.2f);
 			}
+			return;
+		}
+		if (ws == Workspace.Particles) // Amedo 2026-12-11
+		{
+			dl.AddCircleFilled(c + new Vector2(-2f, 1f), 2.6f, color);
+			dl.AddCircleFilled(c + new Vector2(3.5f, -3.5f), 1.6f, color);
+			dl.AddCircleFilled(c + new Vector2(3f, 4f), 1.2f, color);
+			dl.AddCircleFilled(c + new Vector2(-5f, -4.5f), 1f, color);
 			return;
 		}
 		dl.AddLine(c + new Vector2(-5f, 4f), c + new Vector2(-5f, -4f), color, 1.2f);

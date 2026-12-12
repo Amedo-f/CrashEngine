@@ -144,6 +144,7 @@ public sealed partial class GameScene
         var center = _selected.Transform.World.Translation;
         int sw = ViewW, sh = ViewH; // Amedo
         var dl = ImGui.GetBackgroundDrawList();
+        ClipToView(dl); // Amedo 2026-12-11
         uint ringColor = ImGui.ColorConvertFloat4ToU32(color);
         foreach (var axis in new[] { System.Numerics.Vector3.UnitX, System.Numerics.Vector3.UnitY, System.Numerics.Vector3.UnitZ })
         {
@@ -156,6 +157,7 @@ public sealed partial class GameScene
                 prev = sp;
             }
         }
+        dl.PopClipRect(); // Amedo 2026-12-11
     }
 
     // Amedo

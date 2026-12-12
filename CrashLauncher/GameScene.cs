@@ -41,7 +41,7 @@ public sealed partial class GameScene : Scene
     private Texture2D? _moveIconTexture;
     private GpuMesh? _quadMesh;
     private GpuMesh? _boxZoneMesh;
-    private GpuMesh? _gizmoMesh;
+    private GpuMesh[]? _gizmoAxisMeshes, _gizmoHotAxisMeshes; // Amedo 2026-12-11
     private GizmoRenderer? _gizmoRenderer;
     private WorldLightingSettings? _lastLightingSelected;
     private readonly List<CubeEntry> _cubes = new List<CubeEntry>();
@@ -147,7 +147,8 @@ public sealed partial class GameScene : Scene
 			_cameraIconTexture = Texture2D.FromFile(gL, Path.Combine(AppContext.BaseDirectory, "Assets", "Icons", "camera_marker.png"));
 			_rotateIconTexture = Texture2D.FromFile(gL, Path.Combine(AppContext.BaseDirectory, "Assets", "Icons", "sync-icon-128.png"));
 			_moveIconTexture = Texture2D.FromFile(gL, Path.Combine(AppContext.BaseDirectory, "Assets", "Icons", "move-icon-512.png"));
-			_gizmoMesh = BuildGizmoMesh(gL);
+			_gizmoAxisMeshes = BuildGizmoAxisMeshes(gL); // Amedo 2026-12-11
+			_gizmoHotAxisMeshes = BuildGizmoAxisMeshes(gL, hot: true); // Amedo 2026-12-11
 			_dupGizmoMesh = BuildDuplicateGizmoMesh(gL);
 			Entity entity = new Entity("RenderPipeline");
 			RenderPipeline renderPipeline = entity.Add(new RenderPipeline());
@@ -164,7 +165,8 @@ public sealed partial class GameScene : Scene
 			Entity entity4 = new Entity("__Gizmo");
 			_gizmoRenderer = entity4.Add(new GizmoRenderer
 			{
-				Mesh = _gizmoMesh
+				AxisMeshes = _gizmoAxisMeshes, // Amedo 2026-12-11
+				HotAxisMeshes = _gizmoHotAxisMeshes // Amedo 2026-12-11
 			});
 			AddRoot(entity4);
 			Entity entity5 = new Entity("__DuplicateGizmo");
@@ -217,6 +219,11 @@ public sealed partial class GameScene : Scene
 		if (_workspace == Workspace.Animation) // Amedo 2026-10-04
 		{
 			UpdateAnimationWorkspace();
+			return;
+		}
+		if (_workspace == Workspace.Particles) // Amedo 2026-12-11
+		{
+			UpdateParticleWorkspace();
 			return;
 		}
 		UpdateEscapeAndGlueKeys();
@@ -378,6 +385,7 @@ public sealed partial class GameScene : Scene
 		DrawWorkspaceTabs(); // Amedo 2026-10-26
 		if (_simulation is { } sim) DrawSimulationScreen(sim); // Amedo 2026-10-26
 		DrawSimulatorOverlay(); // Amedo 2026-10-26
+		ClipToView(ImGui.GetBackgroundDrawList()); // Amedo 2026-12-11
 		DrawHierarchyPanel(y);
 		DrawInspectorPanel(width, y);
 
@@ -389,10 +397,12 @@ public sealed partial class GameScene : Scene
 		DrawAssetsPanel();
 		DrawBehaviourTab(); // Amedo 2026-09-25
 		}
-		else DrawAnimationWorkspace();
+		else if (_workspace == Workspace.Animation) DrawAnimationWorkspace(); // Amedo 2026-12-11
+		else DrawParticleWorkspace(); // Amedo 2026-12-11
 		DrawViewGizmo(); // Amedo 2026-10-04
-		DrawGizmoModeButtons(); // Amedo
+		if (_workspace != Workspace.Particles) DrawGizmoModeButtons(); // Amedo 2026-12-11
 		DrawCollisionOutlines(); // Amedo 2026-11-19
+		ImGui.GetBackgroundDrawList().PopClipRect(); // Amedo 2026-12-11
 		_windowChrome.DrawEffects();
 	}
 }

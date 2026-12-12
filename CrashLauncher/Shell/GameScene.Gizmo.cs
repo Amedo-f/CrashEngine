@@ -22,17 +22,36 @@ public sealed partial class GameScene : Scene
 
 		public bool Visible { get; set; } = false;
 
+		public GpuMesh[]? AxisMeshes { get; set; } // Amedo 2026-12-11
+
+		public GpuMesh[]? HotAxisMeshes { get; set; } // Amedo 2026-12-11
+
+		public int HotAxis { get; set; } = -1; // Amedo 2026-12-11
+
 		public override bool IsOverlay => true; // Amedo 2026-10-02
 
 		public override void OnRender(GL gl)
 		{
-			if (Visible && Mesh != null)
+			if (!Visible) return; // Amedo 2026-12-11
+			if (AxisMeshes is { } axes) // Amedo 2026-12-11
 			{
+				for (int k = 0; k < axes.Length; k++)
+				{
+					bool hot = k == HotAxis;
+					DrawPart(gl, hot && HotAxisMeshes is { } lit ? lit[k] : axes[k], hot ? GizmoHotScale : 1f);
+				}
+				return;
+			}
+			if (Mesh != null) DrawPart(gl, Mesh, 1f);
+		}
+
+		private void DrawPart(GL gl, GpuMesh mesh, float grow) // Amedo 2026-12-11
+		{
 				RenderPipeline instance = RenderPipeline.Instance;
-				if (instance != null)
+				if (instance == null) return; // Amedo 2026-12-11
 				{
 					TwinShaderProgram shader = instance.Shader;
-					Matrix4x4 m = Matrix4x4.CreateScale(GizmoScale) * (GizmoBasis ?? Matrix4x4.CreateFromQuaternion(GizmoRot)) * Matrix4x4.CreateTranslation(GizmoPos); // Amedo 2026-10-04
+					Matrix4x4 m = Matrix4x4.CreateScale(GizmoScale * grow) * (GizmoBasis ?? Matrix4x4.CreateFromQuaternion(GizmoRot)) * Matrix4x4.CreateTranslation(GizmoPos); // Amedo 2026-12-11
 					shader.Set("StartModel", m);
 					shader.Set("twin_material.use_texture", 0f);
 					shader.Set("twin_material.double_color", 1f);
@@ -49,10 +68,9 @@ public sealed partial class GameScene : Scene
 					shader.Set("twin_material.select_pulse", 1f);
 					CrashEngine.Renderer.GlState.Culling(gl, false); // Amedo 2026-10-01
 					CrashEngine.Renderer.GlState.DepthFunc(gl, DepthFunction.Always);
-					Mesh.Draw(gl);
+					mesh.Draw(gl); // Amedo 2026-12-11
 					CrashEngine.Renderer.GlState.DepthFunc(gl, DepthFunction.Lequal);
 				}
-			}
 		}
 	}
 
@@ -82,19 +100,21 @@ public sealed partial class GameScene : Scene
         if (_selected is null) return -1;
         var   gPos = GizmoPivot();
         float tipW = TipLen * GizmoScale();
-        var tips = new[]
+        if (!WorldToScreen(gPos, sw, sh, out var origin)) return -1; // Amedo 2026-12-11
+        int best = -1;
+        float bestDistance = GizmoAxisPickPx;
+        for (int i = 0; i < 3; i++) // Amedo 2026-12-11
         {
-            gPos + new Vector3(tipW, 0,    0),
-            gPos + new Vector3(0,    tipW, 0),
-            gPos + new Vector3(0,    0,    tipW),
-        };
-        for (int i = 0; i < 3; i++)
-        {
-            if (!WorldToScreen(tips[i], sw, sh, out var sp)) continue;
-            if (Vector2.Distance(sp, mousePos) < 18f) return i;
+            var tip = gPos;
+            tip[i] += tipW;
+            if (!WorldToScreen(tip, sw, sh, out var sp)) continue;
+            float d = DistancePointToSegment(mousePos, origin, sp);
+            if (d < bestDistance) { bestDistance = d; best = i; }
         }
-        return -1;
+        return best;
     }
+
+    private const float GizmoAxisPickPx = 9f, GizmoHotScale = 1.05f, GizmoHotLighten = 0.25f; // Amedo 2026-12-11
 
     private int GetDuplicateHoverDir(Vector2 mousePos, int sw, int sh)
     {
@@ -285,16 +305,23 @@ public sealed partial class GameScene : Scene
         Quaternion.CreateFromRotationMatrix(
             Matrix4x4.CreateRotationX(eulerRad.X) * Matrix4x4.CreateRotationY(eulerRad.Y) * Matrix4x4.CreateRotationZ(eulerRad.Z));
 
-    private static GpuMesh BuildGizmoMesh(GL gl)
+    // Amedo 2026-12-11
+    private static GpuMesh[] BuildGizmoAxisMeshes(GL gl, bool hot = false)
     {
-        var v = new List<GpuMesh.Vertex>();
-        AppendArrow(v, Quaternion.Identity,
-                    new Vector4(1f, 0.2f, 0.2f, 1f));
-        AppendArrow(v, Quaternion.CreateFromAxisAngle(Vector3.UnitZ,  MathF.PI / 2f),
-                    new Vector4(0.2f, 1f, 0.2f, 1f));
-        AppendArrow(v, Quaternion.CreateFromAxisAngle(Vector3.UnitY, -MathF.PI / 2f),
-                    new Vector4(0.2f, 0.2f, 1f, 1f));
-        return new GpuMesh(gl, v.ToArray(), PrimitiveType.Triangles);
+        (Quaternion Rot, Vector4 Color)[] axes =
+        {
+            (Quaternion.Identity, new Vector4(1f, 0.2f, 0.2f, 1f)),
+            (Quaternion.CreateFromAxisAngle(Vector3.UnitZ,  MathF.PI / 2f), new Vector4(0.2f, 1f, 0.2f, 1f)),
+            (Quaternion.CreateFromAxisAngle(Vector3.UnitY, -MathF.PI / 2f), new Vector4(0.2f, 0.2f, 1f, 1f)),
+        };
+        var meshes = new GpuMesh[axes.Length];
+        for (int k = 0; k < axes.Length; k++)
+        {
+            var v = new List<GpuMesh.Vertex>();
+            AppendArrow(v, axes[k].Rot, hot ? Vector4.Lerp(axes[k].Color, Vector4.One, GizmoHotLighten) : axes[k].Color);
+            meshes[k] = new GpuMesh(gl, v.ToArray(), PrimitiveType.Triangles);
+        }
+        return meshes;
     }
 
     private static GpuMesh BuildDuplicateGizmoMesh(GL gl)

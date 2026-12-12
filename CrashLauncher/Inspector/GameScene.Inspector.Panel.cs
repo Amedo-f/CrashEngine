@@ -17,6 +17,7 @@ public sealed partial class GameScene : Scene
 		if (!_windowChrome.Begin("Inspector##panel", ref _showInspector)) { CommitInspectorEdit(); return; }
 		if (_workspace == Workspace.Scene) InspectorUndoFrame(_selected); // Amedo
 		if (_workspace == Workspace.Animation) DrawAnimationInspector(); // Amedo 2026-10-04
+		else if (_workspace == Workspace.Particles) DrawParticleInspector(); // Amedo 2026-12-11
 		else if (_selected != null)
 		{
 			ImGui.PushID(_selected.GetHashCode());

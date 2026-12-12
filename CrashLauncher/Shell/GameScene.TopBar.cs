@@ -39,7 +39,8 @@ public sealed partial class GameScene : Scene
 		}
 		ImGui.SameLine((float)width - 430f);
 		bool animUndo = _workspace == Workspace.Animation; // Amedo 2026-10-04
-		ImGui.BeginDisabled(animUndo ? !_animUndo.CanUndo : !_undoStack.CanUndo); // Amedo 2026-10-04
+		bool noUndo = _workspace == Workspace.Particles; // Amedo 2026-12-11
+		ImGui.BeginDisabled(noUndo || (animUndo ? !_animUndo.CanUndo : !_undoStack.CanUndo)); // Amedo 2026-12-11
 		if (ImGui.SmallButton("Undo"))
 		{
 			if (animUndo) AnimUndo(); // Amedo 2026-10-04
@@ -47,7 +48,7 @@ public sealed partial class GameScene : Scene
 		}
 		ImGui.EndDisabled();
 		ImGui.SameLine();
-		ImGui.BeginDisabled(animUndo ? !_animUndo.CanRedo : !_undoStack.CanRedo); // Amedo 2026-10-04
+		ImGui.BeginDisabled(noUndo || (animUndo ? !_animUndo.CanRedo : !_undoStack.CanRedo)); // Amedo 2026-12-11
 		if (ImGui.SmallButton("Redo"))
 		{
 			if (animUndo) AnimRedo(); // Amedo 2026-10-04

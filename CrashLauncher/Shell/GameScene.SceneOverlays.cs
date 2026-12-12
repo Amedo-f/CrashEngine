@@ -10,33 +10,6 @@ public sealed partial class GameScene : Scene
 		// Amedo 2026-09-21
 		bool blockingUi = ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopup);
 
-		if (_workspace == Workspace.Scene && !blockingUi && _selected != null && _camera != null && !_choosingDuplicateDirection && _gizmoMode == GizmoMode.Move)
-		{
-			System.Numerics.Vector3 vector = GizmoPivot();
-			float num = 2.25f * GizmoScale();
-			System.Numerics.Vector3[] array = new System.Numerics.Vector3[3]
-			{
-				vector + new System.Numerics.Vector3(num, 0f, 0f),
-				vector + new System.Numerics.Vector3(0f, num, 0f),
-				vector + new System.Numerics.Vector3(0f, 0f, num)
-			};
-			uint[] array2 = new uint[3] { 4282401023u, 4282449728u, 4294918208u };
-			uint[] array3 = new uint[3] { 1614823679u, 1614872384u, 1627340864u };
-			ImDrawListPtr foregroundDrawList = ImGui.GetBackgroundDrawList();
-			if (WorldToScreen(vector, ViewW, ViewH, out var screen))
-			{
-				for (int i = 0; i < 3; i++)
-				{
-					if (WorldToScreen(array[i], ViewW, ViewH, out var screen2))
-					{
-						foregroundDrawList.AddLine(screen, screen2, array3[i], 1.5f);
-						float num2 = ((_gizmoHover == i || (_gizmoDragging && _gizmoAxis == i)) ? 11f : 7f);
-						foregroundDrawList.AddCircleFilled(screen2, num2, array2[i]);
-						foregroundDrawList.AddCircle(screen2, num2 + 1.5f, 4278190080u, 12, 1.5f);
-					}
-				}
-			}
-		}
 		if (_workspace == Workspace.Scene && !blockingUi && _selected != null && _camera != null && !_choosingDuplicateDirection && _gizmoMode == GizmoMode.Rotate)
 		{
 			System.Numerics.Vector3 vector2 = GizmoPivot();

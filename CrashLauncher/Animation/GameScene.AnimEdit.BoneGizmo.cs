@@ -15,8 +15,9 @@ public sealed partial class GameScene
 	private GizmoDrag? _gizmoDrag;
 	private GizmoRenderer? _boneGizmoRenderer;
 	private Quaternion _gizmoAdd = Quaternion.Identity;
+	private bool _boneGizmoGlobal = true; // Amedo 2026-12-11
 
-	private const float GizmoRingPickPx = 10f, GizmoTipPickPx = 18f, GizmoShaftPickPx = 6f;
+	private const float GizmoRingPickPx = 10f; // Amedo 2026-12-11
 	private const int RingSegments = 48;
 	private static readonly float GizmoScreenScale = 0.055f / (2f * MathF.Tan(MathF.PI / 6f));
 	private readonly Vector3[] _gizmoDirs = new Vector3[4];
@@ -76,15 +77,24 @@ public sealed partial class GameScene
 			if (_workspace != Workspace.Animation && ImGui.IsItemHovered()) ImGui.SetTooltip(label);
 			if (clicked) _gizmoMode = mode;
 		}
+		if (_workspace == Workspace.Animation) // Amedo 2026-12-11
+		{
+			ImGui.BeginDisabled(_gizmoDrag is not null);
+			if (ImGui.Button(_boneGizmoGlobal ? "Global##gizmospace" : "Local##gizmospace", new Vector2(icon + 8f, 0f))) _boneGizmoGlobal = !_boneGizmoGlobal;
+			ImGui.EndDisabled();
+			if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+				ImGui.SetTooltip(_boneGizmoGlobal ? "Gizmo axes stay on the world X / Y / Z. Click for Local (turns with the bone)."
+				                                  : "Gizmo axes turn with the bone (its own channels). Click for Global (world X / Y / Z).");
+		}
 		ImGui.PopStyleVar();
 		ImGui.End();
 	}
 
 	private GizmoRenderer? BoneGizmoRenderer()
 	{
-		if (_animStage is null || _gizmoMesh is null) return null;
+		if (_animStage is null || _gizmoAxisMeshes is null) return null; // Amedo 2026-12-11
 		if (_boneGizmoRenderer is null || _boneGizmoRenderer.Entity != _animStage)
-			_boneGizmoRenderer = _animStage.Add(new GizmoRenderer { Mesh = _gizmoMesh });
+			_boneGizmoRenderer = _animStage.Add(new GizmoRenderer { AxisMeshes = _gizmoAxisMeshes, HotAxisMeshes = _gizmoHotAxisMeshes }); // Amedo 2026-12-11
 		return _boneGizmoRenderer;
 	}
 
@@ -106,6 +116,15 @@ public sealed partial class GameScene
 		_gizmoAdd = a.JointSettings[joint].UseAdditionalRotation
 			? Quaternion.Normalize(new Quaternion(j.AdditionalAnimationRotation.X, j.AdditionalAnimationRotation.Y, j.AdditionalAnimationRotation.Z, j.AdditionalAnimationRotation.W))
 			: Quaternion.Identity;
+		_gizmoDirs[3] = _camera.Forward;
+		if (_boneGizmoGlobal) // Amedo 2026-12-11
+		{
+			_gizmoDirs[0] = Vector3.UnitX;
+			_gizmoDirs[1] = Vector3.UnitY;
+			_gizmoDirs[2] = Vector3.UnitZ;
+			_gizmoScales[0] = _gizmoScales[1] = _gizmoScales[2] = 1f;
+			return true;
+		}
 		Vector3 x = Vector3.UnitX, y = Vector3.UnitY, z = Vector3.UnitZ;
 		if (_gizmoMode == GizmoMode.Rotate)
 		{
@@ -122,7 +141,6 @@ public sealed partial class GameScene
 			_gizmoScales[k] = w.Length();
 			_gizmoDirs[k] = _gizmoScales[k] > 1e-6f ? w / _gizmoScales[k] : Vector3.UnitY;
 		}
-		_gizmoDirs[3] = _camera.Forward;
 		return true;
 	}
 
@@ -160,20 +178,16 @@ public sealed partial class GameScene
 				renderer.GizmoPos = o;
 				renderer.GizmoScale = len / TipLen;
 				renderer.GizmoBasis = new Matrix4x4(d0.X, d0.Y, d0.Z, 0f, d1.X, d1.Y, d1.Z, 0f, d2.X, d2.Y, d2.Z, 0f, 0f, 0f, 0f, 1f);
+				renderer.HotAxis = hot; // Amedo 2026-12-11
 			}
 			for (int k = 0; k < 3; k++)
 			{
 				_gizmoTips[k] = c;
 				if (!WorldToScreen(o + _gizmoDirs[k] * len, sw, sh, out var tip)) continue;
 				_gizmoTips[k] = tip;
-				dl.AddLine(c, tip, GizmoFaint[k], 1.5f);
-				float r = k == hot ? 11f : 7f;
-				dl.AddCircleFilled(tip, r, GizmoSolid[k]);
-				dl.AddCircle(tip, r + 1.5f, 4278190080u, 12, 1.5f);
 				if (!canHover) continue;
-				float dTip = Vector2.Distance(mouse, tip), dShaft = SegmentDistance(mouse, c, tip);
-				float score = dTip < GizmoTipPickPx ? dTip : dShaft < GizmoShaftPickPx ? GizmoTipPickPx + dShaft : float.MaxValue;
-				if (score < best)
+				float score = SegmentDistance(mouse, c, tip); // Amedo 2026-12-11
+				if (score < GizmoAxisPickPx && score < best)
 				{
 					best = score;
 					_boneGizmoHover = k;
@@ -237,7 +251,8 @@ public sealed partial class GameScene
 		if (EditableAnim(g) is not { } clone) return;
 		var a = clone.MainAnimation;
 		bool move = _gizmoMode == GizmoMode.Move;
-		int[] chans = move ? new[] { axis } : axis == 3 ? new[] { 3, 4, 5 } : new[] { 3 + axis };
+		bool spread = _boneGizmoGlobal || axis == 3; // Amedo 2026-12-11
+		int[] chans = move ? (_boneGizmoGlobal ? new[] { 0, 1, 2 } : new[] { axis }) : spread ? new[] { 3, 4, 5 } : new[] { 3 + axis }; // Amedo 2026-12-11
 		var start = new int[chans.Length];
 		for (int i = 0; i < chans.Length; i++) start[i] = Channel(a, _animJoint, chans[i]).Values[frame];
 		var d = new GizmoDrag
@@ -255,12 +270,14 @@ public sealed partial class GameScene
 			RingPx = MathF.Max(len / MathF.Max(wpp, 1e-9f), 1f),
 		};
 		float detSign = parent.GetDeterminant() < 0f ? -1f : 1f;
+		Matrix4x4.Invert(parent, out var toParent); // Amedo 2026-12-11
 		if (move)
 		{
 			var screen = _gizmoTips[axis] - c;
 			float px = MathF.Max(screen.Length(), 1f);
 			d.Tangent = screen / px;
 			d.UnitsPerPixel = len / px / MathF.Max(_gizmoScales[axis], 1e-6f);
+			if (_boneGizmoGlobal) d.AxisParent = Vector3.TransformNormal(_gizmoDirs[axis], toParent); // Amedo 2026-12-11
 		}
 		else
 		{
@@ -276,11 +293,10 @@ public sealed partial class GameScene
 				d.Sign = detSign;
 				d.Tangent = _gizmoTangents[axis];
 			}
-			if (axis == 3)
+			if (spread) // Amedo 2026-12-11
 			{
-				Matrix4x4.Invert(parent, out var inv);
 				const float rawToRad = MathF.Tau / RotTurnRaw;
-				d.AxisParent = Vector3.Normalize(Vector3.TransformNormal(_gizmoDirs[3], inv));
+				d.AxisParent = Vector3.Normalize(Vector3.TransformNormal(_gizmoDirs[axis], toParent)); // Amedo 2026-12-11
 				d.Add = _gizmoAdd;
 				d.LastEuler = new Vector3(start[0], start[1], start[2]) * rawToRad;
 				d.Rot0 = _gizmoAdd * MeshDecoder.GameEulerToQuaternion(d.LastEuler.X, d.LastEuler.Y, d.LastEuler.Z);
@@ -306,12 +322,14 @@ public sealed partial class GameScene
 		}
 		bool snap = ImGui.GetIO().KeyCtrl;
 		Span<int> want = stackalloc int[3];
-		float deg = 0f;
+		float deg = 0f, moved = 0f;
 		if (d.Channels[0] < 3)
 		{
 			float value = Vector2.Dot(mouse - d.StartMouse, d.Tangent) * d.UnitsPerPixel;
 			if (snap) value = MathF.Round(value / 0.05f) * 0.05f;
-			want[0] = d.StartRaw[0] + ValueToRaw(value, d.Channels[0]);
+			moved = value;
+			if (d.Channels.Length == 1) want[0] = d.StartRaw[0] + ValueToRaw(value, d.Channels[0]);
+			else for (int i = 0; i < 3; i++) want[i] = d.StartRaw[i] + ValueToRaw(d.AxisParent[i] * value, d.Channels[i]); // Amedo 2026-12-11
 		}
 		else
 		{
@@ -330,7 +348,7 @@ public sealed partial class GameScene
 			}
 			deg = d.Angle * d.Sign * 180f / MathF.PI;
 			if (snap) deg = MathF.Round(deg / 5f) * 5f;
-			if (d.Axis < 3) want[0] = d.StartRaw[0] + ValueToRaw(deg, d.Channels[0]);
+			if (d.Channels.Length == 1) want[0] = d.StartRaw[0] + ValueToRaw(deg, d.Channels[0]); // Amedo 2026-12-11
 			else
 			{
 				var q = Quaternion.CreateFromAxisAngle(d.AxisParent, deg * MathF.PI / 180f) * d.Rot0;
@@ -347,8 +365,10 @@ public sealed partial class GameScene
 				d.Changed = true;
 			}
 		anim.Frame = d.Frame;
-		if (d.Channels.Length == 3)
-			ImGui.SetTooltip($"Rotation (view)  {deg:+0.00;-0.00;0}°  ->  X {RawToValue(d.LastRaw[0], 3):0.00}°  Y {RawToValue(d.LastRaw[1], 4):0.00}°  Z {RawToValue(d.LastRaw[2], 5):0.00}°  (frame {d.Frame})");
+		if (d.Channels.Length == 3 && d.Channels[0] < 3) // Amedo 2026-12-11
+			ImGui.SetTooltip($"Move {"XYZ"[d.Axis]} (global)  {moved:+0.0000;-0.0000;0}  ->  X {RawToValue(d.LastRaw[0], 0):0.0000}  Y {RawToValue(d.LastRaw[1], 1):0.0000}  Z {RawToValue(d.LastRaw[2], 2):0.0000}  (frame {d.Frame})");
+		else if (d.Channels.Length == 3)
+			ImGui.SetTooltip($"Rotation ({(d.Axis == 3 ? "view" : $"{"XYZ"[d.Axis]} global")})  {deg:+0.00;-0.00;0}°  ->  X {RawToValue(d.LastRaw[0], 3):0.00}°  Y {RawToValue(d.LastRaw[1], 4):0.00}°  Z {RawToValue(d.LastRaw[2], 5):0.00}°  (frame {d.Frame})"); // Amedo 2026-12-11
 		else
 		{
 			float delta = RawToValue(d.LastRaw[0] - d.StartRaw[0], d.Channels[0]);

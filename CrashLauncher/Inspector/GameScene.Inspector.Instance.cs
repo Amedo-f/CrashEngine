@@ -97,8 +97,9 @@ public sealed partial class GameScene : Scene
 
 
                 ImGui.Separator();
-                if (ImGui.CollapsingHeader("Effects##fx"))
-                    DrawEffectsBrowser();
+                ImGui.BeginDisabled(Simulating); // Amedo 2026-12-11
+                if (ImGui.Button("Open Particles Workspace##fx", new System.Numerics.Vector2(-1f, 0f))) _pendingWorkspace = Workspace.Particles; // Amedo 2026-12-11
+                ImGui.EndDisabled(); // Amedo 2026-12-11
 
                 if (inst.LinkedPaths.Count > 0)
                     ImGui.TextDisabled($"Paths: {inst.LinkedPaths.Count}  ({string.Join(", ", inst.LinkedPaths.Select(p => $"0x{p:X4}"))})");

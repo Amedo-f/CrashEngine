@@ -11,8 +11,6 @@ namespace CrashLauncher;
 // Amedo 2026-10-04
 public sealed partial class GameScene
 {
-	private static bool _stageSkyHidden;
-	private static IReadOnlyList<(GpuMesh Mesh, Material Mat)>? _stageSkyBackup;
 	private readonly List<Entity> _animCharacters = new();
 	private Entity? _animTarget;
 	private Entity? _animPreview;
@@ -49,12 +47,7 @@ public sealed partial class GameScene
 			_animCameraRestore ??= _camera.SaveState();
 			_animCameraOrtho = _camera.Orthographic;
 		}
-		if (!_stageSkyHidden)
-		{
-			_stageSkyBackup = RenderPipeline.SkydomeOverride;
-			RenderPipeline.SkydomeOverride = Array.Empty<(GpuMesh, Material)>();
-			_stageSkyHidden = true;
-		}
+		EnterStageBackdrop(); // Amedo 2026-12-11
 		var pick = _selected is not null && _animCharacters.Contains(_selected) ? _selected
 			: _animCharacters.FirstOrDefault(e => e.Get<InstanceData>()?.ObjectId == 0) ?? _animCharacters.FirstOrDefault();
 		SetAnimTarget(pick);
@@ -78,7 +71,7 @@ public sealed partial class GameScene
 		}
 		_animCameraRestore = null;
 		SyncAnimSelSnapshot(); // Amedo 2026-12-02
-		if (_stageSkyHidden) { RenderPipeline.SkydomeOverride = _stageSkyBackup; _stageSkyHidden = false; _stageSkyBackup = null; }
+		LeaveStageBackdrop(); // Amedo 2026-12-11
 	}
 
 	private void SetAnimTarget(Entity? e)
@@ -91,7 +84,7 @@ public sealed partial class GameScene
 		if (_animStage is null)
 		{
 			_animStage = new Entity("__AnimationStage");
-			_animStage.Add(new AnimationStageGrid());
+			_animStage.Add(new StageGrid()); // Amedo 2026-12-11
 			LoadAndAddRoot(_animStage);
 		}
 		var keep = Roots.Where(r => r == _animStage || r.Has<RenderPipeline>() || r.Has<CameraComponent>());
@@ -112,8 +105,7 @@ public sealed partial class GameScene
 		var preview = new Entity("__AnimationPreview");
 		preview.Transform.Scale = scale;
 		preview.Transform.Position = -(gamePos * scale);
-		if (root.Get<GameLightingEnvironment>() is { } env)
-			preview.Add(new GameLightingEnvironment { Scenery = env.Scenery, AmbientOverride = env.AmbientOverride, DirectionalOverride = env.DirectionalOverride });
+		preview.Add(new GameLightingEnvironment { Scenery = StageLights }); // Amedo 2026-12-11
 		var body = new Entity("__AnimationPreviewBody");
 		body.Transform.Position = gamePos;
 		body.Add(new InstanceData { ObjectId = data.ObjectId, StateFlags = data.StateFlags, Source = data.Source });
@@ -196,40 +188,5 @@ public sealed partial class GameScene
 		if (Input.KeyDown(Key.I)) InsertKeyframe();
 		if (Input.KeyDown(Key.W) && _gizmoDrag is null) _gizmoMode = GizmoMode.Move;
 		if (Input.KeyDown(Key.E) && _gizmoDrag is null) _gizmoMode = GizmoMode.Rotate;
-	}
-
-	private sealed class AnimationStageGrid : Component
-	{
-		private GpuMesh? _mesh;
-
-		public override void OnLoad()
-		{
-			var verts = new List<GpuMesh.Vertex>();
-			var minor = new Vector4(0.30f, 0.30f, 0.30f, 1f);
-			var major = new Vector4(0.50f, 0.50f, 0.50f, 1f);
-			const int extent = 10;
-			for (int i = -extent * 2; i <= extent * 2; i++)
-			{
-				float t = i * 0.5f;
-				var col = i % 2 == 0 ? major : minor;
-				verts.Add(V(new Vector3(-extent, 0f, t), col));
-				verts.Add(V(new Vector3(extent, 0f, t), col));
-				verts.Add(V(new Vector3(t, 0f, -extent), col));
-				verts.Add(V(new Vector3(t, 0f, extent), col));
-			}
-			_mesh = new GpuMesh(Engine.Instance.GL, verts.ToArray(), PrimitiveType.Lines);
-		}
-
-		public override void OnRender(GL gl)
-		{
-			if (_mesh is null || RenderPipeline.Instance is not { } pipeline) return;
-			Material.ApplyVertexColorsOnly(pipeline.Shader, Matrix4x4.CreateTranslation(Transform.World.Translation)); // Amedo 2026-11-15
-			GlState.Culling(gl, false);
-			_mesh.Draw(gl);
-		}
-
-		public override void OnDestroy() => _mesh?.Dispose();
-
-		private static GpuMesh.Vertex V(Vector3 p, Vector4 c) => new() { Position = p, Normal = Vector3.UnitY, UV = Vector2.Zero, Color = c };
 	}
 }
