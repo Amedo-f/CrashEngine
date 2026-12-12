@@ -414,7 +414,8 @@ public sealed partial class AgentLabWorld
         long ticks = (long)Math.Round(dt * 9000.0); // Amedo
         Oleg.EndFrame_259E98(); // Amedo
         StepRunState_17D298(); // Amedo
-        Clocks.GameTimeTick_191B10((int)ticks); // 2026-12-06
+        Clocks.PassTimer(GameClocks.FieldFifths(ticks)); // Amedo 2026-12-11
+        Clocks.GameTimeTick_191B10(); // 2026-12-11
         GcDtTicks = (int)Clocks.Global_323530.Advance_08; // 2026-12-06
         FrameSeconds_309D04 = GameMath.Ps2Mul(Clocks.FrameTime_04, Clocks.SecondsPerClockUnit_3097E0); // 2026-12-09
         Frame++;

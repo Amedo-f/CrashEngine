@@ -213,7 +213,7 @@ public sealed class InputTape : IDisposable
         HashChecks++;
         string now = StateHash(sim).ToString("X16");
         if (now == expected || Divergence is not null) return;
-        Divergence = $"step {Step} (t {Step * (double)SceneSimulation.LogicTicks / 9000.0:0.00}s): state hash {now}, recorded {expected}";
+        Divergence = $"step {Step} (t {Step * SceneSimulation.LogicStepSeconds:0.00}s): state hash {now}, recorded {expected}"; // Amedo 2026-12-11
         Log?.Invoke($"[tape] replay DIVERGED at {Divergence}");
     }
 

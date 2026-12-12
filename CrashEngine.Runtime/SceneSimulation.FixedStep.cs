@@ -16,6 +16,9 @@ public sealed partial class SceneSimulation
     public static bool FixedLogicStep { get; set; } = true;
     public const int NtscLogicTicks = 150, PalLogicTicks = 180;
     public static int LogicTicks { get; private set; } = NtscLogicTicks;
+    private const double TimerFifthsPerSecond = 576000.0 * 5; // Amedo 2026-12-11
+    private static long LogicStepFifths => AgentLab.GameClocks.FieldFifths(LogicTicks); // Amedo 2026-12-11
+    public static double LogicStepSeconds => LogicStepFifths / TimerFifthsPerSecond; // Amedo 2026-12-11
     private const int MaxLogicSteps = 8;
     private const float SnapDistanceSq = 2.5f * 2.5f;
     private const float SnapTurnCos = 0.7f;
@@ -56,21 +59,22 @@ public sealed partial class SceneSimulation
         SimulationClock.Active = true;
         SimulationClock.Alpha = 1f; // Amedo 2026-10-02
         RestoreLogical();
-        _tickCarry += Math.Max(0.0, dt * 9000.0); // Amedo 2026-10-01
-        int whole = (int)_tickCarry;
+        _tickCarry += Math.Max(0.0, dt * TimerFifthsPerSecond); // Amedo 2026-12-11
+        long whole = (long)_tickCarry; // Amedo 2026-12-11
         _realTicks += whole;
         _tickCarry -= whole;
+        long stepFifths = LogicStepFifths; // Amedo 2026-12-11
         int steps = 0;
         while (_simTicks < _realTicks && steps < MaxLogicSteps && InputTape.Current?.Done != true) // Amedo
         {
             CapturePrevious();
             LogicStep(LogicTicks / 9000.0);
-            _simTicks += LogicTicks;
+            _simTicks += stepFifths; // Amedo 2026-12-11
             steps++;
         }
         if (_simTicks < _realTicks) _realTicks = _simTicks;
         LastLogicSteps = steps;
-        RenderAlpha = 1f - (_simTicks - _realTicks) / (float)LogicTicks;
+        RenderAlpha = 1f - (_simTicks - _realTicks) / (float)stepFifths; // Amedo 2026-12-11
         SimulationClock.Alpha = RenderAlpha;
         World.Particles?.SetRenderAlpha(RenderAlpha); // Amedo
         CrashEngine.Importer.AnimatedObject.LogicAlpha = RenderAlpha; // Amedo 2026-10-01

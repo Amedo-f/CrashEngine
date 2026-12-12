@@ -111,10 +111,37 @@ public sealed class GameClocks
         for (int i = 0; i < Count; i++) Speeds_2E6F88[i] = 1f;
     }
 
-    // 2026-12-06
-    public void GameTimeTick_191B10(int frameTime)
+    // Amedo 2026-12-11
+    public const long NtscFieldFifths = 48048, PalFieldFifths = 57600, FifthsPerUnit = 64 * 5;
+    private const int StampShift_6C = 6;
+    private long _timerFifths;
+    private int _stamp_00;
+
+    // Amedo 2026-12-11
+    public static long FieldFifths(long ticks) => ticks switch
     {
-        FrameTime_04 = frameTime;
+        150 => NtscFieldFifths,
+        180 => PalFieldFifths,
+        _ => ticks * FifthsPerUnit,
+    };
+
+    // Amedo 2026-12-11
+    public void PassTimer(long fifths) => _timerFifths += fifths;
+
+    // Amedo 2026-12-11
+    private int GameTimeStamp_191B68() => (int)((_timerFifths / 5) >> StampShift_6C);
+
+    // 2026-12-11
+    private void GameTimeSetStamp_1918F0(int stamp)
+    {
+        if (stamp >= _stamp_00) FrameTime_04 = stamp - _stamp_00;
+        _stamp_00 = stamp;
+    }
+
+    // 2026-12-11
+    public void GameTimeTick_191B10()
+    {
+        GameTimeSetStamp_1918F0(GameTimeStamp_191B68());
         AdvanceGlobalClock_191808();
         AdvanceClocks_191838();
     }
