@@ -64,11 +64,12 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.SubItems
         {
             var interpreter = VIFInterpreter.InterpretCode(VertexData);
             var data = interpreter.GetMem();
-            Vertexes = new List<Vector4>();
-            UVW = new List<Vector4>();
+            var expected = (Int32)Math.Min(VertexesCount, 0x100000); // Amedo 2026-12-10
+            Vertexes = new List<Vector4>(expected); // Amedo 2026-12-10
+            UVW = new List<Vector4>(expected); // Amedo 2026-12-10
             EmitColor = new List<Vector4>();
             Normals = new List<Vector4>();
-            Colors = new List<Vector4>();
+            Colors = new List<Vector4>(expected); // Amedo 2026-12-10
             Connection = new List<bool>();
             GroupSizes = new List<Int32>();
             var index = 0;
@@ -107,6 +108,7 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.SubItems
                 if (fieldsPresent.HasFlag(FieldsPresent.UV_Color))
                 {
                     var uv_con = data[i + 3]; // Amedo
+                    Connection.EnsureCapacity(expected); // Amedo 2026-12-10
                     foreach (var e in uv_con)
                     {
                         var conn = (e.GetBinaryW() & 0xFF00) >> 8;
@@ -128,6 +130,7 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.SubItems
                 }
                 if (fieldsPresent.HasFlag(FieldsPresent.Normals))
                 {
+                    Normals.EnsureCapacity(expected); // Amedo 2026-12-10
                     foreach (var e in data[i + 4])
                     {
                         Normals.Add(new Vector4(e.X, e.Y, e.Z, 1.0f));
@@ -135,6 +138,7 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.SubItems
                 }
                 if (fieldsPresent.HasFlag(FieldsPresent.EmitColors))
                 {
+                    EmitColor.EnsureCapacity(expected); // Amedo 2026-12-10
                     foreach (var e in data[i + fields + 1])
                     {
                         var r = Math.Min((byte)(e.GetBinaryX() & 0xFF), (byte)255);

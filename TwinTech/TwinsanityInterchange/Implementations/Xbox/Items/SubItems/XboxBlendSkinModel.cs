@@ -11,7 +11,7 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.Xbox.Items.SubItems
     {
         List<UInt32> groupList = new();
         List<List<UInt32>> groupJoints = new();
-        List<UInt32> packedNormals = new();
+        XboxSkinVertexes skinVertexes = new();
         Int32 blendsAmount;
 
         public UInt32 CompileScale { get; set; }
@@ -23,6 +23,7 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.Xbox.Items.SubItems
         public List<Vector4> Colors { get; set; }
         public List<VertexJointInfo> SkinJoints { get; set; }
         public List<Int32> GroupSizes { get; set; }
+        public List<Vector4> Normals { get; set; }
 
         public XboxBlendSkinModel(Int32 blendsAmount)
         {
@@ -80,46 +81,13 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.Xbox.Items.SubItems
                 groupJoints.Add(groupJointsList);
             }
 
-            Vertexes = new();
-            Colors = new();
-            UVW = new();
-            SkinJoints = new();
-            packedNormals = new();
-            for (Int32 i = 0; i < vertexAmount; i++)
-            {
-                Vertexes.Add(new Vector4
-                {
-                    X = reader.ReadSingle(),
-                    Y = reader.ReadSingle(),
-                    Z = reader.ReadSingle(),
-                    W = 1.0f
-                });
-                SkinJoints.Add(new VertexJointInfo
-                {
-                    Weight1 = reader.ReadSingle(),
-                    Weight2 = reader.ReadSingle(),
-                    Weight3 = reader.ReadSingle(),
-                    JointIndex1 = reader.ReadUInt16(),
-                    JointIndex2 = reader.ReadUInt16(),
-                    JointIndex3 = reader.ReadUInt16(),
-                    Connection = reader.ReadUInt16() == 0
-                });
-                packedNormals.Add(reader.ReadUInt32());
-                Colors.Add(Vector4.FromColor(new Color
-                {
-                    R = reader.ReadByte(),
-                    G = reader.ReadByte(),
-                    B = reader.ReadByte(),
-                    A = reader.ReadByte()
-                }));
-                UVW.Add(new Vector4
-                {
-                    X = reader.ReadSingle(),
-                    Y = reader.ReadSingle(),
-                    Z = 0.0f,
-                    W = 1.0f,
-                });
-            }
+            skinVertexes = new();
+            skinVertexes.Read(reader, vertexAmount, GroupSizes, groupJoints);
+            Vertexes = skinVertexes.Vertexes;
+            Colors = skinVertexes.Colors;
+            UVW = skinVertexes.UVW;
+            SkinJoints = skinVertexes.SkinJoints;
+            Normals = skinVertexes.Normals;
 
             Faces = new();
             for (Int32 i = 0; i < blendsAmount; i++)
@@ -161,20 +129,7 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.Xbox.Items.SubItems
 
             for (Int32 i = 0; i < VertexesAmount; i++)
             {
-                writer.Write(Vertexes[i].X);
-                writer.Write(Vertexes[i].Y);
-                writer.Write(Vertexes[i].Z);
-                writer.Write(SkinJoints[i].Weight1);
-                writer.Write(SkinJoints[i].Weight2);
-                writer.Write(SkinJoints[i].Weight3);
-                writer.Write((UInt16)SkinJoints[i].JointIndex1);
-                writer.Write((UInt16)SkinJoints[i].JointIndex2);
-                writer.Write((UInt16)SkinJoints[i].JointIndex3);
-                writer.Write(SkinJoints[i].Connection ? (UInt16)0 : (UInt16)1);
-                writer.Write(packedNormals[i]);
-                Colors[i].GetColor().Write(writer);
-                writer.Write(UVW[i].X);
-                writer.Write(UVW[i].Y);
+                skinVertexes.WriteVertex(writer, i, Vertexes[i], Colors[i], UVW[i]);
             }
 
             foreach (var face in Faces)

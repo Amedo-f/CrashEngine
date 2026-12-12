@@ -58,6 +58,15 @@ namespace Twinsanity.PS2Hardware
         // Wrapper function for generating Interpreter instances using pure bytecode
         public static VIFInterpreter InterpretCode(Byte[] code)
         {
+            if (code.Length >= 16) // Amedo 2026-12-10
+            {
+                int qwc = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(code);
+                using var direct = new MemoryStream(code, 8, Math.Min(8 + qwc * 0x10, code.Length - 8), false);
+                using var directReader = new BinaryReader(direct);
+                var vifCode = new VIFInterpreter();
+                vifCode.Execute(directReader);
+                return vifCode;
+            }
             using MemoryStream codeStr = new(code);
             using BinaryReader codeReader = new(codeStr);
             return InterpretCode(codeReader);

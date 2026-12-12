@@ -19,6 +19,8 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.Xbox.Items.Graphics
         static Dictionary<string, TextureDescriptor> TextureDescriptorHelper;
 
         UInt32 textureType;
+        // Left over from the PS2 texture it was converted from, the size the PS2 one had (32 bits per pixel with a header of 0x84 or 0xA0)
+        UInt32 sourceLength;
 
         public List<Color> Colors { get; set; }
         public UInt32 HeaderSignature { get; set; }
@@ -105,7 +107,7 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.Xbox.Items.Graphics
 
         public override void Read(BinaryReader reader, Int32 length)
         {
-            int dataLen = reader.ReadInt32();
+            sourceLength = reader.ReadUInt32();
             HeaderSignature = reader.ReadUInt32();
             ImageWidthPower = reader.ReadUInt16();
             ImageHeightPower = reader.ReadUInt16();
@@ -136,14 +138,27 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.Xbox.Items.Graphics
             reader.ReadBytes(2); // Reserved
             reader.Read(UnusedMetadata, 0, UnusedMetadata.Length);
 
-            // XBox specific
+            // XBox specific, only the largest mip is stored. Textures inside other files don't know their length
             textureType = reader.ReadUInt32();
-            TextureData = reader.ReadBytes(dataLen - 100 - UnusedMetadata.Length);
+            TextureData = reader.ReadBytes(length > 0 ? length - (4 + 100 + UnusedMetadata.Length) : GetDataLength());
+        }
+
+        // Uncompressed textures can have 28 bytes after their pixels, the length of the PS2 texture they came from counts them
+        private Int32 GetDataLength()
+        {
+            var width = 1 << ImageWidthPower;
+            var height = 1 << ImageHeightPower;
+            if (textureType != 0)
+            {
+                return Math.Max(1, width / 4) * Math.Max(1, height / 4) * 16;
+            }
+
+            return Math.Max(width * height * 4, (Int32)sourceLength - 0x84);
         }
 
         public override void Write(BinaryWriter writer)
         {
-            writer.Write(GetLength() - 4);
+            writer.Write(sourceLength);
             writer.Write(HeaderSignature);
             writer.Write(ImageWidthPower);
             writer.Write(ImageHeightPower);
@@ -246,6 +261,8 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.Xbox.Items.Graphics
                 MipLevelsTBW = new Int32[6];
                 MipLevels = 1;
             }
+            // The game's textures keep the size of the PS2 texture they were made from, it's written the same way for new ones
+            sourceLength = (UInt32)(width * height * 4 + 0x84);
             //this is probably not bytes but whatever
             UnkBytes2[5] = UnkBytes3[0] = (Byte)((width == 256) ? 0 : (byte)Math.Min(width, height));
             UnkBytes2[6] = UnkBytes3[1] = (Byte)((width == 256) ? 2 : 0);

@@ -178,6 +178,7 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.Graphics
             var interpreter = VIFInterpreter.InterpretCode(TextureData);
             var data = interpreter.GetGifMem();
             Colors.Clear();
+            if (ImageWidthPower <= 12 && ImageHeightPower <= 12) Colors.EnsureCapacity((1 << ImageWidthPower) * (1 << ImageHeightPower)); // Amedo 2026-12-10
             switch (TextureFormat)
             {
                 case ITwinTexture.TexturePixelFormat.PSMCT32:

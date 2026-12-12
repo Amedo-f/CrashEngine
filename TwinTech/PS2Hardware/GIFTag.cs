@@ -32,7 +32,7 @@ namespace Twinsanity.PS2Hardware
                 REGS[i] = (REGSEnum)(high & 0b1111);
                 high >>= 4;
             }
-            Data = new List<RegOutput>();
+            Data = new List<RegOutput>(PRE + NLOOP * (FLG switch { GIFModeEnum.IMAGE => 2, GIFModeEnum.DISABLE => 0, _ => NREG })); // Amedo 2026-12-10
             if (PRE == 1)
             {
                 RegOutput prim = new RegOutput();
@@ -279,6 +279,7 @@ namespace Twinsanity.PS2Hardware
     public struct RegOutput // Amedo
     {
         private UInt64 _Output;
+        private REGSEnum _decodedAs; // Amedo 2026-12-10
         public UInt64 Output
         {
             get
@@ -288,82 +289,31 @@ namespace Twinsanity.PS2Hardware
             set
             {
                 _Output = value;
-                switch (REG)
-                {
-                    case REGSEnum.RGBAQ:
-                        R = (Byte)BitUtils.GetBits(_Output, 8, 0);
-                        G = (Byte)BitUtils.GetBits(_Output, 8, 8);
-                        B = (Byte)BitUtils.GetBits(_Output, 8, 16);
-                        A = (Byte)BitUtils.GetBits(_Output, 8, 24);
-                        Q = BitConverter.UInt32BitsToSingle((UInt32)BitUtils.GetBits(_Output, 32, 32)); // Amedo
-                        break;
-                    case REGSEnum.ST:
-                        S = BitConverter.UInt32BitsToSingle((UInt32)BitUtils.GetBits(_Output, 32, 0)); // Amedo
-                        T = BitConverter.UInt32BitsToSingle((UInt32)BitUtils.GetBits(_Output, 32, 32)); // Amedo
-                        break;
-                    case REGSEnum.UV:
-                        UInt64 v = BitUtils.GetBits(_Output, 14, 0);
-                        UInt64 v_int = BitUtils.GetBits(v, 10, 4);
-                        UInt64 v_fract = BitUtils.GetBits(v, 4, 0);
-                        UInt64 u = BitUtils.GetBits(_Output, 14, 16);
-                        UInt64 u_int = BitUtils.GetBits(u, 10, 4);
-                        UInt64 u_fract = BitUtils.GetBits(u, 4, 0);
-                        U = BitUtils.FixedToSingle(u_int, u_fract, 4);
-                        V = BitUtils.FixedToSingle(v_int, v_fract, 4);
-                        break;
-                    case REGSEnum.XYZF3:
-                    case REGSEnum.XYZF2:
-                        {
-                            Z = (UInt32)BitUtils.GetBits(_Output, 24, 32);
-                            UInt64 x = BitUtils.GetBits(_Output, 16, 0);
-                            UInt64 x_int = BitUtils.GetBits(x, 12, 4);
-                            UInt64 x_fract = BitUtils.GetBits(x, 4, 0);
-                            UInt64 y = BitUtils.GetBits(_Output, 16, 16);
-                            UInt64 y_int = BitUtils.GetBits(y, 12, 4);
-                            UInt64 y_fract = BitUtils.GetBits(y, 4, 0);
-                            X = BitUtils.FixedToSingle(x_int, x_fract, 4);
-                            Y = BitUtils.FixedToSingle(y_int, y_fract, 4);
-                            F = (Byte)BitUtils.GetBits(_Output, 8, 56);
-                        }
-                        break;
-                    case REGSEnum.XYZ3:
-                    case REGSEnum.XYZ2:
-                        {
-                            Z = (UInt32)(_Output >> 32);
-                            UInt64 x = BitUtils.GetBits(_Output, 16, 0);
-                            UInt64 x_int = BitUtils.GetBits(x, 12, 4);
-                            UInt64 x_fract = BitUtils.GetBits(x, 4, 0);
-                            UInt64 y = BitUtils.GetBits(_Output, 16, 16);
-                            UInt64 y_int = BitUtils.GetBits(y, 12, 4);
-                            UInt64 y_fract = BitUtils.GetBits(y, 4, 0);
-                            X = BitUtils.FixedToSingle(x_int, x_fract, 4);
-                            Y = BitUtils.FixedToSingle(y_int, y_fract, 4);
-                        }
-                        break;
-                    case REGSEnum.FOG:
-                        {
-                            F = (Byte)(_Output >> 56);
-                        }
-                        break;
-                }
+                _decodedAs = REG; // Amedo 2026-12-10
             }
         }
         public REGSEnum REG { get; set; }
         public UInt64 Address { get; set; }
-        public UInt16 PRIM { get; set; }
-        public Byte A { get; set; }
-        public Byte R { get; set; }
-        public Byte G { get; set; }
-        public Byte B { get; set; }
-        public Single Q { get; set; }
-        public Single T { get; set; }
-        public Single S { get; set; }
-        public Single V { get; set; }
-        public Single U { get; set; }
-        public Single X { get; set; }
-        public Single Y { get; set; }
-        public UInt32 Z { get; set; }
-        public Byte F { get; set; }
+        // Amedo 2026-12-10
+        private bool Decoded(REGSEnum reg) => _decodedAs == reg;
+        private bool DecodedXyzf => _decodedAs is REGSEnum.XYZF2 or REGSEnum.XYZF3;
+        private bool DecodedXyz => _decodedAs is REGSEnum.XYZ2 or REGSEnum.XYZ3;
+        private static Single Fixed12(UInt64 v) => BitUtils.FixedToSingle(BitUtils.GetBits(v, 12, 4), BitUtils.GetBits(v, 4, 0), 4);
+        private static Single Fixed10(UInt64 v) => BitUtils.FixedToSingle(BitUtils.GetBits(v, 10, 4), BitUtils.GetBits(v, 4, 0), 4);
+        public UInt16 PRIM => 0; // Amedo 2026-12-10
+        public Byte A => Decoded(REGSEnum.RGBAQ) ? (Byte)BitUtils.GetBits(_Output, 8, 24) : (Byte)0; // Amedo 2026-12-10
+        public Byte R => Decoded(REGSEnum.RGBAQ) ? (Byte)BitUtils.GetBits(_Output, 8, 0) : (Byte)0; // Amedo 2026-12-10
+        public Byte G => Decoded(REGSEnum.RGBAQ) ? (Byte)BitUtils.GetBits(_Output, 8, 8) : (Byte)0; // Amedo 2026-12-10
+        public Byte B => Decoded(REGSEnum.RGBAQ) ? (Byte)BitUtils.GetBits(_Output, 8, 16) : (Byte)0; // Amedo 2026-12-10
+        public Single Q => Decoded(REGSEnum.RGBAQ) ? BitConverter.UInt32BitsToSingle((UInt32)BitUtils.GetBits(_Output, 32, 32)) : 0f; // Amedo 2026-12-10
+        public Single T => Decoded(REGSEnum.ST) ? BitConverter.UInt32BitsToSingle((UInt32)BitUtils.GetBits(_Output, 32, 32)) : 0f; // Amedo 2026-12-10
+        public Single S => Decoded(REGSEnum.ST) ? BitConverter.UInt32BitsToSingle((UInt32)BitUtils.GetBits(_Output, 32, 0)) : 0f; // Amedo 2026-12-10
+        public Single V => Decoded(REGSEnum.UV) ? Fixed10(BitUtils.GetBits(_Output, 14, 0)) : 0f; // Amedo 2026-12-10
+        public Single U => Decoded(REGSEnum.UV) ? Fixed10(BitUtils.GetBits(_Output, 14, 16)) : 0f; // Amedo 2026-12-10
+        public Single X => DecodedXyzf || DecodedXyz ? Fixed12(BitUtils.GetBits(_Output, 16, 0)) : 0f; // Amedo 2026-12-10
+        public Single Y => DecodedXyzf || DecodedXyz ? Fixed12(BitUtils.GetBits(_Output, 16, 16)) : 0f; // Amedo 2026-12-10
+        public UInt32 Z => DecodedXyzf ? (UInt32)BitUtils.GetBits(_Output, 24, 32) : DecodedXyz ? (UInt32)(_Output >> 32) : 0u; // Amedo 2026-12-10
+        public Byte F => DecodedXyzf ? (Byte)BitUtils.GetBits(_Output, 8, 56) : Decoded(REGSEnum.FOG) ? (Byte)(_Output >> 56) : (Byte)0; // Amedo 2026-12-10
     }
     public static class BitUtils
     {
@@ -379,12 +329,7 @@ namespace Twinsanity.PS2Hardware
         }
         public static UInt64 GetBits(UInt64 src, Byte len, Byte offset)
         {
-            UInt64 mask = 0;
-            for (int i = 0; i < len; ++i)
-            {
-                mask = (mask << 1) | 1;
-            }
-            return ((src & ((UInt64)0b11111111 << offset)) >> offset);
+            return ((src & ((UInt64)0b11111111 << offset)) >> offset); // Amedo 2026-12-10
         }
         public static UInt64 SetBits(UInt64 src, UInt64 val, Byte offset)
         {

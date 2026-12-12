@@ -61,36 +61,7 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.Xbox.Items.SubItems
                     Z = reader.ReadSingle(),
                     W = 1.0f
                 });
-                var packedNormal = reader.ReadUInt32();
-                var nx = ((Int32)packedNormal & 0x7FF);
-                var ny = ((Int32)packedNormal >> 11 & 0x7FF);
-                var nz = ((Int32)packedNormal >> 22 & 0x3FF);
-                // Because the actual ints should be packed in bits, explicitly check the sign bit
-                if ((nx >> 10) == 1)
-                {
-                    int mask = 1 << 10;
-                    nx &= ~mask;
-                    nx = -nx;
-                }
-                if ((ny >> 10) == 1)
-                {
-                    int mask = 1 << 10;
-                    ny &= ~mask;
-                    ny = -ny;
-                }
-                if ((nz >> 9) == 1)
-                {
-                    int mask = 1 << 9;
-                    nz &= ~mask;
-                    nz = -nz;
-                }
-                Normals.Add(new Vector4
-                {
-                    X = PackedIntToFloat(nx, 1023f, 1024f),
-                    Y = PackedIntToFloat(ny, 1023f, 1024f),
-                    Z = PackedIntToFloat(nz, 511f, 512f),
-                    W = 1.0f
-                });
+                Normals.Add(UnpackNormal(reader.ReadUInt32()));
                 var color = new Color();
                 color.Read(reader, 4);
                 Colors.Add(Vector4.FromColor(color));
@@ -102,9 +73,56 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.Xbox.Items.SubItems
                     Z = 0f,
                     W = 1.0f
                 });
-                Connection.Add(true);
             }
+            Connection = GetConnections(GroupSizes, Vertexes);
             reader.ReadUInt32(); // Zero
+        }
+
+        /// <summary>
+        /// Normals are packed as signed 11, 11 and 10 bit fractions
+        /// </summary>
+        public static Vector4 UnpackNormal(UInt32 packed)
+        {
+            return new Vector4
+            {
+                X = ToSigned(packed & 0x7FF, 11) / 1023f,
+                Y = ToSigned(packed >> 11 & 0x7FF, 11) / 1023f,
+                Z = ToSigned(packed >> 22 & 0x3FF, 10) / 511f,
+                W = 1.0f
+            };
+        }
+
+        private static Int32 ToSigned(UInt32 value, Int32 bits)
+        {
+            return value >= 1U << (bits - 1) ? (Int32)value - (1 << bits) : (Int32)value;
+        }
+
+        /// <summary>
+        /// Whether every strip vertex ends a triangle, which every one but the strip's first two does. Strips are joined with
+        /// repeated vertexes, the triangles they end have no area
+        /// </summary>
+        public static List<Boolean> GetConnections(List<Int32> groupSizes, List<Vector4> positions)
+        {
+            var connections = new List<Boolean>(positions.Count);
+            var start = 0;
+            foreach (var size in groupSizes)
+            {
+                for (var i = 0; i < size; i++)
+                {
+                    var position = start + i;
+                    connections.Add(i >= 2 && position < positions.Count && !IsSame(positions[position], positions[position - 1]) &&
+                                    !IsSame(positions[position], positions[position - 2]) && !IsSame(positions[position - 1], positions[position - 2]));
+                }
+
+                start += size;
+            }
+
+            return connections;
+        }
+
+        private static Boolean IsSame(Vector4 first, Vector4 second)
+        {
+            return first.X == second.X && first.Y == second.Y && first.Z == second.Z;
         }
 
         public void Write(BinaryWriter writer)
@@ -131,16 +149,6 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.Xbox.Items.SubItems
                 writer.Write(UVW[i].Y);
             }
             writer.Write(0U);
-        }
-
-        private Single PackedIntToFloat(Int32 value, Single posFactor, Single negFactor)
-        {
-            if (value >= 0)
-            {
-                return value / posFactor;
-            }
-
-            return value / negFactor;
         }
 
         private Int32 FloatToPackedInt(Single value, Int32 posFactor, Int32 negFactor)
