@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.Intrinsics;
 
 namespace CrashEngine.Core;
 
@@ -23,8 +24,10 @@ public class Transform
         get
         {
             if (_cacheEpoch != 0 && _worldEpoch == _cacheEpoch && Environment.CurrentManagedThreadId == _cacheThread) return _world; // Amedo
-            var world = Parent is null ? Local : Local * Parent.World;
-            if (_cacheEpoch != 0 && Environment.CurrentManagedThreadId == _cacheThread) // Amedo
+            bool caching = _cacheEpoch != 0 && Environment.CurrentManagedThreadId == _cacheThread; // Amedo 2026-12-10
+            var local = caching ? RenderLocal() : Local; // Amedo 2026-12-10
+            var world = Parent is null ? local : local * Parent.World;
+            if (caching) // Amedo
             {
                 _world = world;
                 _worldEpoch = _cacheEpoch;
@@ -32,6 +35,26 @@ public class Transform
             return world;
         }
     }
+
+    // Amedo 2026-12-10
+    private Vector3 _localPosition, _localScale;
+    private Quaternion _localRotation;
+    private Matrix4x4 _local;
+    private bool _localKept;
+
+    // Amedo 2026-12-10
+    private Matrix4x4 RenderLocal()
+    {
+        if (LocalMatrix is { } given) return given;
+        if (_localKept && SameBits(Position.AsVector128(), _localPosition.AsVector128()) && SameBits(Scale.AsVector128(), _localScale.AsVector128())
+            && SameBits(Lanes(Rotation), Lanes(_localRotation))) return _local;
+        _local = Local;
+        (_localPosition, _localRotation, _localScale, _localKept) = (Position, Rotation, Scale, true);
+        return _local;
+    }
+
+    private static bool SameBits(Vector128<float> a, Vector128<float> b) => a.AsInt32() == b.AsInt32(); // Amedo 2026-12-10
+    private static Vector128<float> Lanes(Quaternion q) => Vector128.Create(q.X, q.Y, q.Z, q.W); // Amedo 2026-12-10
 
     // Amedo
     private static int _cacheEpoch, _nextEpoch, _cacheThread;

@@ -26,15 +26,18 @@ public static class PerfStats
         {
             _section = section;
             _start = Stopwatch.GetTimestamp();
-            _bytes = GC.GetAllocatedBytesForCurrentThread();
+            _bytes = TrackSectionAllocations ? GC.GetAllocatedBytesForCurrentThread() : 0; // Amedo 2026-12-10
         }
 
         public void Dispose()
         {
             _frameTicks[(int)_section] += Stopwatch.GetTimestamp() - _start;
-            _frameBytes[(int)_section] += GC.GetAllocatedBytesForCurrentThread() - _bytes; // Amedo 2026-09-29
+            if (TrackSectionAllocations) _frameBytes[(int)_section] += GC.GetAllocatedBytesForCurrentThread() - _bytes; // Amedo 2026-09-29 // Amedo 2026-12-10
         }
     }
+
+    // Amedo 2026-12-10
+    public static bool TrackSectionAllocations { get; set; }
 
     private const int N = (int)PerfSection.Count;
     private const float Smooth = 0.1f;

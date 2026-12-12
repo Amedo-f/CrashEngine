@@ -121,8 +121,11 @@ public sealed partial class GpuMesh : IDisposable, IGpuResource // Amedo 2026-09
         IndexCount   = indices.Length;
         VertexCount  = verts.Length;
 
-        RaycastPositions = new Vector3[verts.Length];
-        for (int i = 0; i < verts.Length; i++) RaycastPositions[i] = verts[i].Position;
+        if (KeepVertices) // Amedo 2026-12-10
+        {
+            RaycastPositions = new Vector3[verts.Length];
+            for (int i = 0; i < verts.Length; i++) RaycastPositions[i] = verts[i].Position;
+        }
         RaycastIndices  = owned ? indices : (uint[])indices.Clone(); // Amedo 2026-09-29
         RaycastVertices = owned ? verts : (Vertex[])verts.Clone();
         if (!HasSmoothNormals(RaycastVertices)) SmoothNormals([RaycastVertices], [RaycastIndices]); // Amedo

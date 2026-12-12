@@ -5,6 +5,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Amedo 2026-12-10 -->
+    <Optimize>true</Optimize>
   </PropertyGroup>
   <!-- Amedo 2026-11-16 -->
   <PropertyGroup>

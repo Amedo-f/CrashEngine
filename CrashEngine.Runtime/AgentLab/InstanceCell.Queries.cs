@@ -10,6 +10,7 @@ public abstract partial class InstanceCell
     public const float NoHitDistance = 1e30f;
 
     // 2026-12-07
+    [System.Runtime.CompilerServices.SkipLocalsInit] // Amedo 2026-12-10
     public static void InstanceCellsInSphere_1E8EE8(InstanceCell?[] cells, in Vector4 sphere, uint kinds, InstanceSearch query, bool boxTest)
     {
         Span<int> list = stackalloc int[CellCount];
@@ -29,6 +30,7 @@ public abstract partial class InstanceCell
     }
 
     // 2026-12-07
+    [System.Runtime.CompilerServices.SkipLocalsInit] // Amedo 2026-12-10
     public static void InstanceCellsInCylinder_1E9018(float height, InstanceCell?[] cells, in Vector4 @base, uint kinds, InstanceSearch query)
     {
         Span<int> list = stackalloc int[CellCount];
@@ -51,6 +53,7 @@ public abstract partial class InstanceCell
     }
 
     // 2026-12-07
+    [System.Runtime.CompilerServices.SkipLocalsInit] // Amedo 2026-12-10
     public static float InstanceCellsRayCast_1E9168(InstanceCell?[] cells, in Vector4 start, in Vector4 end, uint kinds, InstanceSearch query,
                                                     bool wantHit, ref CollisionWorld.Triangle hit)
     {
@@ -220,6 +223,7 @@ public abstract partial class InstanceCell
     }
 
     // 2026-12-07
+    [System.Runtime.CompilerServices.SkipLocalsInit] // Amedo 2026-12-10
     public static int QueryChunkInstances_1ECFC0(InstanceCell?[]? lists, in MinMaxBox box, uint mask, InstanceSearch query)
     {
         if (lists is null) return 0;
@@ -242,6 +246,7 @@ public abstract partial class InstanceCell
     }
 
     // 2026-12-07
+    [System.Runtime.CompilerServices.SkipLocalsInit] // Amedo 2026-12-10
     public static uint ChunkInstancesInHull_1F17C8(InstanceCell?[]? lists, ConvexHull hull, in Matrix4x4 matrix, uint kinds, InstanceSearch query, bool byPlace)
     {
         if (lists is null) return 0;
