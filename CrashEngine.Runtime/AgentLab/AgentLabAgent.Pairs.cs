@@ -337,7 +337,7 @@ public sealed partial class AgentLabAgent
         return new Vector3(GameMath.Ps2Mul(v.X, k), GameMath.Ps2Mul(v.Y, k), GameMath.Ps2Mul(v.Z, k));
     }
 
-    private void MoveBy_197048(Vector3 push)
+    internal void MoveBy_197048(Vector3 push)
     {
         if (!Place.MoveBy(new Vector4(push, 0f))) return; // 2026-12-10
         ShowPlace(); // 2026-12-10

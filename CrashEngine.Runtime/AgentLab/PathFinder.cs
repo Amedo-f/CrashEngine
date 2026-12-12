@@ -31,6 +31,7 @@ public sealed class GamePathFinder
     }
 
     public const int MaxNavs = 0x80;
+    private const int PathFinderChunks = 0x40; // Amedo 2026-12-11
     private const int Entries = 0xFF;
     private readonly NavGraph?[] _navs = new NavGraph?[MaxNavs];
     private readonly Entry[] _entries = new Entry[Entries];
@@ -90,23 +91,19 @@ public sealed class GamePathFinder
     {
         Stamp++;
         if (Stamp != 0x8000) return;
-        foreach (var nav in _navs)
-            if (nav is not null)
+        for (int index = 0; index < PathFinderChunks; index++) // Amedo 2026-12-11
+            if (_navs[index] is { } nav)
                 foreach (var node in nav.Nodes) node.Stamp = 0;
         Stamp = 1;
     }
 
-    private static float Estimate_17C258(NavNode a, NavNode b)
-    {
-        float x = a.Position.X - b.Position.X, y = a.Position.Y - b.Position.Y, z = a.Position.Z - b.Position.Z;
-        return x * x + y * y + z * z;
-    }
+    private static float Estimate_17C258(NavNode a, NavNode b) => GameMath.Ps2DistanceSq(a.Position, b.Position); // Amedo 2026-12-11
 
     private float StepCost_178470(NavPath path, NavNode from, NavNode to)
     {
         if ((to.Flags & 1) != 0 || (from.Flags & 1) != 0) return -1f;
         uint r = _request_1234!.Flags;
-        if ((r & 4) != 0) return GameMath.DistanceSq(from.Position, to.Position);
+        if ((r & 4) != 0) return GameMath.Ps2DistanceSq(from.Position, to.Position); // Amedo 2026-12-11
         uint p = path.Flags;
         if ((r & 0x200000) != 0 && (p & 0x40) != 0) return -1f;
         if ((r & 0x1000000) != 0 && (p & 0x1E0) == 0) return -1f;
@@ -122,22 +119,29 @@ public sealed class GamePathFinder
         if ((r & 0x800000) != 0 && (p & 0x100) != 0) return -1f;
         if ((r & 0x400000) != 0 && (p & 0x80) != 0) return -1f;
         if ((r & 0x100000) != 0 && (p & 0x20) != 0) return -1f;
-        float cost = GameMath.DistanceSq(from.Position, to.Position);
+        float cost = GameMath.Ps2DistanceSq(from.Position, to.Position); // Amedo 2026-12-11
         if ((r & 8) != 0 && !(MathF.Abs(Radius2_1230) <= 5e-05f))
-            cost += (1f - GameMath.DistanceSq(to.Position, Mid_1220) / Radius2_1230) * 100f;
-        if ((r & 0x20) != 0) cost += to.Occupancy * 100f;
+            cost = GameMath.Ps2Add(cost, GameMath.Ps2Mul(GameMath.Ps2Sub(1f, GameMath.Ps2Div(GameMath.Ps2DistanceSq(to.Position, Mid_1220), Radius2_1230)), 100f)); // Amedo 2026-12-11
+        if ((r & 0x20) != 0) cost = GameMath.Ps2Add(cost, GameMath.Ps2Mul(GameMath.CvtSW(to.Occupancy), 100f)); // Amedo 2026-12-11
         if ((r & 0x10) != 0 && !(MathF.Abs(Radius2_1230) <= 5e-05f))
-            cost += GameMath.DistanceSq(to.Position, Mid_1220) * 100f / Radius2_1230;
+            cost = GameMath.Ps2Add(cost, GameMath.Ps2Div(GameMath.Ps2Mul(GameMath.Ps2DistanceSq(to.Position, Mid_1220), 100f), Radius2_1230)); // Amedo 2026-12-11
         return cost;
     }
 
     public void SetNearFocusWeight_251CA8(float weight)
     {
-        var d = Dest_1210 - Start_1200;
-        d *= GameMath.InvLength_11C030(2.4999998e-09f, new Vector4(d, 0f));
-        var side = new Vector3(d.Z, 0f, -d.X);
-        float far = MathF.Sqrt(GameMath.DistanceSq(Start_1200, Dest_1210));
-        Mid_1220 += side * (weight * far);
+        // Amedo 2026-12-11
+        const float upX = 0f, upY = 1f, upZ = 0f;
+        float wx = GameMath.Ps2Sub(Dest_1210.X, Start_1200.X), wy = GameMath.Ps2Sub(Dest_1210.Y, Start_1200.Y), wz = GameMath.Ps2Sub(Dest_1210.Z, Start_1200.Z);
+        float inverse = GameMath.InvLength_11C030(2.4999998e-09f, new Vector4(wx, wy, wz, 1f));
+        float x = GameMath.Ps2Mul(wx, inverse), y = GameMath.Ps2Mul(wy, inverse), z = GameMath.Ps2Mul(wz, inverse);
+        float acrossX = GameMath.Ps2Sub(GameMath.Ps2Mul(upY, z), GameMath.Ps2Mul(upZ, y));
+        float acrossY = GameMath.Ps2Sub(GameMath.Ps2Mul(upZ, x), GameMath.Ps2Mul(upX, z));
+        float acrossZ = GameMath.Ps2Sub(GameMath.Ps2Mul(upX, y), GameMath.Ps2Mul(upY, x));
+        float dx = GameMath.Ps2Sub(Start_1200.X, Dest_1210.X), dy = GameMath.Ps2Sub(Start_1200.Y, Dest_1210.Y), dz = GameMath.Ps2Sub(Start_1200.Z, Dest_1210.Z);
+        float scale = GameMath.Ps2Mul(weight, GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(dx, dx), GameMath.Ps2Mul(dy, dy)), GameMath.Ps2Mul(dz, dz))));
+        Mid_1220 = new Vector3(GameMath.Ps2Add(Mid_1220.X, GameMath.Ps2Mul(acrossX, scale)), GameMath.Ps2Add(Mid_1220.Y, GameMath.Ps2Mul(acrossY, scale)),
+                               GameMath.Ps2Add(Mid_1220.Z, GameMath.Ps2Mul(acrossZ, scale)));
     }
 
     private NavRoute MakeRoute_252108(NavNode start, ushort nav, ushort pos)
@@ -213,10 +217,11 @@ public sealed class GamePathFinder
                     next.BackNav_18 = fromNav;
                     return MakeRoute_252108(start, nextNav, nextPos);
                 }
-                float g = _entries[at].G + step;
+                float g = GameMath.Ps2Add(_entries[at].G, step); // Amedo 2026-12-11
                 float h = Estimate_17C258(next, goal);
+                float f = GameMath.Ps2Add(g, h); // Amedo 2026-12-11
                 int slot;
-                if (g + h < _entries[head].F)
+                if (f < _entries[head].F) // Amedo 2026-12-11
                 {
                     if (head == 0) return null;
                     head--;
@@ -229,7 +234,7 @@ public sealed class GamePathFinder
                     slot = tail;
                 }
                 ref var e = ref _entries[slot];
-                e.F = g + h;
+                e.F = f; // Amedo 2026-12-11
                 e.Pos = nextPos;
                 e.Node = next;
                 e.G = g;

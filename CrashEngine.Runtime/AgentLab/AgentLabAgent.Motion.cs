@@ -127,6 +127,12 @@ public sealed partial class AgentLabAgent
         var place = Place;
         place.SyncPosition(); // 2026-12-07
         if (!place.MoveTo(new Vector4(position, 1f))) return; // 2026-12-07
+        PlaceMoved(); // Amedo 2026-12-12
+    }
+
+    // Amedo 2026-12-12
+    internal void PlaceMoved()
+    {
         ShowPlace(); // Amedo 2026-12-07
         MarkMoved_197048(); // 2026-12-07
     }
@@ -141,13 +147,25 @@ public sealed partial class AgentLabAgent
         }
     }
 
-    private void SetLocalRotation(Quaternion rotation)
+    internal void SetLocalRotation(Quaternion rotation)
     {
         var place = Place;
         place.SyncRotation(); // 2026-12-07
         if (!place.TurnTo(PlaceTransform.AsVector(rotation))) return; // 2026-12-07
         ShowPlace(); // Amedo 2026-12-07
         MarkMoved_197048(); // 2026-12-07
+    }
+
+    // Amedo 2026-12-12
+    internal void TurnByPitch(int pitch)
+    {
+        if (pitch == 0) return;
+        var place = Place;
+        place.SyncRotation();
+        place.MarkTurned();
+        place.Rotation = PlaceTransform.AsVector(GameMath.Mul_18D558(PlaceTransform.AsQuaternion(place.Rotation), GameMath.RotationX_18D590(pitch)));
+        ShowPlace();
+        MarkMoved_197048();
     }
 
     // Amedo

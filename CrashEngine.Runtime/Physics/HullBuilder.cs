@@ -222,10 +222,10 @@ public sealed class HullBuilder
         int total = 0;
         for (int f = 0; f < _faceCount; f++) total += 1 + _faceCounts[f];
         if (hull.FaceVerts.Length != total) hull.FaceVerts = new byte[total];
-        int o = 0;
+        byte o = 0; // 2026-12-12
         for (int f = 0; f < _faceCount; f++)
         {
-            hull.FaceStart[f] = (byte)o;
+            hull.FaceStart[f] = o;
             int n = _faceCounts[f];
             hull.FaceVerts[o++] = (byte)n;
             for (int k = 0; k < n; k++) hull.FaceVerts[o++] = _faceVerts[f, k];

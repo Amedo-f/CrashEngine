@@ -24,12 +24,15 @@ public sealed partial class AgentLabAgent
     private int Var(int index) => ParamInt_2619D8(index);
     private float FloatVar(int index) => FloatProp_2618B8(index);
 
-    internal int ParamInt_2619D8(int index)
+    internal int ParamInt_2619D8(int index) => ParamInt_2619D8(Instance, GameObject, index); // Amedo 2026-12-12
+
+    // Amedo 2026-12-12
+    internal static int ParamInt_2619D8(CrashEngine.Importer.InstanceData instance, Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code.PS2AnyObject? gameObject, int index)
     {
-        var p = Instance.Source.ParamList3;
+        var p = instance.Source.ParamList3;
         int count = p?.Count ?? 0;
         if (index < count) return (int)p![index];
-        var d = GameObject?.InstIntegers;
+        var d = gameObject?.InstIntegers;
         int k = index - count;
         return d is not null && k < d.Count ? (int)d[k] : 0;
     }
