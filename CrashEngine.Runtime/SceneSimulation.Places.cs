@@ -27,7 +27,6 @@ public sealed partial class SceneSimulation
         {
             was.Pad = null;
             was.Move = Vector3.Zero; // Amedo
-            was.ActivePlayer = false;
         }
         if (primary)
         {
@@ -37,7 +36,6 @@ public sealed partial class SceneSimulation
                 c = BindCharacter(target, collision);
             }
             c.Pad = Pad;
-            c.ActivePlayer = true;
             World.SetPlayer_30A5A8(target, c);
             if (!ReferenceEquals(World.RootChunk, target.Chunk)) MovePlayer_1954A8(target.Chunk);
             World.CutsceneCamera?.SwitchPlayerCamera_177A90(); // Amedo 2026-11-11
@@ -46,22 +44,6 @@ public sealed partial class SceneSimulation
         World.Progression = (World.Progression & ~(0xFu << shift)) | ((uint)slot & 0xF) << shift;
         _log?.Invoke($"[AgentLab {World.Now:0.00}s] switch character: slot {old} ({before?.Entity.Name ?? "-"}) -> slot {slot} ({target.Entity.Name}){(primary ? ", now the player" : ", second")} (0x177A90)");
         return true;
-    }
-
-    private void MakePlaces_12DF70(AgentLabAgent agent, WorldChunk chunk)
-    {
-        if (agent.GameObject is not { } go || (int)go.Type != 0) return;
-        agent.OwnInformationStays = false; // 2026-12-04
-        agent.MakeInstancePlaces_197E40(chunk);
-    }
-
-    private void AddStandIn_12DF70(AgentLabAgent taken, Entity standIn, WorldChunk chunk)
-    {
-        var places = taken.Places ?? taken.MakeInstancePlaces_197E40(taken.Chunk);
-        if (standIn.Get<CrashEngine.Importer.InstanceData>() is not { } data) return; // Amedo 2026-12-07
-        World.RegisterStandIn_265F88(data.Section, data.Source.GetID(), taken); // 2026-12-07
-        places.Add_198130(World, AgentLabAgent.InstanceRecordPlace_25D828(standIn, data), chunk); // 2026-12-07
-        _log?.Invoke($"[stream] {chunk.Name}: {standIn.Name} is a place of {taken.Entity.Name} ({places.Entries.Count} place(s): {string.Join(", ", places.Entries.Select(p => p.Chunk))})");
     }
 
     private bool ReleaseOnUnload_197570(AgentLabAgent agent, WorldChunk unloading)

@@ -408,9 +408,8 @@ public sealed partial class AgentLabAgent
     {
         if (Anim is null) return;
         float blend = FloatValueOf(time);
-        if ((joint & 0xFF) != 0xFF) return;
-        Trace($"ClearAnimation blend {blend:0.###}");
-        Anim.RequestNone(blend);
+        Trace($"ClearAnimation joint {joint & 0xFF:X} blend {blend:0.###}");
+        Anim.RequestNone(blend, joint & 0xFF); // 2026-12-10
     }
 
     private void DoAnimation(uint arg0, List<uint> args)
@@ -460,7 +459,7 @@ public sealed partial class AgentLabAgent
     {
         if (Anim is null) return;
         float speed = RequestSpeed(arg0, args, AnimatedObject.NaturalDuration(group)); // Amedo 2026-11-18
-        Anim.Request(group, arg0, blend, speed, BitConverter.UInt32BitsToSingle(args[4])); // Amedo 2026-09-27
+        Anim.Request(group, arg0, blend, speed, BitConverter.UInt32BitsToSingle(args[4]), (arg0 >> 4) & 0xFF); // 2026-12-10
         AttachCollision_1A11D0(); // 2026-12-06
         if (!Rendered) ApplyRendered(); // Amedo 2026-09-27
     }
@@ -477,7 +476,7 @@ public sealed partial class AgentLabAgent
         else if ((arg0 & 0x8000) != 0)
         {
             float wanted = FloatValueOf(args[2]);
-            speed = wanted > 0f ? naturalDuration / wanted : 1e30f;
+            speed = wanted > 0f ? GameMath.Ps2Div(naturalDuration, wanted) : 1e30f; // 2026-12-10
         }
         return speed;
     }

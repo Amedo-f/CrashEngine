@@ -308,6 +308,32 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
     public uint ActiveCamera => Camera.Handle(Camera.G + 0x200);
     public bool HasActiveCamera => ActiveCamera != 0;
     public Matrix4x4 ActivePose => ActiveCamera is var a && a != 0 && a != Camera.Handle(_comp + 0x20) ? Memory.M(Memory.U(a + 8)) : ShownPose;
+    // Amedo 2026-12-11
+    private uint ListenerNode_30A520 => ActiveCamera is var a && a != 0 ? Memory.U(a + 8) : 0u;
+
+    // Amedo 2026-12-11
+    public Matrix4x4 ListenerMatrix_18AFA8()
+    {
+        uint node = ListenerNode_30A520;
+        if (node == 0) return Matrix4x4.Identity;
+        Camera.NodeRefresh_18AFA8(node);
+        return Memory.M(node);
+    }
+
+    // Amedo 2026-12-11
+    public Vector4? ListenerPosition_22EA78()
+    {
+        uint node = ListenerNode_30A520;
+        if (node == 0) return null;
+        ulong flags = Memory.Q(node + 0x60);
+        if ((flags & 4) != 0)
+        {
+            Memory.V(node + 0x40, Memory.V(node + 0x30));
+            Memory.Q(node + 0x60, flags & ~1UL & ~4UL);
+        }
+        return Memory.V(node + 0x40);
+    }
+
     public float ActiveFov => ActiveCamera is var a && a != 0 && a != Camera.Handle(_comp + 0x20)
         ? Memory.I(Camera.CameraComponent(a) + 0x1C) * 360f / 65536f : ShownFov;
 

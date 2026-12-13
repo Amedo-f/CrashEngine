@@ -20,6 +20,35 @@ public sealed partial class AgentLabWorld
         _moved_323540.Add(cell);
     }
 
+    public static bool ParallelCompose { get; set; } = true; // Amedo 2026-12-11
+    private const int ComposesPerThread = 2; // Amedo 2026-12-11
+    private readonly List<CrashEngine.Importer.AnimatedObject> _composes = new(); // Amedo 2026-12-11
+    private Action<int>? _composeOne; // Amedo 2026-12-11
+
+    // Amedo 2026-12-11
+    internal void Compose(CrashEngine.Importer.AnimatedObject anim)
+    {
+        if (ParallelCompose && anim.Controllers is null)
+        {
+            _composes.Add(anim);
+            return;
+        }
+        FlushComposes();
+        anim.Compose_294B18();
+    }
+
+    // Amedo 2026-12-11
+    internal void FlushComposes()
+    {
+        int n = _composes.Count;
+        if (n == 0) return;
+        try
+        {
+            WorkerGang.Shared.For(n, _composeOne ??= i => _composes[i].Compose_294B18(), ComposesPerThread);
+        }
+        finally { _composes.Clear(); }
+    }
+
     // Amedo
     internal void StepQueuedObjects_1985C0()
     {

@@ -343,9 +343,9 @@ public sealed partial class SceneSimulation
         agent.CanChangeChunk_23D060(target); // Amedo
         agent.Projectile?.CanChangeChunk_11EFB8(obj); // Amedo
         agent.Chunk = target;
-        if (agent.Component5 is { } body && !ReferenceEquals(body, agent.OwnCharacter?.Body5)) body.Transfer_28D698(obj); // Amedo 2026-11-03
+        if (agent.Component5 is { } body && !ReferenceEquals(body, agent.OwnCharacter?.Body5)) body.CanChangeChunk_28D698(true, obj, agent.KeptPosition_C0); // Amedo 2026-11-03
         if (agent.OwnCharacter is not { } c) return; // Amedo 2026-09-29
-        c.Body5?.Transfer_28D698(obj);
+        c.Body5?.CanChangeChunk_28D698(true, obj, agent.KeptPosition_C0); // Amedo 2026-12-13
         c.Transfer_13BEA0(obj);
         if (c.InstanceInt_2619D8?.Invoke(0) == 1 && agent.CachedTemplate() is { Pickup: null, Projectile: null } held && (held.Instance.ObjectId & 0x7FFF) == 0x264) // Amedo 2026-11-19
             Transfer_197650(held, obj, target, home, moving);
@@ -815,16 +815,14 @@ public sealed partial class SceneSimulation
         {
             var inst = ent.Get<InstanceData>();
             if (inst?.Source is null) continue;
-            var taken = CharacterSlotTaken(inst); // Amedo 2026-11-09
+            var taken = World.StandIn_12DF70(ent, inst, ObjectOf(inst), chunk, true); // Amedo 2026-12-12
             var anim = ent.Get<AnimatedObject>();
             _snapshot.Add(new Snapshot(ent, ent.Transform.LocalMatrix, ent.Transform.Position, ent.Transform.Rotation,
                                        ent.Transform.Scale, ent.Active, anim?.CurrentGroup, anim?.Frame ?? 0f,
                                        anim?.Playing ?? false, anim?.Loop ?? true) { Chunk = chunk, Skipped = taken is not null }); // Amedo 2026-09-29
             if (taken is not null) // Amedo 2026-09-29
             {
-                AddStandIn_12DF70(taken, ent, chunk); // Amedo
                 ent.Active = false;
-                _log?.Invoke($"[stream] {r.Name}: {ent.Name} not created (character slot {CharacterSlot(inst)} already alive: {taken.Entity.Name})");
                 continue;
             }
             fresh.Add(CreateAgent(ent, inst, chunk));
@@ -1134,7 +1132,15 @@ public sealed partial class SceneSimulation
         ShowAnchor();
         var fresh = new List<AgentLabAgent>();
         foreach (var s in _snapshot.Where(x => x.Chunk is null && Under(x.Entity, _gameSpace) && !x.Entity.Has<AgentLabAgent>()))
-            fresh.Add(CreateAgent(s.Entity, s.Entity.Get<InstanceData>()!, chunk));
+        {
+            var inst = s.Entity.Get<InstanceData>()!; // Amedo 2026-12-12
+            if (World.StandIn_12DF70(s.Entity, inst, ObjectOf(inst), chunk, true) is not null) // Amedo 2026-12-12
+            {
+                s.Entity.Active = false;
+                continue;
+            }
+            fresh.Add(CreateAgent(s.Entity, inst, chunk));
+        }
         World.LoadChunkTriggers_26DDE8(chunk); // Amedo
         foreach (var agent in fresh) agent.Begin();
         if (World.PlayerCharacter is not null) BindCharacters(fresh); // Amedo 2026-09-29

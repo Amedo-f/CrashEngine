@@ -12,7 +12,7 @@ using Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code.AgentL
 namespace CrashEngine.Runtime.AgentLab;
 
 // Amedo 2026-09-26
-public sealed partial class AgentLabWorld
+public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 2026-12-12
 {
     public PS2AnyTwinsanityRM2 Rm2 => RootChunk.Rm2; // Amedo 2026-09-28
     public WorldChunk RootChunk { get; set; }
@@ -23,19 +23,8 @@ public sealed partial class AgentLabWorld
     public int StepTicks { get; private set; } // 2026-12-09
     public float FrameSeconds_309D04 { get; private set; } // 2026-12-09
     private readonly List<AgentLabAgent> _awakeBodies = new(); // Amedo 2026-09-29
-    private readonly List<(AgentLabAgent To, ushort Message, AgentLabAgent? From, int Touch, float Loudness)> _messages = new(), _dispatching = new(); // Amedo
+    private readonly List<(AgentLabAgent To, ushort Message, AgentLabAgent? From, int Touch, float Loudness, uint Kinds)> _messages = new(), _dispatching = new(); // Amedo 2026-12-10
 
-    // Amedo 2026-09-29
-    public AgentLabAgent? PlayerSlot_570(int n)
-    {
-        foreach (var a in Agents)
-        {
-            if (a.Destroyed || a.ControllerType != 12) continue; // Amedo 2026-11-09
-            var p3 = a.Instance.Source?.ParamList3;
-            if (p3 is { Count: > 0 } && (int)p3[0] == n) return a;
-        }
-        return null;
-    }
     public GameRandom Rng => GameRandom.Shared; // Amedo
     public Dictionary<int, int> GlobalCounters { get; } = new();
     public List<AgentLabAgent> Agents { get; } = new();
@@ -149,12 +138,20 @@ public sealed partial class AgentLabWorld
         e.Name = $"Spawned_{(obj?.Name ?? $"Object_{inst.ObjectId:X4}").Split('|').Last()}_{inst.GetID():X4}";
         e.Transform.LocalMatrix = local;
         if (e.Get<InstanceData>() is not { } data) return null;
+        if (StandIn_12DF70(e, data, obj, spawner.Chunk, false) is not null) // Amedo 2026-12-12
+        {
+            e.Active = false;
+            Unimplemented("spawn", 0x12DF70, "a spawned character stood in for by its kept instance");
+            return null;
+        }
 
         var agent = new AgentLabAgent(this, data, obj, e.Get<AnimatedObject>()) { Phase = _nextPhase++, RegisterOrder = _nextRegister++, Chunk = spawner.Chunk }; // Amedo 2026-09-30
         InstanceIdsAdd_199510(agent); // Amedo
         e.Add(agent);
         var (position, rotation) = AgentLabAgent.InstanceRecordPlace_25D828(e, data); // 2026-12-07
         agent.MakePlace_25D828(position, rotation); // 2026-12-07
+        agent.SyncCollisionOgi(); // Amedo 2026-12-12
+        GameFactoryStandIn_12DF70(agent, spawner.Chunk); // 2026-12-12
         agent.ChunkAddInstance_1F1940(); // Amedo
         _byInstance[(data.Section, inst.GetID())] = agent;
         RegisterGlobalAgent_25D748(agent); // Amedo
@@ -185,7 +182,7 @@ public sealed partial class AgentLabWorld
         _attachmentsStep.Clear();
         _attachmentsStep.AddRange(_attachmentsGroup);
         foreach (var agent in _attachmentsStep)
-            if (ReferenceEquals(agent.Chunk, chunk) && !agent.Destroyed) agent.AttachmentsUpdate_196DB8();
+            if (agent.StepsIn(chunk) && !agent.Destroyed) agent.AttachmentsUpdate_196DB8(); // Amedo 2026-12-10
     }
 
     // Amedo 2026-09-29
@@ -338,6 +335,7 @@ public sealed partial class AgentLabWorld
         var key = (agent.Instance.Section, agent.Instance.Source.GetID());
         if (_byInstance.TryGetValue(key, out var listed) && ReferenceEquals(listed, agent)) _byInstance.Remove(key);
         DropStandIns((_, kept) => ReferenceEquals(kept, agent)); // Amedo 2026-12-07
+        ForgetCharacter_80(agent); // Amedo 2026-12-12
         Places_13C.Remove(agent.Instance);
         Information_40.Remove(agent.Instance);
         ForgetVideoModel(agent);
@@ -440,6 +438,11 @@ public sealed partial class AgentLabWorld
             if (!want && MoviePlaying) MoviePlayer_309720?.Stop_2AFBC8();
             MoviePlaying = want;
         }
+        if (MoviePlaying != _soundLent_80) // Amedo 2026-12-11
+        {
+            if (MoviePlaying) LendSound_2AF9B8();
+            else ReclaimSound_2AFA00();
+        }
         Oleg.BeginFrame_259D58(); // Amedo
         if (!held && !MoviePlaying) // Amedo
         {
@@ -451,13 +454,16 @@ public sealed partial class AgentLabWorld
         var order = UpdateOrder_1999F0();
         bool gate = GateActive;
         SteppedAgents = 0;
+        foreach (var agent in Agents) agent.StepChunk = agent.Chunk; // Amedo 2026-12-10
         if (!MoviePlaying) // Amedo
             foreach (var chunk in ChunkOrder_1EC350(order)) StepChunk_1ED448(chunk, gate, (float)worldDt, held); // Amedo
+        foreach (var agent in Agents) agent.StepChunk = null; // Amedo 2026-12-10
         Current = null;
         if (!held && !MoviePlaying) // Amedo
             using (CrashEngine.Core.PerfStats.Measure(CrashEngine.Core.PerfSection.SimPhysics)) StepPhysicsWorld_290170((float)worldDt); // Amedo
         SaveManager_309724?.Frame_2A13E0(GcNowTicks); // Amedo
         Update_177168(); // Amedo
+        CrashEngine.Runtime.Debug.StateSnap.Step(this); // Amedo 2026-12-10
         StepHud_177168((int)ticks); // Amedo
         if (GameMode is ModePlay or ModeCutscene) TickPickupClock(dt); // Amedo
         var perf = CrashEngine.Core.PerfStats.Measure(CrashEngine.Core.PerfSection.SimPhysics);
@@ -604,7 +610,7 @@ public sealed partial class AgentLabWorld
         if (Steps(0)) // 2026-12-06
         {
             foreach (var agent in UpdateOrder_1999F0())
-                if (ReferenceEquals(agent.Chunk, chunk)) agent.MotionGroup_192270();
+                if (agent.StepsIn(chunk)) agent.MotionGroup_192270(); // Amedo 2026-12-10
             foreach (var d in DynamicScenery) // Amedo 2026-10-06
                 if (ReferenceEquals(d.Chunk, chunk)) d.MotionGroup_192270(tickDt, ChunkClocksRunning);
             StepQueuedObjects_1985C0(); // Amedo
@@ -613,7 +619,7 @@ public sealed partial class AgentLabWorld
         {
             foreach (var agent in UpdateOrder_1999F0())
             {
-                if (!ReferenceEquals(agent.Chunk, chunk)) continue;
+                if (!agent.StepsIn(chunk)) continue; // Amedo 2026-12-10
                 if (!agent.InChunk_A0) continue; // Amedo 2026-11-17
                 Current = agent;
                 if (!ChunkClocksRunning) // Amedo
@@ -638,13 +644,14 @@ public sealed partial class AgentLabWorld
         if (Steps(19)) // 2026-12-06
         {
             foreach (var agent in UpdateOrder_1999F0()) // Amedo
-                if (ReferenceEquals(agent.Chunk, chunk) && agent.SteppedNow && ChunkClocksRunning) agent.GrapleGroup_140FC0();
+                if (agent.StepsIn(chunk) && agent.SteppedNow && ChunkClocksRunning) agent.GrapleGroup_140FC0(); // Amedo 2026-12-10
             StepQueuedObjects_1985C0(); // Amedo
         }
         if (Steps(3)) // 2026-12-06
         {
             foreach (var agent in UpdateOrder_1999F0())
-                if (ReferenceEquals(agent.Chunk, chunk)) agent.AnimGroup_19DE40();
+                if (agent.StepsIn(chunk)) agent.AnimGroup_19DE40(); // Amedo 2026-12-10
+            FlushComposes(); // Amedo 2026-12-11
             StepQueuedObjects_1985C0(); // Amedo
         }
         if (Steps(4)) // 2026-12-06
@@ -667,7 +674,7 @@ public sealed partial class AgentLabWorld
         {
             foreach (var agent in UpdateOrder_1999F0())
             {
-                if (!ReferenceEquals(agent.Chunk, chunk) || !ChunkClocksRunning) continue; // Amedo
+                if (!agent.StepsIn(chunk) || !ChunkClocksRunning) continue; // Amedo 2026-12-10
                 Current = agent;
                 agent.CrateGroup_17A9A0();
             }
@@ -677,7 +684,7 @@ public sealed partial class AgentLabWorld
         {
             foreach (var agent in UpdateOrder_1999F0()) // Amedo
             {
-                if (!ReferenceEquals(agent.Chunk, chunk) || !ChunkClocksRunning) continue; // Amedo
+                if (!agent.StepsIn(chunk) || !ChunkClocksRunning) continue; // Amedo 2026-12-10
                 Current = agent;
                 agent.CreatureGroup_17A9A0();
             }
@@ -689,7 +696,7 @@ public sealed partial class AgentLabWorld
         {
             foreach (var agent in UpdateOrder_1999F0())
             {
-                if (!ReferenceEquals(agent.Chunk, chunk) || agent.Destroyed) continue;
+                if (!agent.StepsIn(chunk) || agent.Destroyed) continue; // Amedo 2026-12-10
                 if (!ChunkClocksRunning) // Amedo
                 {
                     (ReferenceEquals(agent, Player) ? PlayerCharacter : agent.OwnCharacter)?.Bones.HoldSprings();
@@ -793,32 +800,43 @@ public sealed partial class AgentLabWorld
         Current = null;
     }
 
+    private WorldChunk? _collidingChunk; // Amedo 2026-12-12
+    private float _collidingDt; // Amedo 2026-12-12
+
     // Amedo 2026-10-01
     private void PairsAndTerrain_242C58(WorldChunk chunk, float dt)
     {
         if (chunk.RigidBodies_164 is not { } lists) return; // Amedo
-        for (int i = 0; i < lists.FirstCount; i++)
-        {
-            if (lists.First[i] is not { } ctrl || !(ctrl.PairType < 9) || ctrl.Owner_94 is not AgentLabAgent agent) continue;
-            if (!agent.RigidGate_242C58) continue;
-            Current = agent;
-            agent.PairsPass_246D00(dt);
-        }
-        if (chunk.Collision is not { } collision) return;
-        for (int i = 0; i < lists.SecondCount; i++)
-        {
-            if (lists.Second[i] is not { } ctrl || ctrl.Owner_94 is not AgentLabAgent agent) continue;
-            if (!agent.RigidGate_242C58) continue;
-            Current = agent;
-            agent.TerrainPass(collision, dt);
-        }
+        _collidingChunk = chunk; // Amedo 2026-12-12
+        _collidingDt = dt;
+        lists.Collide_242C58(this);
+        _collidingChunk = null;
+    }
+
+    // Amedo 2026-12-12
+    bool Physics.IRigidBodyCollider.Collides(Physics.PhysicsController body) => body.Owner_94 is AgentLabAgent agent && agent.RigidGate_242C58;
+
+    // Amedo 2026-12-12
+    void Physics.IRigidBodyCollider.CollideWithInstances(Physics.PhysicsController body)
+    {
+        var agent = (AgentLabAgent)body.Owner_94!;
+        Current = agent;
+        agent.PairsPass_246D00(_collidingDt);
+    }
+
+    // Amedo 2026-12-12
+    void Physics.IRigidBodyCollider.CollideWithWorld(Physics.PhysicsController body)
+    {
+        var agent = (AgentLabAgent)body.Owner_94!;
+        Current = agent;
+        agent.TerrainPass(_collidingChunk!.Collision, _collidingDt);
     }
 
     // Amedo 2026-09-30
-    internal void PostMessage_197A30(AgentLabAgent to, ushort message, AgentLabAgent? from) => Enqueue_197A30((to, message, from, -1, 0f));
+    internal void PostMessage_197A30(AgentLabAgent to, ushort message, AgentLabAgent? from) => Enqueue_197A30((to, message, from, -1, 0f, 0u));
 
     // Amedo
-    private void Enqueue_197A30((AgentLabAgent To, ushort Message, AgentLabAgent? From, int Touch, float Loudness) m)
+    private void Enqueue_197A30((AgentLabAgent To, ushort Message, AgentLabAgent? From, int Touch, float Loudness, uint Kinds) m)
     {
         if (_handingOut && !_dispatchSeen.Contains(m.To) && Waiting(m.To)) _dispatching.Add(m);
         else _messages.Add(m);
@@ -842,7 +860,7 @@ public sealed partial class AgentLabWorld
     }
 
     // Amedo
-    internal void PostNoise_209900(AgentLabAgent to, float loudness, AgentLabAgent? from) => Enqueue_197A30((to, 0, from, NoiseTouch, loudness));
+    internal void PostNoise_209900(AgentLabAgent to, float loudness, AgentLabAgent? from) => Enqueue_197A30((to, 0, from, NoiseTouch, loudness, 0u));
 
     internal const int NoiseTouch = -2;
     internal const int SlotRequest = -3; // Amedo
@@ -851,15 +869,28 @@ public sealed partial class AgentLabWorld
 
     // Amedo
     internal void PostSlotRequest_260E68(AgentLabAgent to, int slot, AgentLabAgent? from, bool force, int channel = 0) =>
-        Enqueue_197A30((to, (ushort)slot, from, SlotRequest, (force ? 1 : 0) + ((channel & 1) << 1)));
+        Enqueue_197A30((to, (ushort)slot, from, SlotRequest, (force ? 1 : 0) + ((channel & 1) << 1), 0u));
 
     internal const int BehaviourRequest = -5; // Amedo 2026-11-17
 
     // Amedo 2026-11-17
-    internal void PostBehaviourRequest_260C30(AgentLabAgent to, ushort id) => Enqueue_197A30((to, id, null, BehaviourRequest, 1f));
+    internal void PostBehaviourRequest_260C30(AgentLabAgent to, ushort id) => Enqueue_197A30((to, id, null, BehaviourRequest, 1f, 0u));
 
-    // Amedo 2026-10-01
-    internal void PostTouch_13E0A0(AgentLabAgent to, int type, AgentLabAgent? from) => Enqueue_197A30((to, 0, from, type, 0f));
+    // Amedo 2026-12-10
+    internal void PostTouch_13E0A0(AgentLabAgent to, int type, AgentLabAgent? from, uint kinds) => Enqueue_197A30((to, 0, from, type, 0f, kinds));
+
+    private const int FirstAgentNode = 0xC, LastAgentNode = 0x14; // 2026-12-10
+
+    // 2026-12-10
+    private static void HandOutAttack_197BF0(AgentLabAgent to, int kind, AgentLabAgent? from, uint kinds)
+    {
+        uint mask = to.ComponentMask;
+        for (int node = 0; node < 32 && (mask & (~0u << node)) != 0; node++) // Amedo 2026-12-10
+        {
+            if ((mask & (1u << node)) == 0 || ((1u << node) & kinds) == 0) continue;
+            if (node is >= FirstAgentNode and <= LastAgentNode) to.Attacked_13E0A0(kind, from);
+        }
+    }
 
     // Amedo 2026-09-30
     private void DispatchMessages_198430()
@@ -877,11 +908,11 @@ public sealed partial class AgentLabWorld
                 if (!_dispatchSeen.Add(to)) continue;
                 for (int j = _dispatching.Count - 1; j >= i; j--) // Amedo
                 {
-                    var (jTo, message, from, touch, loudness) = _dispatching[j];
+                    var (jTo, message, from, touch, loudness, kinds) = _dispatching[j];
                     if (!ReferenceEquals(jTo, to)) continue;
                     if (to.Destroyed) break;
                     if (touch == Dropped) continue; // Amedo
-                    if (touch >= 0) to.HandleMessage(touch, from); // Amedo 2026-10-01
+                    if (touch >= 0) HandOutAttack_197BF0(to, touch, from, kinds); // 2026-12-10
                     else if (touch == NoiseTouch) // 2026-12-06
                     {
                         to.MessageArrived_22E770(); // 2026-12-06

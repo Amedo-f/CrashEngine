@@ -14,15 +14,12 @@ public sealed class ProjectileAgent
 
     public readonly record struct Settings(float Scale, float Speed, float HomingTime, float Turn, float TurnScale, float Gravity, uint Flags);
 
-    private const float TickTime = 1f / 9000f;
-    private const float Still = 5e-5f;
     private const float TargetLift = 0.6f;
 
     private readonly AgentLabAgent _owner;
     private ulong _c0;
     private Vector3 _velocity;
     private AgentLabAgent? _target;
-    private AgentLabAgent? _focus;
     private int _stateTicks;
     private float _speed;
     private float _deflected;
@@ -56,25 +53,29 @@ public sealed class ProjectileAgent
     {
         _velocity = v;
         _c0 |= KeepVelocity;
-        _speed = GameMath.Length(v);
+        _speed = GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(v)); // Amedo 2026-12-11
     }
 
     // Amedo
     public void ApplyState_141C28() => _owner.SetAgentFlags(0x20000);
 
     // Amedo
-    public void CanChangeChunk_11EFB8(Matrix4x4 obj) => _velocity = Vector3.TransformNormal(_velocity, obj);
+    public void CanChangeChunk_11EFB8(Matrix4x4 obj)
+    {
+        var turned = GameMath.TransformVectorThroughLink_1E9A60(new Vector4(_velocity, 0f), obj, false); // Amedo 2026-12-11
+        _velocity = new Vector3(turned.X, turned.Y, turned.Z);
+    }
 
-    public bool Request_10C120(ushort id, AgentLabAgent? sender, int now)
+    public bool Request_10C120(ushort id, AgentLabAgent? sender, int now, int advance)
     {
         int state = StateOf(id);
         if (state < 0) return false;
-        _focus = sender; // 2026-12-04
-        SetState_10A778(state, now);
+        _owner.SetEventFocus(sender); // Amedo 2026-12-11
+        SetState_10A778(state, now, advance); // Amedo 2026-12-11
         return true;
     }
 
-    public void SetState_10A778(int next, int now)
+    public void SetState_10A778(int next, int now, int advance)
     {
         int cur = State;
         if (cur != next)
@@ -93,8 +94,10 @@ public sealed class ProjectileAgent
                     if ((_c0 & KeepVelocity) == 0)
                     {
                         _speed = S.Speed;
-                        var m = _owner.GameMatrix;
-                        _velocity = new Vector3(m.M31, m.M32, m.M33) * _speed;
+                        var place = _owner.Place; // Amedo 2026-12-11
+                        place.RotateAndTranslate_18AFA8();
+                        var m = place.Matrix;
+                        _velocity = new Vector3(GameMath.Ps2Mul(m.M31, _speed), GameMath.Ps2Mul(m.M32, _speed), GameMath.Ps2Mul(m.M33, _speed));
                     }
                     _c0 = (_c0 & ~0x1FUL) | 3;
                     _deflected = 0f;
@@ -109,7 +112,7 @@ public sealed class ProjectileAgent
                     _owner.ClearTrails();
                     break;
                 case 12:
-                    Retarget_10B820(now);
+                    Retarget_10B820(now, advance); // Amedo 2026-12-11
                     _c0 = (_c0 & ~0x1FUL) | 3;
                     break;
             }
@@ -129,57 +132,67 @@ public sealed class ProjectileAgent
                 Fly_10AAE0(now, frameTicks);
                 break;
             case 4: case 5: case 6: case 7: case 8:
-                SetState_10A778(11, now);
+                SetState_10A778(11, now, frameTicks);
                 break;
             case 11:
-                if (0.5f < (now - _stateTicks) * TickTime) SetState_10A778(0, now);
+                if (0.5f < GameMath.Ps2Mul(now - _stateTicks, World.Clocks.SecondsPerClockUnit_3097E0)) SetState_10A778(0, now, frameTicks); // Amedo 2026-12-11
                 break;
         }
     }
 
+    // Amedo 2026-12-12
     private void Fly_10AAE0(int now, int frameTicks)
     {
-        float age = (now - _stateTicks) * TickTime;
-        float dt = frameTicks * TickTime;
-        if (2.2f < age)
+        float perUnit = World.Clocks.SecondsPerClockUnit_3097E0;
+        float flown = GameMath.Ps2Mul(now - _stateTicks, perUnit);
+        float step = GameMath.Ps2Mul(frameTicks, perUnit);
+        if (2.2f < flown)
         {
-            SetState_10A778(8, now);
+            SetState_10A778(8, now, frameTicks);
             return;
         }
         var s = S;
-        var pos = _owner.GamePosition;
-        Vector3 vel;
+        var place = _owner.Place;
+        place.SyncPosition();
+        var start = place.Position;
+        place.RotateAndTranslate_18AFA8();
+        var facing = place.Matrix;
+        var way = new Vector3(facing.M31, facing.M32, facing.M33);
         if ((s.Flags & Homing) != 0 && (_c0 & HasTarget) != 0)
         {
             var target = _target is { Destroyed: false } held ? held : null; // 2026-12-04
             if (target is null)
             {
-                vel = _velocity;
                 _c0 &= ~HasTarget;
+                way = _velocity;
             }
-            else if ((s.Flags & HomingTimed) == 0 || age < s.HomingTime)
+            else if ((s.Flags & HomingTimed) != 0 && !(flown < s.HomingTime)) way = _velocity;
+            else
             {
-                Turn_22C950(s.Turn * s.TurnScale, s.Turn, target.GamePosition + new Vector3(0f, TargetLift, 0f));
-                var m = _owner.GameMatrix;
-                vel = new Vector3(m.M31, m.M32, m.M33) * _speed;
-                _velocity = vel;
+                var targetPlace = target.Place;
+                targetPlace.SyncPosition();
+                var aim = targetPlace.Position;
+                aim.Y = GameMath.Ps2Add(aim.Y, TargetLift);
+                Turn_22C950(GameMath.Ps2Mul(s.Turn, s.TurnScale), s.Turn, aim);
+                way = new Vector3(GameMath.Ps2Mul(way.X, _speed), GameMath.Ps2Mul(way.Y, _speed), GameMath.Ps2Mul(way.Z, _speed));
+                _velocity = way;
             }
-            else vel = _velocity;
         }
         else
         {
-            if ((s.Flags & Gravity) != 0) _velocity.Y -= s.Gravity * dt;
-            vel = _velocity;
+            if ((s.Flags & Gravity) != 0) _velocity.Y = GameMath.Ps2Sub(_velocity.Y, GameMath.Ps2Mul(s.Gravity, step));
+            way = _velocity;
         }
-        var move = vel * dt;
+        var move = new Vector3(GameMath.Ps2Mul(way.X, step), GameMath.Ps2Mul(way.Y, step), GameMath.Ps2Mul(way.Z, step));
         uint mask = (s.Flags & CharacterGun) != 0 ? 0x27A000u : 0x27B000u;
+        var pos = new Vector3(start.X, start.Y, start.Z);
         bool hit = Sweep_280958(pos, ref move, mask, out var other);
-        MoveBy(move);
+        _owner.MoveBy_197048(move);
         if (!hit) return;
         if (other is null)
         {
             _owner.TraceText($"projectile hit the scene at {_owner.GamePosition}");
-            SetState_10A778(8, now);
+            SetState_10A778(8, now, frameTicks);
             return;
         }
         if (Message != 0xFFFF) other.Deliver(Message, _owner);
@@ -197,7 +210,7 @@ public sealed class ProjectileAgent
             _ => -1,
         };
         _owner.TraceText($"projectile hit {other.Entity.Name} (component {other.ControllerType}) at {_owner.GamePosition} -> state {state}");
-        if (state >= 0) SetState_10A778(state, now);
+        if (state >= 0) SetState_10A778(state, now, frameTicks);
     }
 
     private bool Sweep_280958(Vector3 from, ref Vector3 move, uint mask, out AgentLabAgent? other)
@@ -211,36 +224,45 @@ public sealed class ProjectileAgent
     private static bool Deflects(AgentLabAgent other) =>
         other.OwnCharacter is { } c ? (c.MotionWord & 0x1000) != 0 : (other.Motion10 & 0x1000) != 0;
 
+    // Amedo 2026-12-11
     private void Deflect_10B328(int now, int frameTicks, AgentLabAgent other, Vector3 from)
     {
-        float t = now * TickTime;
-        if (!(0.3f < t - _deflected)) return;
+        float perUnit = World.Clocks.SecondsPerClockUnit_3097E0;
+        float t = GameMath.Ps2Mul(now, perUnit);
+        if (!(0.3f < GameMath.Ps2Sub(t, _deflected))) return;
         _deflected = t;
         RunPack(12);
-        var (min, max) = other.TreeBox;
-        var center = (max - min) * 0.5f + min;
-        var d = from - center;
-        d.X *= Random(0.75f) + 0.25f;
-        d.Y *= Random(0.75f) + 0.25f;
-        d.Z *= Random(0.75f) + 0.25f;
-        d *= GameMath.InverseLength(d);
-        _velocity = GameMath.Reflect_18D920(_velocity, d, false); // 2026-12-06
-        var dir = _velocity * GameMath.InverseLength(_velocity);
-        Orient(dir);
-        MoveBy(dir * (_speed * frameTicks * TickTime));
+        _owner.Place.RotateAndTranslate_18AFA8();
+        var middle = other.BoxMiddle(); // Amedo 2026-12-12
+        float ax = GameMath.Ps2Sub(from.X, middle.X), ay = GameMath.Ps2Sub(from.Y, middle.Y), az = GameMath.Ps2Sub(from.Z, middle.Z);
+        float sx = GameMath.Ps2Add(Random(0.75f), 0.25f);
+        float sy = GameMath.Ps2Add(Random(0.75f), 0.25f);
+        float sz = GameMath.Ps2Add(Random(0.75f), 0.25f);
+        ax = GameMath.Ps2Mul(ax, sx);
+        ay = GameMath.Ps2Mul(ay, sy);
+        az = GameMath.Ps2Mul(az, sz);
+        float inverse = GameMath.InvLength_11C030(2.4999998e-09f, ax, ay, az);
+        var away = new Vector3(GameMath.Ps2Mul(ax, inverse), GameMath.Ps2Mul(ay, inverse), GameMath.Ps2Mul(az, inverse));
+        _velocity = GameMath.Reflect_18D920(_velocity, away, false); // 2026-12-06
+        inverse = GameMath.InvLength_11C030(2.4999998e-09f, _velocity.X, _velocity.Y, _velocity.Z);
+        var dir = new Vector3(GameMath.Ps2Mul(_velocity.X, inverse), GameMath.Ps2Mul(_velocity.Y, inverse), GameMath.Ps2Mul(_velocity.Z, inverse));
+        GameMath.Frame_1879D0(dir, out var side, out var up);
+        var axes = new Matrix4x4(side.X, side.Y, side.Z, 0f, up.X, up.Y, up.Z, 0f, dir.X, dir.Y, dir.Z, 0f, 0f, 0f, 0f, 1f);
+        _owner.SetLocalRotation(GameMath.MatrixToQuat_186900(axes));
+        float distance = GameMath.Ps2Mul(_speed, GameMath.Ps2Mul(frameTicks, perUnit));
+        _owner.MoveBy_197048(new Vector3(GameMath.Ps2Mul(dir.X, distance), GameMath.Ps2Mul(dir.Y, distance), GameMath.Ps2Mul(dir.Z, distance)));
         _c0 &= ~HasTarget;
         _owner.TraceText($"projectile deflected by {other.Entity.Name} -> velocity {_velocity}");
     }
 
-    private void Retarget_10B820(int now)
+    // Amedo 2026-12-11
+    private void Retarget_10B820(int now, int advance)
     {
-        if (_focus is not { } focus) return; // 2026-12-04
-        if (focus.Destroyed || focus.Asleep)
-        {
-            _focus = null;
-            return;
-        }
-        Deflect_10B328(now, (int)Math.Round(World.Dt * 9000.0), focus, _owner.GamePosition);
+        if (_owner.FocusObject is not { } focus) return;
+        var place = _owner.Place;
+        place.SyncPosition();
+        var position = place.Position;
+        Deflect_10B328(now, advance, focus, new Vector3(position.X, position.Y, position.Z));
     }
 
     private void Aim_10B910()
@@ -253,27 +275,28 @@ public sealed class ProjectileAgent
             World.Unimplemented("projectile", 0x10B910, "aim without a character holder");
             return;
         }
-        if (c.Vehicle?.Velocity is { } carried) _velocity += carried;
+        if (c.Vehicle?.Velocity is { } carried) // Amedo 2026-12-12
+            _velocity = new Vector3(GameMath.Ps2Add(_velocity.X, carried.X), GameMath.Ps2Add(_velocity.Y, carried.Y), GameMath.Ps2Add(_velocity.Z, carried.Z));
         var gun = c.Gun; // Amedo
         Vector3 aim;
         bool found = gun is not null ? gun.AimPoint_14A860(out aim) : Slot118Center(holder, out aim);
         if (!found)
         {
-            var q = GameMath.MatrixToQuat_186900(holder.GameMatrix); // Amedo
-            if (c.HasJump && c.Jump.Phase is >= 12 and <= 14)
-            {
-                int pitch = GameMath.FromValue_11BFA0(90f, 1);
-                if (pitch != 0) q = GameMath.Mul_18D558(q, GameMath.RotationX_18D590(pitch));
-            }
-            SetRotation(q);
+            var operatedPlace = holder.Place; // Amedo 2026-12-12
+            operatedPlace.SyncRotation();
+            _owner.SetLocalRotation(PlaceTransform.AsQuaternion(operatedPlace.Rotation));
+            if (c.HasJump && c.Jump.Phase is >= 12 and <= 14) _owner.TurnByPitch(GameMath.FromValue_11BFA0(90f, 1));
             return;
         }
-        var pos = _owner.GamePosition;
-        var d = new Vector4(aim.X - pos.X, aim.Y - pos.Y, aim.Z - pos.Z, 1f);
-        if (1e-4f < d.X * d.X + d.Y * d.Y + d.Z * d.Z)
+        var place = _owner.Place; // Amedo 2026-12-12
+        place.SyncPosition();
+        var pos = place.Position;
+        float x = GameMath.Ps2Sub(aim.X, pos.X), y = GameMath.Ps2Sub(aim.Y, pos.Y), z = GameMath.Ps2Sub(aim.Z, pos.Z);
+        if (1e-4f < GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(x, x), GameMath.Ps2Mul(y, y)), GameMath.Ps2Mul(z, z)))
         {
-            float k = GameMath.InvLength_11C030(2.4999998e-09f, d); // Amedo
-            SetRotation(GameMath.MatrixToQuat_186900(GameMath.Along_185A40(new Vector3(d.X * k, d.Y * k, d.Z * k))));
+            float k = GameMath.InvLength_11C030(2.4999998e-09f, x, y, z);
+            var way = new Vector3(GameMath.Ps2Mul(x, k), GameMath.Ps2Mul(y, k), GameMath.Ps2Mul(z, k));
+            _owner.SetLocalRotation(GameMath.MatrixToQuat_186900(GameMath.Along_185A40(way)));
         }
         _target = gun?.Target_14A7C0() ?? holder.AimSlot118_14A910(); // Amedo
         _c0 = _target is not null ? _c0 | HasTarget : _c0 & ~HasTarget;
@@ -284,60 +307,49 @@ public sealed class ProjectileAgent
     {
         aim = default;
         if (holder.AimSlot118_14A910() is not { } t) return false;
-        var (min, max) = t.TreeBox;
-        aim = (max - min) * 0.5f + min;
+        aim = t.BoxMiddle(); // Amedo 2026-12-12
         return true;
     }
 
-    // Amedo
-    private void SetRotation(Quaternion q)
+    // Amedo 2026-12-11
+    private float Turn_22C950(float share, float upShare, Vector4 target)
     {
-        var r = GameMath.QuatToMatrix_18E620(q);
-        r.Translation = _owner.GamePosition;
-        if (r != _owner.GameMatrix) _owner.GameMatrix = r;
-    }
-
-    private void Turn_22C950(float horizontal, float vertical, Vector3 target)
-    {
-        horizontal = MathF.Min(horizontal, 1f);
-        vertical = MathF.Min(vertical, 1f);
-        var m = _owner.GameMatrix;
-        var pos = m.Translation;
-        var to = target - pos;
-        to *= GameMath.InverseLength(to);
-        var f = new Vector3(m.M31, m.M32, m.M33);
-        var up = new Vector3(m.M21, m.M22, m.M23);
-        var n = new Vector3(f.X + (to.X - f.X) * horizontal, f.Y + (to.Y - f.Y) * vertical, f.Z + (to.Z - f.Z) * horizontal);
-        if (n.X == 0f && n.Z == 0f) return;
-        n *= GameMath.InverseLength(n);
-        var right = Vector3.Cross(up, n);
-        var up2 = Vector3.Cross(n, right);
-        var rows = new Matrix4x4(right.X, right.Y, right.Z, 0f, up2.X, up2.Y, up2.Z, 0f, n.X, n.Y, n.Z, 0f, 0f, 0f, 0f, 1f);
-        var r = GameMath.QuatToMatrix_18E620(GameMath.MatrixToQuat_186900(rows));
-        r.Translation = pos;
-        if (r != m) _owner.GameMatrix = r;
-    }
-
-    private void Orient(Vector3 dir)
-    {
-        GameMath.Frame_1879D0(dir, out var right, out var up);
-        var rows = new Matrix4x4(right.X, right.Y, right.Z, 0f, up.X, up.Y, up.Z, 0f, dir.X, dir.Y, dir.Z, 0f, 0f, 0f, 0f, 1f);
-        var r = GameMath.QuatToMatrix_18E620(GameMath.MatrixToQuat_186900(rows));
-        r.Translation = _owner.GamePosition;
-        _owner.GameMatrix = r;
+        var place = _owner.Place;
+        place.SyncPosition();
+        var here = place.Position;
+        float tx = GameMath.Ps2Sub(target.X, here.X), ty = GameMath.Ps2Sub(target.Y, here.Y), tz = GameMath.Ps2Sub(target.Z, here.Z);
+        float inverse = GameMath.InvLength_11C030(2.4999998e-09f, tx, ty, tz);
+        share = share < 1f ? share : 1f;
+        upShare = upShare < 1f ? upShare : 1f;
+        tx = GameMath.Ps2Mul(tx, inverse);
+        ty = GameMath.Ps2Mul(ty, inverse);
+        tz = GameMath.Ps2Mul(tz, inverse);
+        place.RotateAndTranslate_18AFA8();
+        var m = place.Matrix;
+        float fx = m.M31, fy = m.M32, fz = m.M33;
+        float ux = m.M21, uy = m.M22, uz = m.M23;
+        float wx = fx, wy = fy, wz = fz;
+        fx = GameMath.Ps2Add(fx, GameMath.Ps2Mul(GameMath.Ps2Sub(tx, fx), share));
+        fy = GameMath.Ps2Add(fy, GameMath.Ps2Mul(GameMath.Ps2Sub(ty, fy), upShare));
+        fz = GameMath.Ps2Add(fz, GameMath.Ps2Mul(GameMath.Ps2Sub(tz, fz), share));
+        if (fx == 0f && fz == 0f) return 0f;
+        inverse = GameMath.InvLength_11C030(2.4999998e-09f, fx, fy, fz);
+        fx = GameMath.Ps2Mul(fx, inverse);
+        fy = GameMath.Ps2Mul(fy, inverse);
+        fz = GameMath.Ps2Mul(fz, inverse);
+        float sx = -GameMath.Ps2Sub(GameMath.Ps2Mul(fy, uz), GameMath.Ps2Mul(fz, uy));
+        float sy = -GameMath.Ps2Sub(GameMath.Ps2Mul(fz, ux), GameMath.Ps2Mul(fx, uz));
+        float sz = -GameMath.Ps2Sub(GameMath.Ps2Mul(fx, uy), GameMath.Ps2Mul(fy, ux));
+        float rx = GameMath.Ps2Sub(GameMath.Ps2Mul(fy, sz), GameMath.Ps2Mul(fz, sy));
+        float ry = GameMath.Ps2Sub(GameMath.Ps2Mul(fz, sx), GameMath.Ps2Mul(fx, sz));
+        float rz = GameMath.Ps2Sub(GameMath.Ps2Mul(fx, sy), GameMath.Ps2Mul(fy, sx));
+        float turned = GameMath.Ps2Sub(1f, GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(wx, fx), GameMath.Ps2Mul(wy, fy)), GameMath.Ps2Mul(wz, fz)));
+        var axes = new Matrix4x4(sx, sy, sz, 1f, rx, ry, rz, 1f, fx, fy, fz, 1f, 0f, 0f, 0f, 1f);
+        _owner.SetLocalRotation(GameMath.MatrixToQuat_186900(axes));
+        return turned;
     }
 
     private float Random(float range) => World.Rng.RandomBelowFloat_18C180(range); // Amedo
-
-    private void MoveBy(Vector3 move)
-    {
-        if (IsStill(move)) return;
-        var m = _owner.GameMatrix;
-        m.Translation += move;
-        _owner.GameMatrix = m;
-    }
-
-    private static bool IsStill(Vector3 v) => MathF.Abs(v.X) <= Still && MathF.Abs(v.Y) <= Still && MathF.Abs(v.Z) <= Still;
 
     private void RunPack(int state)
     {

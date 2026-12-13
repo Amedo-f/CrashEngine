@@ -137,6 +137,11 @@ public sealed partial class SceneSimulation
         Mark("particles"); // Amedo 2026-10-02
         world.Sounds = new RuntimeSounds(src.GlobalRm2, src.Rm2, new Audio.SoundMixer()) { Clock = () => world.Now, Language = () => world.AudioTrack_309754, Held = world.HeldSound }; // Amedo 2026-09-28
         world.Sounds.ReverbKey_22EA78 = sim.ReverbKey_22EA78; // Amedo 2026-11-11
+        world.Sounds.HasListener_30A520 = () => sim.GameCamera?.HasActiveCamera == true; // Amedo 2026-12-11
+        world.Sounds.ListenerMatrix_18AFA8 = () => sim.GameCamera?.ListenerMatrix_18AFA8() ?? Matrix4x4.Identity; // Amedo 2026-12-11
+        world.Sounds.ListenerChunk_A0 = () => world.Player?.ChunkA0; // Amedo 2026-12-11
+        world.Sounds.ViewOwnerChunk_309840 = () => world.Player?.ChunkA0; // Amedo 2026-12-11
+        world.Sounds.Frame_3097C8 = () => world.Frame; // Amedo 2026-12-11
         Mark("sounds"); // Amedo 2026-10-02
         world.Music = new RuntimeMusic(world.Sounds.Mixer, musicDirectory, discLanguage) { Clock = () => world.Now, Unimplemented = world.Unimplemented, Listener = world.Sounds, // Amedo
             GoldenTrack = goldenMusic, GoldenVolume = goldenMusicVolume, GoldenInvincible = () => world.PlayerCharacter?.Invincible == true }; // Amedo 2026-10-04
@@ -186,7 +191,6 @@ public sealed partial class SceneSimulation
     // Amedo 2026-09-28
     private void CreateAgents()
     {
-        var held = new Dictionary<int, AgentLabAgent>(); // Amedo 2026-11-20
         foreach (var s in _snapshot)
         {
             if (s.Skipped || s.Chunk is null && _anchorUnloaded) continue; // Amedo 2026-11-10
@@ -197,16 +201,13 @@ public sealed partial class SceneSimulation
                 home.AddChild(s.Entity);
             }
             var inst = s.Entity.Get<InstanceData>()!;
-            int slot = ObjectOf(inst) is { } go && (int)go.Type == 0 ? CharacterSlot(inst) : 6; // Amedo 2026-11-20
-            if (s.Chunk is null && slot != 6 && (held.GetValueOrDefault(slot) ?? CharacterSlotTaken(inst)) is { } taken) // Amedo 2026-11-20
+            var chunk = s.Chunk ?? World.RootChunk; // Amedo 2026-12-12
+            if (World.StandIn_12DF70(s.Entity, inst, ObjectOf(inst), chunk, true) is not null) // Amedo 2026-12-12
             {
-                AddStandIn_12DF70(taken, s.Entity, World.RootChunk);
                 s.Entity.Active = false;
-                _log?.Invoke($"[AgentLab] {World.RootChunk.Name}: {s.Entity.Name} not created (character slot {slot} already alive: {taken.Entity.Name})");
                 continue;
             }
-            var agent = CreateAgent(s.Entity, inst, s.Chunk ?? World.RootChunk); // Amedo 2026-09-29
-            if (slot != 6) held.TryAdd(slot, agent); // Amedo 2026-11-20
+            CreateAgent(s.Entity, inst, chunk); // Amedo 2026-09-29
         }
     }
 
@@ -217,14 +218,7 @@ public sealed partial class SceneSimulation
     private Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code.PS2AnyObject? ObjectOf(InstanceData inst) => World.GameObject(inst.ObjectId);
 
     // Amedo 2026-09-29
-    private static int CharacterSlot(InstanceData inst) => inst.Source.ParamList3 is { Count: > 0 } p3 ? (int)p3[0] : 6;
-
-    private AgentLabAgent? CharacterSlotTaken(InstanceData inst)
-    {
-        if (World.GameObject(inst.ObjectId) is not { } go || (int)go.Type != 0) return null;
-        int slot = CharacterSlot(inst);
-        return slot == 6 ? null : World.PlayerSlot_570(slot) is { Destroyed: false } alive ? alive : null;
-    }
+    private int CharacterSlot(InstanceData inst) => AgentLabAgent.ParamInt_2619D8(inst, ObjectOf(inst), 0); // Amedo 2026-12-12
 
     // Amedo 2026-09-28
     private AgentLabAgent CreateAgent(Entity entity, InstanceData inst, WorldChunk chunk)
@@ -236,9 +230,8 @@ public sealed partial class SceneSimulation
         if (NotChunkOwn_265F88(chunk, inst.Section)) agent.AddCreationFlags_25D828(0x2000); // 2026-12-07
         World.Register(agent);
         agent.ChunkAddInstance_1F1940(); // Amedo
-        MakePlaces_12DF70(agent, chunk); // Amedo
         agent.SyncCollisionOgi(); // Amedo 2026-12-09
-        agent.Cell.Collision_10.MarkThinAndCopySurfaces_1EAF10(); // 2026-12-09
+        World.GameFactoryStandIn_12DF70(agent, chunk); // 2026-12-12
         return agent;
     }
 
@@ -293,7 +286,6 @@ public sealed partial class SceneSimulation
             if (agent.OwnCharacter is not null || ReferenceEquals(agent, World.Player)) continue; // Amedo 2026-11-09
             if (!agent.IsCharacterObject || agent.Chunk.Collision is not { } collision) continue;
             var npc = BindCharacter(agent, collision);
-            npc.ActivePlayer = false;
             _log?.Invoke($"[character] {agent.Entity.Name}: controller (kind {npc.Bones.Kind}, run {npc.RunSpeed}, walk {npc.WalkSpeed}, hp {npc.HitPoints})");
         }
     }
@@ -313,6 +305,8 @@ public sealed partial class SceneSimulation
         c.Limbs.ExitPoint_293B70 = agent.ExitPoint_293B70; // Amedo
         c.SetVideoModel_29E988 = () => world.SetVideoModelInstance_29E988((ushort)((agent.GameObject is { OGISlots.Count: > 0 } go ? go.OGISlots[0] : 0xFFFF) & 0x7FFF), agent); // Amedo
         c.CellOf = InstanceCell.Of; // Amedo 2026-12-08
+        c.PlaceOf = () => agent.Place; // Amedo 2026-12-12
+        c.PlaceMoved = agent.PlaceMoved; // Amedo 2026-12-12
         c.SolveLeftOut_139964 = into => // 2026-12-08
         {
             into[0] = agent.Cell;
@@ -321,7 +315,7 @@ public sealed partial class SceneSimulation
             return count + agent.AttachedCells(into.AsSpan(count));
         };
         c.LinkedTo = (owner, to) => to is AgentLabAgent t && owner is AgentLabAgent o && t.Links.Contains(o); // Amedo 2026-10-05
-        c.Touch = (owner, type) => { if (owner is AgentLabAgent touched) world.PostTouch_13E0A0(touched, type, agent); }; // Amedo 2026-10-06
+        c.Touch = (owner, type, kinds) => { if (owner is AgentLabAgent touched) world.PostTouch_13E0A0(touched, type, agent, kinds); }; // Amedo 2026-12-10
         c.CheckTriggers_131320 = () => world.CheckTriggers_131320(agent, c); // 2026-12-04
         c.StateFlagsOf = owner => owner is AgentLabAgent a ? a.Instance.Source.StateFlags : uint.MaxValue; // Amedo 2026-10-06
         c.MotionStateOf = owner => owner is AgentLabAgent { OwnCharacter: { } oc } ? oc.MotionState : -1; // Amedo
@@ -332,16 +326,15 @@ public sealed partial class SceneSimulation
         c.StrafeTarget_124 = () => agent.Keys.Count > 0 ? agent.Keys[0] : null; // Amedo
         c.StartQuery = (most, unwanted, wanted, skipSelf) => world.StartQuery(most, unwanted, wanted, true, skipSelf ? agent : null); // Amedo 2026-12-07
         c.ChunkCells = () => agent.Chunk.Cells_160; // Amedo 2026-12-07
-        c.OverlapQuery = (hull, m, mask) => world.QueryOverlap(hull, m, mask, 1, agent); // Amedo 2026-10-06
-        c.SphereQuery = (at, r, mask) => world.QuerySphere(at, r, mask, 1, agent);
-        c.InstanceBox = () => agent.TreeBox;
+        c.IsPlayer_13F518 = () => ReferenceEquals(world.Player, agent); // Amedo 2026-12-10
+        c.InstanceBox = () => (agent.Cell.BoxMin_40, agent.Cell.BoxMax_50); // 2026-12-10
         c.Collect = owner => { if (owner is AgentLabAgent picked) picked.CollectBy(agent); }; // Amedo 2026-10-06
         c.TriggerFrom = (slot, o) => agent.TriggerEventSlot(slot, o is Character.CharacterController ? agent : o as AgentLabAgent);
         c.SetVisible = on => agent.SetRendered(on);
         c.SpawnParticle = (pid, at) => world.Particles?.Spawn(pid, 1, true, at, agent.Chunk.DrawnNow); // 2026-12-03
         c.AddDecal = (at, n, d, type, group, flags, key) => world.Particles?.AddDecal_1ADC18(at, n, d, type, group, flags, key); // Amedo 2026-09-30
         c.SkidMarks = (ring, on) => world.Particles?.SkidMarks_13FEB8(ring, on); // Amedo
-        c.PlaySound = (id, at, volume) => world.Sounds?.PlayAt(id, at, volume, -1f, $"{agent.Entity.Name} surface (0x2248C8)");
+        c.PlaySound = (id, at, volume) => world.Sounds?.PlayAt(id, agent.SoundPlaceAt(at), volume, -1f, $"{agent.Entity.Name} surface (0x2248C8)"); // 2026-12-11
         c.Log = _log;
         c.AutoDisplacement = () => agent.CharacterDisplacement;
         c.MotionPaused = () => agent.CharacterPaused;
@@ -363,7 +356,7 @@ public sealed partial class SceneSimulation
         c.BodyOf = owner => (owner as AgentLabAgent)?.Component5; // Amedo 2026-10-06
         c.WakeBody = owner => (owner as AgentLabAgent)?.Wake_291308(); // Amedo 2026-10-06
         c.TouchHook = owner => (owner as AgentLabAgent)?.Touched_22FC98(0f, agent); // Amedo 2026-10-06
-        c.TouchBack = owner => { if (owner is AgentLabAgent back) world.PostTouch_13E0A0(agent, 3, back); }; // Amedo 2026-10-06
+        c.TouchBack = owner => { if (owner is AgentLabAgent back) world.PostTouch_13E0A0(agent, 3, back, 0x1000); }; // Amedo 2026-12-10
         c.ComponentMaskOf = owner => owner switch { AgentLabAgent a => a.ComponentMask, DynamicSceneryInstance d => d.ComponentMask, _ => 0u }; // Amedo 2026-10-06
         c.MotionVelocityOf = owner => owner switch { AgentLabAgent a => a.MotionVelocity_192438(), DynamicSceneryInstance d => d.MotionVelocity_192438(), _ => null }; // Amedo 2026-10-06
         var ballBodies = new List<Character.CharacterBody>();
@@ -489,17 +482,7 @@ public sealed partial class SceneSimulation
             World.Particles?.Update(); // Amedo 2026-09-27
             if (!World.MoviePlaying && World.Particles is { LogicDriven: true } stepped) stepped.StepWithLogic(GameCameraEye()); // 2026-12-02
         }
-        bool soundPaused = World.RunState_309718 == 3; // Amedo
-        float soundDt = GameMath.Ps2Mul((int)World.Clocks.Global_323530.Advance_08, World.Clocks.SecondsPerClockUnit_3097E0); // 2026-12-09
-        if (!soundPaused && !World.MoviePlaying) // Amedo
-            using (PerfStats.Measure(PerfSection.Sounds)) World.Sounds?.Update(); // Amedo 2026-09-28
-        if (!World.MoviePlaying) // Amedo
-            using (PerfStats.Measure(PerfSection.Music)) World.Music?.Update(soundDt, soundPaused); // Amedo
-        if (World.Sounds is { } groupsOwner && !World.MoviePlaying) // Amedo 2026-10-06
-        {
-            groupsOwner.Groups.UpdateFade_1DFFD8(soundDt); // Amedo
-            groupsOwner.Groups.Update_1DEEE0(soundDt);
-        }
+        World.UpdateSound_1DFFD8(World.RunState_309718 == 3, World.Clocks.Global_323530); // Amedo 2026-12-10
         RecordStep(); // Amedo 2026-10-01
         InputTape.Current?.EndStep(this); // Amedo
     }
@@ -557,10 +540,9 @@ public sealed partial class SceneSimulation
     // Amedo 2026-11-11
     private int ReverbKey_22EA78()
     {
-        if (World.Player?.Chunk is not { } chunk || World.Sounds is not { } sounds) return 0;
+        if (World.Sounds is not { } sounds || GameCamera is not { HasActiveCamera: true } camera || World.Player?.ChunkA0 is not { } chunk) return 0; // 2026-12-11
         var slot = chunk.Sounds[0];
-        bool b = chunk.SoundBoxes_198.Count != 0 && Matrix4x4.Invert(chunk.ToRoot, out var toChunk)
-            && chunk.InSoundBox_1F1E68(Vector3.Transform(World.ViewerPosition, toChunk));
+        bool b = chunk.SoundBoxes_198.Count != 0 && camera.ListenerPosition_22EA78() is { } at && chunk.InSoundBox_1F1E68(new Vector3(at.X, at.Y, at.Z)); // 2026-12-11
         if (b) slot = chunk.Sounds[1];
         if (slot.Kind >= 0xFF) return 0;
         var mixer = sounds.Mixer;
@@ -579,7 +561,6 @@ public sealed partial class SceneSimulation
         World.ViewerPosition = Matrix4x4.Invert(gameToWorld, out var worldToGame)
             ? Vector3.Transform(cameraPosition, worldToGame)
             : cameraPosition;
-        if (World.Sounds is { } sounds) sounds.ListenerPosition = World.ViewerPosition; // Amedo 2026-09-28
     }
 
     // Amedo 2026-09-27
@@ -616,12 +597,6 @@ public sealed partial class SceneSimulation
         var gameToWorld = RootToWorld; // Amedo 2026-09-28
         if (!Matrix4x4.Invert(gameToWorld, out var worldToGame)) return;
         static Vector3 Unit(Vector3 v) => GameMath.LengthSquared(v) > 0f ? GameMath.Normalize(v) : v;
-        if (World.Sounds is { } sounds) // Amedo 2026-09-28
-        {
-            sounds.ListenerRight   = Unit(Vector3.TransformNormal(right, worldToGame));
-            sounds.ListenerUp      = Unit(Vector3.TransformNormal(up, worldToGame));
-            sounds.ListenerForward = Unit(Vector3.TransformNormal(forward, worldToGame));
-        }
         if (World.PlayerCharacter is not { } character) return;
         if (_controlBasis is { } control) (right, up, forward) = control; // Amedo 2026-10-06
         character.CameraRight   = Unit(Vector3.TransformNormal(right, worldToGame));
@@ -724,9 +699,7 @@ public sealed partial class SceneSimulation
         World.ChunkListMakeGlobalWhere_1F1038(World.ResetKind); // 2026-12-04
         World.FreeAll_198EE0(); // 2026-12-04
         World.Video.Reset_29DD48(); // 2026-12-03
-        World.Music?.StopAll();
-        World.Sounds?.StopAll();
-        World.Sounds?.Groups.StopFade_1DFDD0(); // Amedo
+        World.ResetSound_1DFDD0(); // Amedo 2026-12-11
         World.Particles?.KillParticles_1B9AB0(); // Amedo
         World.ResetChunks_2687E0(World.ResetKind); // 2026-12-04
         World.LoadChunkTriggers_26DDE8(); // Amedo

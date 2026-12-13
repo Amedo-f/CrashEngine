@@ -52,6 +52,14 @@ public sealed partial class AgentLabAgent
         }
     }
 
+    // Amedo 2026-12-11
+    internal void SetEventFocus(AgentLabAgent? originator)
+    {
+        _focusObject = originator;
+        if (originator is not null) _hasFocusObject = true;
+        _hasFocusPosition = false;
+    }
+
     public Vector3? FocusPosition => _hasFocusPosition ? _focusPosition : null;
     public Vector3? StoredPosition => _hasStoredPosition ? _storedPosition : null;
     public IReadOnlyList<Vector3> Keys => _keys;
@@ -443,7 +451,7 @@ public sealed partial class AgentLabAgent
             pos = here + new Vector3(m.M31, m.M32, m.M33) * MathF.Sqrt(gap.X * gap.X + gap.Y * gap.Y + gap.Z * gap.Z);
         }
 
-        Trace($"SetFocusPosition source 0x{key:X2} ({FocusObject?.Entity.Name ?? "no focus"}) -> {pos} into {(flags >> 23) & 7}"); // Amedo 2026-10-05
+        if (Tracing) Trace($"SetFocusPosition source 0x{key:X2} ({FocusObject?.Entity.Name ?? "no focus"}) -> {pos} into {(flags >> 23) & 7}"); // Amedo 2026-10-05
         switch ((int)((flags >> 23) & 7))
         {
             case 0: FocusAt(pos); break;

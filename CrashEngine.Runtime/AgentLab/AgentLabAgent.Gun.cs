@@ -26,6 +26,16 @@ public sealed partial class AgentLabAgent
         return _slot118;
     }
 
+    // Amedo 2026-12-12
+    internal Vector3 BoxMiddle()
+    {
+        var min = Cell.BoxMin_40;
+        var max = Cell.BoxMax_50;
+        return new Vector3(GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(max.X, min.X), 0.5f), min.X),
+                           GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(max.Y, min.Y), 0.5f), min.Y),
+                           GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(max.Z, min.Z), 0.5f), min.Z));
+    }
+
     internal static float LineDistanceSquared_184340(in Vector3 a, in Vector3 b, in Vector3 p)
     {
         // Amedo 2026-11-21

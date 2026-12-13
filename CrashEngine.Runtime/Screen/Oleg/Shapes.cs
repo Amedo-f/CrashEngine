@@ -112,36 +112,40 @@ public sealed class Ring : Strip
     private void BuildEdge_1A7A00(Vector2 position, Vector2 size, int segments, int sub, bool inner)
     {
         int n = segments * sub;
-        float step = 1f / n;
+        float step = GameMath.Ps2Div(1f, GameMath.CvtSW(n)); // Amedo 2026-12-11
         int k = inner ? 1 : 0, first = k;
         var curve = inner ? InnerShape_3C : OuterShape_40;
         var unit = OverlayQueue.FitSizeToScreen_1A0030(Vector2.One);
-        var m = WidgetEffect.Rotation_18BC98(Rotation_44);
-        m.M11 *= size.X; m.M12 *= size.X;
-        m.M21 *= size.Y; m.M22 *= size.Y;
-        m.M11 *= unit.X; m.M21 *= unit.X;
-        m.M12 *= unit.Y; m.M22 *= unit.Y;
-        m.M31 = position.X;
-        m.M32 = position.Y;
+        var r = WidgetEffect.Rotation_18BC98(Rotation_44); // Amedo 2026-12-11
+        var m = Matrix4x4.Identity; // Amedo 2026-12-11
+        m.M11 = GameMath.Ps2Mul(GameMath.Ps2Mul(r.M11, size.X), unit.X); m.M12 = GameMath.Ps2Mul(GameMath.Ps2Mul(r.M12, size.X), unit.Y); // Amedo 2026-12-11
+        m.M21 = GameMath.Ps2Mul(GameMath.Ps2Mul(r.M21, size.Y), unit.X); m.M22 = GameMath.Ps2Mul(GameMath.Ps2Mul(r.M22, size.Y), unit.Y); // Amedo 2026-12-11
+        m.M41 = position.X; // Amedo 2026-12-11
+        m.M42 = position.Y; // Amedo 2026-12-11
         for (int seg = 0; seg < segments; seg++)
         {
-            float t = step * (sub * seg);
+            float t = GameMath.Ps2Mul(step, GameMath.CvtSW(sub * seg)); // Amedo 2026-12-11
             int baseAngle = Sweep_4C / segments * seg + Start_48;
             for (int s = 0; !(sub < s); s++)
             {
                 int angle = Sweep_4C * s / n + baseAngle;
                 var v = CosSin16_18B918(angle);
-                if (curve is not null) v *= curve.SampleVector2Curve_17C4E8(t);
+                if (curve is not null)
+                {
+                    var shape = curve.SampleVector2Curve_17C4E8(t); // Amedo 2026-12-11
+                    v = new Vector2(GameMath.Ps2Mul(v.X, shape.X), GameMath.Ps2Mul(v.Y, shape.Y)); // Amedo 2026-12-11
+                }
                 if (MathF.Abs(Corner_50) <= BitConverter.Int32BitsToSingle(0x3851B717)) v.Y = -v.Y;
                 else
                 {
-                    float r = Corner_50, keep = 1f - r;
-                    float x = v.X * keep, y = v.Y * -keep;
-                    v.X = x < 0f ? x - r : x + r;
-                    v.Y = y < 0f ? y - Corner_50 : y + Corner_50;
+                    float c = Corner_50, keep = GameMath.Ps2Sub(1f, c); // Amedo 2026-12-11
+                    float x = GameMath.Ps2Mul(v.X, keep), y = GameMath.Ps2Mul(v.Y, -keep); // Amedo 2026-12-11
+                    v.X = x < 0f ? GameMath.Ps2Sub(x, c) : GameMath.Ps2Add(x, c); // Amedo 2026-12-11
+                    v.Y = y < 0f ? GameMath.Ps2Sub(y, Corner_50) : GameMath.Ps2Add(y, Corner_50); // Amedo 2026-12-11
                 }
-                Positions_58[k] = Vector2.Transform(v, m);
-                t += step;
+                var p = GameMath.Transform_18E4F0(m, new Vector4(v, 0f, 1f)); // Amedo 2026-12-11
+                Positions_58[k] = new Vector2(p.X, p.Y); // Amedo 2026-12-11
+                t = GameMath.Ps2Add(t, step); // Amedo 2026-12-11
                 k += 2;
             }
         }
@@ -194,15 +198,18 @@ public sealed class Ring : Strip
     // Amedo
     public Vector2 PointAt_1A83E8(Vector2 position, Vector2 size, float t)
     {
-        float halfY = (InnerScale_24.Y + OuterScale_2C.Y) * 0.5f, halfX = (InnerScale_24.X + OuterScale_2C.X) * 0.5f;
-        var m = WidgetEffect.Rotation_18BC98(Rotation_44);
-        m.M11 *= size.X; m.M12 *= size.X;
-        m.M21 *= size.Y; m.M22 *= size.Y;
-        int angle = GameMath.Trunc(Sweep_4C * t) + Start_48;
+        float halfY = GameMath.Ps2Mul(GameMath.Ps2Add(InnerScale_24.Y, OuterScale_2C.Y), 0.5f); // Amedo 2026-12-11
+        float halfX = GameMath.Ps2Mul(GameMath.Ps2Add(InnerScale_24.X, OuterScale_2C.X), 0.5f); // Amedo 2026-12-11
+        var r = WidgetEffect.Rotation_18BC98(Rotation_44);
+        var m = Matrix4x4.Identity; // Amedo 2026-12-11
+        m.M11 = GameMath.Ps2Mul(r.M11, size.X); m.M12 = GameMath.Ps2Mul(r.M12, size.X); // Amedo 2026-12-11
+        m.M21 = GameMath.Ps2Mul(r.M21, size.Y); m.M22 = GameMath.Ps2Mul(r.M22, size.Y); // Amedo 2026-12-11
+        int angle = GameMath.Trunc(GameMath.Ps2Mul(GameMath.CvtSW(Sweep_4C), t)) + Start_48; // Amedo 2026-12-11
         var v = CosSin16_18B918(angle);
-        v = new Vector2(v.X * halfX, v.Y * -halfY);
-        m.M31 = position.X;
-        m.M32 = position.Y;
-        return Vector2.Transform(v, m);
+        v = new Vector2(GameMath.Ps2Mul(v.X, halfX), GameMath.Ps2Mul(v.Y, -halfY)); // Amedo 2026-12-11
+        m.M41 = position.X; // Amedo 2026-12-11
+        m.M42 = position.Y; // Amedo 2026-12-11
+        var p = GameMath.Transform_18E4F0(m, new Vector4(v, 0f, 0f)); // Amedo 2026-12-11
+        return new Vector2(p.X, p.Y); // Amedo 2026-12-11
     }
 }

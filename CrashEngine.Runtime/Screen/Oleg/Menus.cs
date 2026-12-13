@@ -865,6 +865,7 @@ public sealed class CreditsScroller
     public readonly GameFont? Font_04;
     public readonly List<string> Lines_1C = new();
     public float Speed_20 = 0.1f, Rate_24 = 1f, Spacing_28 = 0.05f, Scale_2C = 0.75f, Offset_30 = 1f;
+    private static readonly float SecondsPerClockUnit = GameMath.Ps2Div(1f, GameMath.SecToTick); // 2026-12-10
 
     // Amedo
     public CreditsScroller(GameFont? font, string text)
@@ -876,47 +877,64 @@ public sealed class CreditsScroller
     public int LineCount => (int)(Word_00 & 0xFFF);
     public int FirstLine => (int)((Word_00 >> 12) & 0xFFF);
 
-    // Amedo
+    // 2026-12-10
     private void Parse_258F20(string text)
     {
+        var at = text.ToCharArray();
+        char Char(int i) => i < at.Length ? at[i] : '\0'; // Amedo 2026-12-10
         Word_00 &= 0xFF000000u;
-        int start = 0, i = 0;
-        while (i < text.Length)
+        int i = 0;
+        while (Char(i) != '\0')
         {
-            char c = text[i];
-            int skip;
-            if (c == '\r' && i + 1 < text.Length && text[i + 1] == '\n') skip = 2;
-            else if (c == '\n') skip = i + 1 < text.Length && text[i + 1] == '\r' ? 2 : 1;
-            else if (c == '\r') skip = 1;
+            if ((at[i] == '\r' && Char(i + 1) == '\n') || (at[i] == '\n' && Char(i + 1) == '\r'))
+            {
+                at[i] = '\0';
+                at[i + 1] = '\0';
+                i += 2;
+            }
+            else if (at[i] == '\n' || at[i] == '\r')
+            {
+                at[i] = '\0';
+                i++;
+            }
             else
             {
                 i++;
                 continue;
             }
-            Lines_1C.Add(text[start..i]);
             Word_00 = (Word_00 & 0xFFFFF000u) | (((Word_00 & 0xFFF) + 1) & 0xFFF);
-            i += skip;
-            start = i;
+        }
+        int count = LineCount;
+        i = 0;
+        for (int line = 0; line < count; line++)
+        {
+            int start = i;
+            while (Char(i) != '\0') i++;
+            Lines_1C.Add(start < at.Length ? new string(at, start, i - start) : ""); // Amedo 2026-12-10
+            i++;
+            while (i < at.Length && at[i] == '\0') i++; // Amedo 2026-12-10
         }
     }
 
-    // Amedo
-    public bool Update_25C540(int dtTicks)
+    // 2026-12-10
+    public bool Update_25C540(AgentLab.TimeClock clock)
     {
+        float seconds = GameMath.Ps2Mul((int)clock.Advance_08, SecondsPerClockUnit);
+        float top = GameMath.Ps2Sub(Offset_30, GameMath.Ps2Mul(seconds, GameMath.Ps2Mul(Speed_20, Rate_24)));
+        Offset_30 = top;
         uint w = Word_00;
         uint first = (w >> 12) & 0xFFF;
-        float offset = Offset_30 - dtTicks * Widget.SecondsPerTick * Speed_20 * Rate_24;
-        Offset_30 = offset;
         if (first < (w & 0xFFF))
         {
-            if (offset + Spacing_28 < 0f)
+            float below = GameMath.Ps2Add(top, Spacing_28);
+            if (below < 0f)
             {
-                Offset_30 = offset + Spacing_28;
                 Word_00 = (w & 0xFF000FFFu) | (((first + 1) & 0xFFF) << 12);
+                Offset_30 = below;
             }
             return true;
         }
-        return 0f < offset;
+        return 0f < top;
     }
 
     // Amedo

@@ -31,7 +31,7 @@ public sealed partial class AgentLabAgent
     {
         if (GameObject is null || slot >= GameObject.BehaviourSlots.Count) return false;
         ushort id = GameObject.BehaviourSlots[slot];
-        return id != 0xFFFF && Projectile!.Request_10C120(id, sender, World.NowTicks);
+        return id != 0xFFFF && Projectile!.Request_10C120(id, sender, World.NowTicks, (int)Math.Round(World.Dt * 9000.0)); // Amedo 2026-12-11
     }
 
     private void Shoot_123F98(List<uint> a)
@@ -68,7 +68,7 @@ public sealed partial class AgentLabAgent
             p.Shooter = this;
             p.Message = message;
             if ((bits & 0x8000) != 0) p.SetFlag(ProjectileAgent.NoDeflect, true);
-            p.SetState_10A778(2, World.NowTicks);
+            p.SetState_10A778(2, World.NowTicks, (int)Math.Round(World.Dt * 9000.0)); // Amedo 2026-12-11
         }
         else if (shot.Pickup is not null) World.Unimplemented("command", 548, "Shoot of a pickup custom agent");
         if (message != 0xFFFF) shot.Deliver(message, this);

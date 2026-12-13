@@ -20,7 +20,11 @@ public sealed partial class AgentLabWorld
     public CreditsScroller? Credits_4F50;
     private int _creditsTrack_7E08;
     private float _creditsTimer_7E04;
+    private bool _creditsRolled; // Amedo 2026-12-10
     private bool _reportedLevelSwitch;
+
+    // Amedo 2026-12-10
+    public bool HoldsLevelSwitch => GameMode == ModeCredits && !_creditsRolled;
 
     // Amedo
     public void BootToTitle(string? startChunk = null)
@@ -173,6 +177,7 @@ public sealed partial class AgentLabWorld
     private void StreamLoadStartChunk_2AA3E8(int kind)
     {
         _streamFocusReleased = true; // Amedo 2026-11-16
+        if (!_sceneResetPending && !_reportedLevelSwitch) ResetSound_1DFDD0(); // Amedo 2026-12-11
         WorldShown = true; // Amedo
         if (string.Equals(Streaming.StreamLink.Normalize(StartChunk_500), RootChunk.Name, StringComparison.OrdinalIgnoreCase))
         {
@@ -223,6 +228,7 @@ public sealed partial class AgentLabWorld
             AutosaveTime_20 = 0;
         }
         Oleg.ContinueFrom(from.Oleg); // Amedo
+        _creditsRolled = from._creditsRolled; // Amedo 2026-12-10
         PictureHold_14 = 0;
         _modeEnteredFrame = Frame;
         _snapshotTaken = true;
@@ -346,11 +352,14 @@ public sealed partial class AgentLabWorld
     // Amedo
     private int Credits_175160()
     {
+        var clock = Clocks.Global_323530; // 2026-12-10
+        UpdateSound_1DFFD8(false, clock); // 2026-12-10
         if (Frame == _modeEnteredFrame)
         {
             uint high = (uint)(Oleg.Picture_318 >> 32);
             high = (high & 0xFFFE01FFu) | ((uint)CreditsPicture << 9);
             Oleg.Picture_318 = (Oleg.Picture_318 & 0xFFFFFFFFul) | ((ulong)high << 32);
+            Clocks.TimeClocksStop_1918A8(); // 2026-12-10
             PauseRun_181400();
             _creditsTrack_7E08 = 0;
             _creditsTimer_7E04 = 19f;
@@ -359,30 +368,37 @@ public sealed partial class AgentLabWorld
         if (!ShowPictureScreen_172D88(Oleg.PictureGroup)) return -1;
         if (Frame == PictureHold_14)
         {
-            Credits_4F50 = new CreditsScroller(Oleg.Font_394, Screen?.ReadCredits() ?? "");
-            Oleg.Reset_179E60();
+            if (!_creditsRolled) // Amedo 2026-12-10
+            {
+                Credits_4F50 = new CreditsScroller(Oleg.Font_394, Screen?.ReadCredits() ?? "");
+                Oleg.Reset_179E60();
+            }
             StartChunk_500 = CreditsChunk_30BB10;
             if (StartChunk_500.Length != 0) StreamLoadStartChunk_2AA3E8(0);
-            Log?.Invoke($"[mode {Now:0.00}s gc {GcNowTicks / 9000.0:0.00}s] credits ({Credits_4F50.LineCount} lines)");
+            Log?.Invoke($"[mode {Now:0.00}s gc {GcNowTicks / 9000.0:0.00}s] credits ({Credits_4F50?.LineCount ?? 0} lines{(_creditsRolled ? ", already rolled before the level switch" : "")})"); // Amedo 2026-12-10
             return -1;
         }
-        if (Credits_4F50 is null || !Credits_4F50.Update_25C540(GcDtTicks))
+        if (Credits_4F50 is null || !Credits_4F50.Update_25C540(clock))
         {
+            _creditsRolled = true; // Amedo 2026-12-10
             int mode = (GalleryWord_08 & 1) == 0 ? 1 : 2;
             if (!ChunkLoaded_1681F8(mode)) return -1;
             Credits_4F50 = null;
+            _creditsRolled = false; // Amedo 2026-12-10
             return ModeExitCutscene;
         }
         if (19f < _creditsTimer_7E04)
         {
             if (_creditsTrack_7E08 < CreditsMusic_2F5418.Length)
             {
+                uint word = ((uint)CreditsMusic_2F5418[_creditsTrack_7E08] & 0xFFF8FFFFu) | 0x20000u | 0x80000u | 0x100000u; // 2026-12-11
                 _creditsTimer_7E04 = 0f;
-                Music?.Begin(0, CreditsMusic_2F5418[_creditsTrack_7E08], 1f, 1f, _creditsTrack_7E08 == 0 ? 0f : 3f, "credits");
+                var request = new RuntimeMusic.MusicRequest(word, 1f, 1f, _creditsTrack_7E08 == 0 ? 0f : 3f); // 2026-12-11
+                Music?.PlayMusicRequest_1DD860(0, request, "credits"); // 2026-12-11
                 _creditsTrack_7E08++;
             }
         }
-        else _creditsTimer_7E04 += GcDtTicks * Widget.SecondsPerTick;
+        else _creditsTimer_7E04 = GameMath.Ps2Add(_creditsTimer_7E04, GameMath.Ps2Mul((int)clock.Advance_08, Clocks.SecondsPerClockUnit_3097E0)); // 2026-12-10
         return -1;
     }
 

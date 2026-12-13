@@ -36,7 +36,7 @@ public sealed partial class AgentLabWorld : IOlegGame, Game.ISaveOptions
     public float SoundLevel_1E60A8(int group) => Sounds?.Groups.Level_1E60A8(group) ?? 1f;
 
     // Amedo
-    public void SetSoundLevel_1E5FE8(float level, int group) => Sounds?.Groups.SetLevel_1E5FE8(group, level);
+    public void SetSoundLevel_1E5FE8(float level, int group) => Sounds?.Groups.SetLevel_1E5FE8(group, level, level); // 2026-12-11
 
     public int OutputMode_309AC8 => Sounds?.OutputMode_309AC8 ?? 1; // Amedo
     public bool Widescreen_30A744 { get => OverlayQueue.Widescreen_30A744; set => OverlayQueue.Widescreen_30A744 = value; } // Amedo
@@ -57,7 +57,67 @@ public sealed partial class AgentLabWorld : IOlegGame, Game.ISaveOptions
     }
 
     // Amedo
-    public void SetOutputMode_1E6190(int mode) => Sounds?.SetOutputMode_1E6190(mode);
+    public void SetOutputMode_1E6190(int mode)
+    {
+        Sounds?.SetOutputMode_1E6190(mode);
+        Music?.ApplyOutputMode_1E6190(); // 2026-12-11
+    }
+
+    // Amedo 2026-12-10
+    public void UpdateSound_1DFFD8(bool paused, TimeClock clock)
+    {
+        if (MoviePlaying) return;
+        float time = Core.GameMath.Ps2Mul((int)clock.Advance_08, Clocks.SecondsPerClockUnit_3097E0);
+        if (Sounds is { } banksOwner) // 2026-12-11
+            for (int core = 0; core < 2; core++)
+                if (banksOwner.Mixer.UpdateBank_1DF020(core))
+                    Log?.Invoke($"[sound {Now:0.00}s] reverb core {core}: off (no voice sent to it for 302 frames)");
+        if (!paused)
+            using (Core.PerfStats.Measure(Core.PerfSection.Sounds)) Sounds?.Update();
+        using (Core.PerfStats.Measure(Core.PerfSection.Music)) Music?.Update(time, paused);
+        if (Sounds is { } groupsOwner)
+        {
+            groupsOwner.Groups.UpdateFade_1DFFD8(time);
+            groupsOwner.Groups.Update_1DEEE0(time);
+        }
+        if (MusicDeferred_309AE0) // 2026-12-11
+        {
+            Music?.PlayMusicRequest_1DD860(MusicDeferredChannel_309ADC, DeferredMusic_2E7560, "deferred");
+            MusicDeferred_309AE0 = false;
+        }
+    }
+
+    public static readonly RuntimeMusic.MusicRequest DeferredMusic_2E7560 = new(0x001A0003u, 0.5f, 0.5f, 1f); // 2026-12-11
+    public bool MusicDeferred_309AE0 { get; set; } // 2026-12-11
+    public int MusicDeferredChannel_309ADC { get; set; } // 2026-12-11
+
+    private bool _soundLent_80; // Amedo 2026-12-11
+
+    // Amedo 2026-12-11
+    private void LendSound_2AF9B8()
+    {
+        _soundLent_80 = true;
+        Sounds?.Mixer.ClearReverbs_1E6308();
+    }
+
+    // Amedo 2026-12-11
+    private void ReclaimSound_2AFA00()
+    {
+        Sounds?.Mixer.RestoreReverbs_1E6330();
+        _soundLent_80 = false;
+    }
+
+    // Amedo 2026-12-11
+    public void ResetSound_1DFDD0()
+    {
+        Sounds?.StopAll();
+        Sounds?.Mixer.ReverbOff_1E59A8(0);
+        Sounds?.Mixer.ReverbOff_1E59A8(1);
+        Music?.ReleaseChannels_1DFDD0();
+        Sounds?.ClearInstanceSounds_1E84E0(); // 2026-12-11
+        Music?.StopEmitters_1DE280();
+        Sounds?.Groups.ResetLevels_1DFDD0();
+    }
 
     // Amedo
     private void PauseRun_181400()

@@ -430,12 +430,22 @@ public sealed partial class AgentLabAgent
         uint m = gate && AgentLabWorld.ThrottleFarAgents ? _metric : 0u; // Amedo 2026-11-20
         uint d = _animExtra == 0xFFFF || m <= _animExtra ? 0u : m - _animExtra;
         d = d <= AnimNear ? 0u : d - AnimNear;
+        if ((RenderFlags18 & 0x3000000) != 0) // 2026-12-10
+        {
+            RenderFlags18 &= ~0x1000000u;
+            anim.AdvanceTo_294980(World.NowTicks);
+            World.Compose(anim); // Amedo 2026-12-11
+            anim.MarkExitPoints_295690();
+            _animComposed = true;
+            MarkMoved_197048();
+            return;
+        }
         bool far = AnimFar <= d;
-        bool compose = Rendered && (!gate || _seenFrame >= World.Frame - 1) && !far;
+        bool compose = Rendered && (AgentFlags & 0x200) != 0 && (!gate || _seenFrame >= World.Frame - 1) && !far; // 2026-12-10
         if (far)
         {
             _animComposed = false;
-            anim.SkipLogicStep();
+            anim.SkipLogicStep(false); // 2026-12-10
             return;
         }
         bool full = !_animComposed || d == 0;
@@ -446,12 +456,12 @@ public sealed partial class AgentLabAgent
         }
         if (!full)
         {
-            anim.SkipLogicStep();
+            anim.SkipLogicStep(compose); // 2026-12-10
             anim.MarkExitPoints_295690(); // Amedo
             return;
         }
         anim.AdvanceTo_294980(World.NowTicks);
-        if (compose) anim.Compose_294B18();
+        if (compose) World.Compose(anim); // Amedo 2026-12-11
         anim.MarkExitPoints_295690(); // Amedo
         _animComposed |= compose;
         if (compose) MarkMoved_197048(); // Amedo

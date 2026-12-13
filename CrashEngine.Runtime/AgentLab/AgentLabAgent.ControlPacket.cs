@@ -61,8 +61,8 @@ public sealed partial class AgentLabAgent
         StartMotion(packet);
         if (packet.Rotates) SetTrajectoryRest60(startRotation); // Amedo
         if (packet.Translates) SetTrajectoryRest50(startPosition); // Amedo
-        Trace($"packet start: motion {packet.Motion}, deadline {(_packetDeadline <= 0 ? "none" : $"{(_packetDeadline - World.ClockTicks) / 9000.0:0.00}s")}" +
-              (_moving ? $", move {(_translationDone ? "-" : $"{_moveStart} -> {_moveTarget}")} turn {(_rotationDone ? "-" : $"{_rotStart} -> {_rotTarget}")} rate {_moveRate:0.###}/s" : ""));
+        if (Tracing) Trace($"packet start: motion {packet.Motion}, deadline {(_packetDeadline <= 0 ? "none" : $"{(_packetDeadline - World.ClockTicks) / 9000.0:0.00}s")}" +
+              (_moving ? $", move {(_translationDone ? "-" : $"{_moveStart} -> {_moveTarget}")} turn {(_rotationDone ? "-" : $"{_rotStart} -> {_rotTarget}")} rate {_moveRate:0.###}/s" : "")); // Amedo 2026-12-10
     }
 
     private TwinBehaviourControlPacket? PacketFinished()

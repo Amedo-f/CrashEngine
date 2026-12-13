@@ -304,7 +304,7 @@ sealed class PlayScene : Scene
     {
         using var pkg = PackageReader.Open(cfg.Disc);
         pkg.ShadowDir = cfg.SavedChunks;
-        return pkg.OpenByPath(name + ".rm2") is null ? null : ChunkImporter.ParseChunk(pkg, name + ".rm2", name + ".sm2");
+        return !pkg.Has(name + ".rm2") ? null : ChunkImporter.ParseChunk(pkg, name + ".rm2", name + ".sm2"); // Amedo 2026-12-10
     }
 
     private static ChunkSource? SourceOf(Entity? e)
@@ -419,7 +419,7 @@ sealed class PlayScene : Scene
         PadInput.Read(sim.Pad);
         sim.Tick(EngineTime.Delta);
         CollectWhenHeld(sim); // Amedo 2026-11-20
-        if (_switchTo is { } next && !_switching && LevelReady(next)) // Amedo 2026-11-09
+        if (_switchTo is { } next && !_switching && LevelReady(next) && !sim.World.HoldsLevelSwitch) // Amedo 2026-11-09 // Amedo 2026-12-10
         {
             _switching = true;
             Console.WriteLine($"[CrashGame] switching level {_cfg.Level} -> {next}{(_preloadClock is { } clock ? $" after {clock.ElapsedMilliseconds} ms of loading" : "")} (process memory {System.Diagnostics.Process.GetCurrentProcess().PrivateMemorySize64 / 1048576} MB, GPU {(GpuStats.TextureBytes + GpuStats.MeshBytes) / 1048576} MB)");

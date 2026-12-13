@@ -90,7 +90,7 @@ public sealed partial class GameScene
         PlaySettings.Resolve(ProjectPlayValues.From(GetGameProject()), _extractedRoot, Path.GetDirectoryName(_scriptOut) ?? _extractedRoot, source?.GlobalRm2, savedChunksDirectory: SavedChunksDir);
 
     private static bool _playFromStart; // Amedo
-    private static bool _recordInput; // Amedo
+    private static bool _recordInput = Environment.GetEnvironmentVariable("CRASHENGINE_RECORD_INPUT") == "1"; // Amedo 2026-12-10
 
     private string? PlayLevelName => Roots.FirstOrDefault(r => r.Has<ChunkSource>())?.Get<ChunkSource>()?.Rm2Path is { } rm2 ? Path.ChangeExtension(rm2, null) : null; // Amedo
 
@@ -158,7 +158,7 @@ public sealed partial class GameScene
     {
         using var pkg = PackageReader.Open(_extractedRoot);
         pkg.ShadowDir = SavedChunksDir;
-        return pkg.OpenByPath(name + ".rm2") is null ? null : ChunkImporter.ParseChunk(pkg, name + ".rm2", name + ".sm2");
+        return !pkg.Has(name + ".rm2") ? null : ChunkImporter.ParseChunk(pkg, name + ".rm2", name + ".sm2"); // Amedo 2026-12-10
     }
 
     private void StopSimulation()
@@ -174,7 +174,7 @@ public sealed partial class GameScene
         {
             InputTape.Current = null;
             tape.Dispose();
-            _browser.Log($"Play Scene: input recording saved: {tape.Path} ({tape.Step + 1} logic steps, {(tape.Step + 1) * (double)SceneSimulation.LogicTicks / 9000.0:0.0} s)");
+            _browser.Log($"Play Scene: input recording saved: {tape.Path} ({tape.Step + 1} logic steps, {(tape.Step + 1) * SceneSimulation.LogicStepSeconds:0.0} s)"); // Amedo 2026-12-11
         }
         if (sim.World.Unhandled.Count > 0)
             _browser.Log("Play Scene: unimplemented opcodes hit (most used first): " + sim.UnhandledSummary());
@@ -349,7 +349,7 @@ public sealed partial class GameScene
         ApplySimulatorTouch(sim.Pad); // Amedo 2026-10-26
         RefreshPlayEdits(sim); // Amedo 2026-11-30
         sim.Tick(EngineTime.Delta);
-        if (_switchTo is { } next && SwitchReady(next)) // Amedo 2026-11-09
+        if (_switchTo is { } next && SwitchReady(next) && !sim.World.HoldsLevelSwitch) // Amedo 2026-11-09 // Amedo 2026-12-10
         {
             ApplyLevelSwitch();
             return;
