@@ -110,6 +110,7 @@ public sealed class ProjectsPage
 
     private void OpenProject(ProjectInfo p)
     {
+        if (EditorLauncher.Starting(p.Tson) || ProjectLock.IsOpen(p.Tson)) { _status = $"{p.Name} is already open."; return; } // Amedo 2026-12-13
         _status = EditorLauncher.Start(p.Completed ? "--open" : "--resume", p.Tson) ?? (p.Completed ? $"Opening {p.Name}..." : $"Finishing {p.Name}...");
         RecentProjects.Add(p.Folder);
         Refresh();

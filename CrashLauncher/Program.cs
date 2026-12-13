@@ -1,5 +1,6 @@
 using CrashEngine.Core;
 using CrashEngine.Importer;
+using CrashEngine.Install;
 using CrashLauncher;
 using System.Runtime.InteropServices;
 
@@ -61,12 +62,17 @@ string? openError = openArg >= 0 && openArg + 1 < args.Length ? ProjectCreator.O
 if (createArg >= 0 && createArg + 3 < args.Length) // Amedo 2026-11-12
 {
     openError = ProjectCreator.Validate(args[createArg + 3], args[createArg + 2], args[createArg + 1], out var created);
+    if (openError is null && !ProjectLock.Take(created.ProjectPath)) openError = $"ERROR: {created.Name} is already open."; // Amedo 2026-12-13
     if (openError is null) engine.ActiveScene = new SplashScene(created);
 }
 int resumeArg = Array.FindIndex(args, a => a.Equals("--resume", StringComparison.OrdinalIgnoreCase)); // Amedo 2026-11-12
 if (resumeArg >= 0 && resumeArg + 1 < args.Length)
 {
-    if (CrashProject.Open(args[resumeArg + 1]) is { } unfinished) { engine.ActiveScene = new SplashScene(unfinished); openError = null; }
+    if (CrashProject.Open(args[resumeArg + 1]) is { } unfinished)
+    {
+        if (ProjectLock.Take(args[resumeArg + 1])) { engine.ActiveScene = new SplashScene(unfinished); openError = null; }
+        else openError = $"ERROR: {unfinished.Name} is already open."; // Amedo 2026-12-13
+    }
     else openError = $"Not a project: {args[resumeArg + 1]}";
 }
 if (openError is not null)

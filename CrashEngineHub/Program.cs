@@ -1,6 +1,10 @@
 using CrashEngine.Core;
+using CrashEngine.Install;
+using CrashEngine.Platform;
 using CrashEngineHub;
 using CrashLauncher;
+
+if (!NamedLock.Take(ProjectLock.Hub)) { NamedLock.ShowOtherInstance(); return; } // Amedo 2026-12-13
 
 // Amedo 2026-11-12
 Engine.CustomStyleSetup = HubTheme.Apply; // Amedo 2026-11-14

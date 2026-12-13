@@ -66,6 +66,7 @@ public static class ProjectCreator
             return "ERROR: Not a valid project (missing .tson or disc path)";
         if (!Directory.Exists(project.DiscContentPathPS2))
             return $"ERROR: Disc content path no longer exists: {project.DiscContentPathPS2}";
+        if (!ProjectLock.Take(folderOrTson)) return $"ERROR: {project.Name} is already open."; // Amedo 2026-12-13
         CrashProject.AddRecent(project.ProjectPath);
         ShowEditor(project.DiscContentPathPS2, project.ProjectPath);
         return null;

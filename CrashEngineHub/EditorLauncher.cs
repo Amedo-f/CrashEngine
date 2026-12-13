@@ -7,6 +7,13 @@ namespace CrashEngineHub;
 // Amedo 2026-11-12
 public static class EditorLauncher
 {
+    private static Process? _last;
+    private static string? _lastTarget;
+
+    // Amedo 2026-12-13
+    public static bool Starting(string target) =>
+        _last is { HasExited: false } && string.Equals(_lastTarget, target, StringComparison.OrdinalIgnoreCase);
+
     public static string? Start(params string[] args)
     {
         var exe = AppLocator.Find(AppLocator.EditorExe, "CrashLauncher");
@@ -15,7 +22,9 @@ public static class EditorLauncher
         {
             var psi = new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe)!, UseShellExecute = false };
             foreach (var a in args) psi.ArgumentList.Add(a);
-            Process.Start(psi)?.Dispose();
+            _last?.Dispose();
+            _last = Process.Start(psi); // Amedo 2026-12-13
+            _lastTarget = args.Length > 0 ? args[^1] : null;
             return null;
         }
         catch (Exception ex)
