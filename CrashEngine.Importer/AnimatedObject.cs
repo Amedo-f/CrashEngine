@@ -53,7 +53,8 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
     public static float LogicAlpha { get; set; } = 1f; // Amedo 2026-10-01
     public static int LogicNowTicks { get; set; } // Amedo 2026-10-02
     public static int LogicStepTicks { get; set; }
-    public static bool InLogicCompose { get; private set; } // Amedo 2026-10-02
+    public static bool InLogicCompose { get => _inLogicCompose; private set => _inLogicCompose = value; } // Amedo 2026-10-02
+    [ThreadStatic] private static bool _inLogicCompose; // Amedo 2026-12-11
     private bool _logicDriven;
     private bool _rebase;
     private int _prevNow;
@@ -76,37 +77,20 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
     public float Speed { get; set; } = 1f; // Amedo 2026-09-26
 
     // Amedo 2026-09-27
-    public const uint LoopFlag = 0x1000, BlendFlag = 0x2000, StartPhaseFlag = 0x20000, SyncPhaseFlag = 0x40000, AppendFlag = 0x100000;
+    public const uint LoopFlag = 0x1000, BlendFlag = 0x2000, StartPhaseFlag = 0x20000, SyncPhaseFlag = 0x40000, BackwardFlag = 0x80000, AppendFlag = 0x100000;
 
     private const float TickRate = 9000f;
     internal const float TickTime = 1f / 9000f; // Amedo 2026-11-18
 
-    // Amedo 2026-09-27
-    private sealed class Layer
-    {
-        public SlotGroup? Group;
-        public Layer? Twin;
-        public uint Flags;
-        public float Phase;
-        public int Start, Duration, Elapsed, BlendStart, BlendTicks;
-        public float Frac, Weight = 1f;
-        public int F0, F1;
-        public int PrevStart = int.MinValue; // Amedo 2026-10-02
+    // 2026-12-10
+    private readonly OgiAnimator _animator = new();
+    private readonly AnimationSettings _settings = new();
+    private MeshDecoder.LiteralSkeleton? _tree;
 
-        public int Frames => (int)((Flags >> 5) & 0xFFFF);
-        public bool Loop => (Flags & 4) != 0;
-        public bool HasBody => Group is { } g && g.Anim.HasAnimationData;
-        public bool HasFace => Group is { } g && g.Anim.HasFacialAnimationData;
-    }
-
-    private readonly List<Layer> _body = new();
-    private readonly List<Layer> _face = new();
     private double _clock;
     private int _now;
     private bool _paused;
     private bool _defaultLoop = true;
-
-    public bool AllowBlend { get; set; } = true; // Amedo 2026-09-27
 
     private float[]? _faceOut;
     private float[]? _faceSrc;
@@ -114,67 +98,160 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
     private bool _faceApplied;
     public IReadOnlyList<float>? FaceWeights => _faceCount > 0 ? _faceOut : null; // Amedo 2026-09-26
 
-    public (SlotGroup? From, float FromFrame, bool FromLoop, float Weight) BlendState => // Amedo 2026-09-27
-        _body.Count >= 2 ? (_body[^2].Group, FramePosition(_body[^2]), _body[^2].Loop, _body[^1].Weight) : (null, 0f, false, 1f);
+    // Amedo 2026-12-10
+    private AnimationChain? RootChain => _tree?.Root?.Chain_5C;
 
-    public int LayerCount => _body.Count; // Amedo 2026-09-27
+    // Amedo 2026-12-10
+    public AnimationChain? RootAnimationChain => RootChain;
+
+    // Amedo 2026-12-10
+    public SlotGroup? GroupOf(AnimationStatus status)
+    {
+        var information = status.Main_4?.Information_0 ?? status.BlendShapes_8?.Information_0;
+        if (information is null) return null;
+        foreach (var g in Groups)
+        {
+            var game = MeshDecoder.GameAnimationOf(g.Anim);
+            if (game.Main_C == information || game.BlendShapes_18 == information) return g;
+        }
+        return null;
+    }
+
+    // Amedo 2026-09-27
+    public (SlotGroup? From, float FromFrame, bool FromLoop, float Weight) BlendState
+    {
+        get
+        {
+            var last = RootChain?.Main_4;
+            if (last?.Next_2C is null) return (null, 0f, false, 1f);
+            var before = last;
+            while (last.Next_2C is { } next)
+            {
+                before = last;
+                last = next;
+            }
+            return (GroupOf(before), FramePosition(before), before.Loops, last.Weight_28);
+        }
+    }
+
+    // Amedo 2026-09-27
+    public int LayerCount
+    {
+        get
+        {
+            int count = 0;
+            for (var status = RootChain?.Main_4; status is not null; status = status.Next_2C) count++;
+            return count;
+        }
+    }
+
+    // Amedo 2026-12-10
+    private static AnimationStatus? LastOf(AnimationStatus? status)
+    {
+        while (status?.Next_2C is not null) status = status.Next_2C;
+        return status;
+    }
+
+    // Amedo 2026-12-10
+    private bool AnyChain
+    {
+        get
+        {
+            if (_tree is null) return false;
+            foreach (var node in _tree.Nodes)
+                if (node?.Chain_5C is not null) return true;
+            return false;
+        }
+    }
+
+    // Amedo 2026-12-10
+    private void TreeFor(Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code.PS2AnyOGI ogi)
+    {
+        bool same = _tree is { Ogi: { } kept } && (ReferenceEquals(kept, ogi) || kept.GetID() == ogi.GetID()) && _tree.Joints.Length == ogi.Joints.Count;
+        if (!same)
+        {
+            _tree = MeshDecoder.NewSkeleton(ogi);
+            _animator.Root_8 = _tree.Root;
+            _animator.ReactJoints_14 = [];
+        }
+
+        int slots = Math.Max(0, ReactSlots);
+        if (_animator.ReactJoints_14.Length == slots) return;
+        var table = new JointAnimation?[slots];
+        int count = Math.Min((int)ogi.HeaderReactJointAmount, slots);
+        for (int id = 0; id < count; id++)
+        {
+            int index = MeshDecoder.JointIndexByID_2989E8(ogi, id);
+            table[id] = index == 0xFF ? null : _tree!.Nodes[index];
+        }
+        _animator.ReactJoints_14 = table;
+    }
 
     public float Frame
     {
-        get => _body.Count == 0 ? 0f : FramePosition(_body[^1]);
+        get => LastOf(RootChain?.Main_4) is { } status ? FramePosition(status) : 0f;
         set
         {
-            if (_body.Count == 0) return;
-            Seek(_body[^1], value);
-            if (_body[^1].Twin is { } twin) Seek(twin, value);
+            if (LastOf(RootChain?.Main_4) is { } body) Seek(body, true, value);
+            if (LastOf(RootChain?.BlendShapes_8) is { } face) Seek(face, false, value);
         }
     }
 
     public bool Playing
     {
-        get => !_paused && _body.Count > 0 && (_body[^1].Flags & 2) == 0;
+        get => !_paused && LastOf(RootChain?.Main_4) is { } status && (status.Bits_0 & AnimationPlayback.Ended) == 0;
         set => _paused = !value;
     }
 
     public bool Loop
     {
-        get => _body.Count > 0 ? _body[^1].Loop : _defaultLoop;
+        get => LastOf(RootChain?.Main_4) is { } status ? status.Loops : _defaultLoop;
         set
         {
             _defaultLoop = value;
-            if (_body.Count == 0) return;
-            SetLoop(_body[^1], value);
-            if (_body[^1].Twin is { } twin) SetLoop(twin, value);
+            SetLoop(LastOf(RootChain?.Main_4), value);
+            SetLoop(LastOf(RootChain?.BlendShapes_8), value);
         }
     }
 
-    private static void SetLoop(Layer l, bool loop) => l.Flags = loop ? l.Flags | 4u : l.Flags & ~4u;
+    // Amedo 2026-12-10
+    private static void SetLoop(AnimationStatus? status, bool loop)
+    {
+        if (status is null) return;
+        status.Bits_0 = loop ? status.Bits_0 | AnimationPlayback.StatusLoops : status.Bits_0 & ~AnimationPlayback.StatusLoops;
+    }
 
     // Amedo 2026-09-26
     public void Play(SlotGroup group, float blendSeconds = 0f, float speed = 1f) =>
         Request(group, (_defaultLoop ? LoopFlag : 0u) | (0f < blendSeconds ? BlendFlag : 0u), blendSeconds, speed);
 
-    // Amedo 2026-09-27
-    public void Request(SlotGroup group, uint flags, float blendSeconds, float speed, float startPhase = 0f)
+    // 2026-12-10
+    public void Request(SlotGroup group, uint flags, float blendSeconds, float speed, float startPhase = 0f, uint joint = OgiAnimator.RootJoint)
     {
-        int blendTicks = (flags & BlendFlag) != 0 ? GameMath.Trunc(blendSeconds * TickRate) : 0;
-        bool blend = AllowBlend && blendTicks != 0; // Amedo 2026-11-11
-        uint req = ((flags >> 12) & 1) | (blendTicks != 0 ? 2u : 0u) | ((flags >> 17) & 4) | ((flags >> 15) & 0x20);
-        if ((flags & SyncPhaseFlag) != 0) req |= 8;
-        else if ((flags & StartPhaseFlag) != 0) req |= 0x10;
-        int duration = DurationTicks(group, speed);
-        if ((ModelGroup ?? CurrentGroup ?? DefaultGroup)?.Ogi is { } shownOgi && group.Ogi is { } nextOgi && shownOgi.GetID() != nextOgi.GetID()) // Amedo 2026-11-12
+        TreeFor(group.Ogi); // Amedo 2026-12-10
+        var settings = AnimationPlayback.ConstructAnimationSettings_297740(speed, _settings, MeshDecoder.GameAnimationOf(group.Anim));
+        if ((flags & LoopFlag) != 0) settings.Bits_0 |= AnimationSettings.Loops;
+        if ((flags & BackwardFlag) != 0) settings.Bits_0 |= AnimationSettings.Backward;
+        if ((flags & AppendFlag) != 0) settings.Bits_0 |= AnimationSettings.QueuedAlways;
+        if ((flags & BlendFlag) != 0)
         {
-            _body.Clear();
-            _face.Clear();
+            int ticks = GameMath.Trunc(GameMath.Ps2Mul(blendSeconds, AnimationPlayback.ClockUnitsPerSecond));
+            settings.BlendTime_C = ticks;
+            if (ticks != 0) settings.Bits_0 |= AnimationSettings.Queued;
         }
-        var body = Insert(_body, group, req, duration, blendTicks, startPhase, blend);
-        var face = Insert(_face, group, req, duration, blendTicks, startPhase, blend);
-        if (body is not null && face is not null)
+
+        if ((flags & SyncPhaseFlag) != 0)
         {
-            body.Twin = face;
-            face.Twin = body;
+            settings.Bits_0 = (settings.Bits_0 & ~AnimationSettings.StartsPartWay) | AnimationSettings.Continues;
         }
+        else if ((flags & StartPhaseFlag) != 0)
+        {
+            settings.Start_4 = startPhase;
+            settings.Bits_0 = (settings.Bits_0 | AnimationSettings.StartsPartWay) & ~AnimationSettings.Continues;
+        }
+
+        AnimationPlayback.PlayOgiAnimation_298450(_animator, settings, joint);
+        settings.Animation_8 = null; // Amedo 2026-12-10
 
         if (_modelRoot is not null && _modelRoot != group.MeshRoot) _modelRoot.Active = false; // Amedo 2026-09-28
         _modelRoot = null;
@@ -192,11 +269,7 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
     // Amedo 2026-09-28
     public void ShowModel(SlotGroup group, float blendSeconds)
     {
-        if ((ModelGroup ?? CurrentGroup ?? DefaultGroup)?.Ogi is { } shownOgi && group.Ogi is { } nextOgi && shownOgi.GetID() != nextOgi.GetID()) // Amedo 2026-11-28
-        {
-            _body.Clear();
-            _face.Clear();
-        }
+        TreeFor(group.Ogi); // Amedo 2026-12-10
         var visible = VisibleRoot;
         if (visible is not null && visible != group.MeshRoot) visible.Active = false;
         group.MeshRoot.Active = true;
@@ -205,22 +278,21 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
         RequestNone(blendSeconds);
     }
 
-    // Amedo 2026-09-27
-    public void RequestNone(float blendSeconds)
+    // 2026-12-10
+    public void RequestNone(float blendSeconds, uint joint = OgiAnimator.RootJoint)
     {
-        int blendTicks = GameMath.Trunc(blendSeconds * TickRate);
-        var body = Insert(_body, null, 0u, 0, blendTicks, 0f, false);
-        var face = Insert(_face, null, 0u, 0, blendTicks, 0f, false);
         _version++; // Amedo 2026-10-01
-        if (body is null || face is null) return;
-        body.Twin = face;
-        face.Twin = body;
+        if (_tree is null) return; // Amedo 2026-12-10
+        int blendTicks = GameMath.Trunc(GameMath.Ps2Mul(blendSeconds, AnimationPlayback.ClockUnitsPerSecond));
+        AnimationPlayback.StopOgiAnimation_298518(_animator, blendTicks, joint);
     }
 
     public void Stop()
     {
-        _body.Clear(); // Amedo 2026-09-27
-        _face.Clear();
+        _tree = null; // Amedo 2026-12-10
+        _animator.Root_8 = null;
+        _animator.ReactJoints_14 = [];
+        _animator.Bits_0 = 0;
         _paused = false;
         _faceOut = null;
         _faceSrc = null;
@@ -229,6 +301,7 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
         BoneMatrices = RenderPipeline.IdentityBoneMatrices;
         JointWorlds  = null; // Amedo 2026-09-26
         ShownJointWorlds = null; // Amedo 2026-10-01
+        _stepPoseWorlds = null; // Amedo 2026-12-10
         _version++;
         if (_modelRoot is not null) // Amedo 2026-09-28
         {
@@ -263,7 +336,7 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
 
     public override void OnUpdate()
     {
-        if (_body.Count == 0 && _face.Count == 0 && (!_logicDriven || _version == _shownVersion)) return; // Amedo 2026-11-13
+        if (!AnyChain && (!_logicDriven || _version == _shownVersion)) return; // Amedo 2026-11-13
         if (_logicDriven) // Amedo 2026-10-01
         {
             ShowLogicPose();
@@ -274,10 +347,7 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
             _clock += EngineTime.Delta;
             _now = (int)(_clock * TickRate);
         }
-        foreach (var l in _body) Advance(l, true);
-        Cleanup(_body, true);
-        foreach (var l in _face) Advance(l, false);
-        Cleanup(_face, false);
+        Progress();
         if (PoseGroup is not { } g) return; // Amedo 2026-11-28
         ComposeBody(g);
         UpdateFace(g);
@@ -285,6 +355,13 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
 
     // Amedo 2026-11-28
     private SlotGroup? PoseGroup => ModelGroup ?? CurrentGroup;
+
+    // 2026-12-10
+    private void Progress()
+    {
+        if (_animator.Root_8 is null) return;
+        AnimationPlayback.ProgressAnimator_298798(_animator, _now, 0);
+    }
 
     // Amedo 2026-10-01
     public void AdvanceTo_294980(int ticks)
@@ -296,15 +373,16 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
         }
         _prevNow = _now;
         if (!_paused) _now = ticks;
-        foreach (var l in _body) Advance(l, true);
-        Cleanup(_body, true);
-        foreach (var l in _face) Advance(l, false);
-        Cleanup(_face, false);
+        _animator.Bits_0 &= ~OgiAnimator.Animated; // 2026-12-10
+        Progress();
         _version++;
     }
 
-    // Amedo 2026-10-02
-    public void SkipLogicStep() { }
+    // 2026-12-10
+    public void SkipLogicStep(bool drawn)
+    {
+        _animator.Bits_0 = drawn ? _animator.Bits_0 | OgiAnimator.Animated : _animator.Bits_0 & ~OgiAnimator.Animated;
+    }
 
     // Amedo
     private System.Numerics.Matrix4x4[] _exitPoints = [];
@@ -344,28 +422,110 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
     // Amedo 2026-10-01
     public void Compose_294B18()
     {
+        _animator.Bits_0 |= OgiAnimator.Animated; // 2026-12-10
         if (PoseGroup is not { } g) return; // Amedo 2026-11-28
-        if (_body.Count == 0 && Controllers is null) // Amedo
+        TreeFor(g.Ogi); // Amedo 2026-12-10
+        if (!AnyChain && Controllers is null) // Amedo
         {
             JointWorlds = null;
             return;
         }
+        KeepPreviousLogicPose(); // Amedo 2026-12-10
         InLogicCompose = true; // Amedo 2026-10-02
-        try { _logicBones = SamplePose(g, _pose, 0, false, out var worlds); JointWorlds = worlds; }
+        try { _logicBones = MeshDecoder.SampleChainPose(g.Ogi, _tree!, out var worlds, Controllers, _pose, ReactSlots); JointWorlds = worlds; }
         finally { InLogicCompose = false; }
+        if (ReferenceEquals(BoneMatrices, _previousBones)) BoneMatrices = _logicBones; // Amedo 2026-12-10
         _composedVersion = _version;
+        _composedTicks = _now; // Amedo 2026-12-10
     }
 
     private System.Numerics.Matrix4x4[]? _logicBones; // Amedo 2026-10-01
     private int _composedVersion = -1;
+
+    // Amedo 2026-12-10
+    private System.Numerics.Matrix4x4[] _previousBones = IdentityBones(); // Amedo 2026-12-10
+    private object? _previousBonesSkeleton, _previousBonesOgi; // Amedo 2026-12-10
+    private readonly Dictionary<int, System.Numerics.Matrix4x4> _previousWorlds = new();
+    private int _previousUsed = RenderPipeline.MaxBones; // Amedo 2026-12-10
+    private int _previousFills = -1; // Amedo 2026-12-10
+
+    // Amedo 2026-12-10
+    private static System.Numerics.Matrix4x4[] IdentityBones()
+    {
+        var bones = new System.Numerics.Matrix4x4[RenderPipeline.MaxBones];
+        Array.Fill(bones, System.Numerics.Matrix4x4.Identity);
+        return bones;
+    }
+    private int _composedTicks = int.MinValue, _previousTicks = int.MinValue;
+    private Dictionary<int, System.Numerics.Matrix4x4>? _stepPoseWorlds;
+
+    // Amedo 2026-12-10
+    private void KeepPreviousLogicPose()
+    {
+        _previousTicks = int.MinValue;
+        if (_composedTicks == int.MinValue || _logicBones is null || JointWorlds is null) return;
+        if (ReferenceEquals(_logicBones, _pose.Bones) && _pose.Written is not null) // Amedo 2026-12-10
+        {
+            var current = _pose.Bones;
+            bool sameOwner = ReferenceEquals(_previousBonesSkeleton, _pose.Written) && ReferenceEquals(_previousBonesOgi, _pose.WrittenOgi);
+            _previousBonesSkeleton = _pose.Written;
+            _previousBonesOgi = _pose.WrittenOgi;
+            _pose.Bones = _previousBones;
+            _previousBones = current;
+            _previousUsed = _pose.Used;
+            if (!sameOwner) _pose.Written = null; // Amedo 2026-12-10
+        }
+        else
+        {
+            int used = ReferenceEquals(_logicBones, _pose.Bones) ? _pose.Used : _logicBones.Length; // Amedo 2026-12-10
+            Array.Copy(_logicBones, _previousBones, Math.Min(Math.Max(used, _previousUsed), Math.Min(_logicBones.Length, _previousBones.Length))); // Amedo 2026-12-10
+            _previousUsed = used; // Amedo 2026-12-10
+            _previousBonesSkeleton = _previousBonesOgi = null; // Amedo 2026-12-10
+        }
+        int fills = ReferenceEquals(JointWorlds, _pose.Worlds) && _pose.Written is not null ? _pose.Fills : -1; // Amedo 2026-12-10
+        if (fills < 0 || fills != _previousFills || _previousWorlds.Count != JointWorlds.Count) _previousWorlds.Clear(); // Amedo 2026-12-10
+        _previousFills = fills; // Amedo 2026-12-10
+        foreach (var (joint, world) in JointWorlds) _previousWorlds[joint] = world;
+        _previousTicks = _composedTicks;
+    }
+
+    // Amedo 2026-12-10
+    private bool BlendLogicPoses(int shown, out System.Numerics.Matrix4x4[] bones, out Dictionary<int, System.Numerics.Matrix4x4> worlds)
+    {
+        bones = [];
+        worlds = null!;
+        if (_composedVersion != _version || _logicBones is not { } current || JointWorlds is not { } currentWorlds) return false;
+        if (shown == _composedTicks)
+        {
+            bones = current;
+            worlds = currentWorlds;
+            return true;
+        }
+
+        if (_previousTicks == int.MinValue || _previousTicks != _prevNow || _composedTicks == _previousTicks || shown < _previousTicks || shown > _composedTicks) return false;
+        float share = (float)(shown - _previousTicks) / (_composedTicks - _previousTicks);
+        _shownPose.Written = null; // Amedo 2026-12-10
+        bones = _shownPose.Bones;
+        for (int i = 0; i < bones.Length && i < current.Length; i++) bones[i] = System.Numerics.Matrix4x4.Lerp(_previousBones[i], current[i], share);
+        worlds = _shownPose.Worlds;
+        worlds.Clear();
+        foreach (var (joint, world) in currentWorlds)
+            worlds[joint] = _previousWorlds.TryGetValue(joint, out var before) ? System.Numerics.Matrix4x4.Lerp(before, world, share) : world;
+        return true;
+    }
 
     // Amedo 2026-10-01
     private void Rebase(int delta)
     {
         if (delta == 0) return;
         _now += delta;
-        foreach (var l in _body) { l.Start += delta; l.BlendStart += delta; if (l.PrevStart != int.MinValue) l.PrevStart += delta; } // Amedo 2026-10-02
-        foreach (var l in _face) { l.Start += delta; l.BlendStart += delta; }
+        if (_tree is null) return; // Amedo 2026-12-10
+        foreach (var node in _tree.Nodes)
+        {
+            if (node?.Chain_5C is not { } chain) continue;
+            for (var status = chain.Main_4; status is not null; status = status.Next_2C) { status.Began_10 += delta; status.BlendStart_20 += delta; }
+            for (var status = chain.BlendShapes_8; status is not null; status = status.Next_2C) { status.Began_10 += delta; status.BlendStart_20 += delta; }
+        }
     }
 
     // Amedo 2026-10-01
@@ -383,7 +543,7 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
         if (Controllers is null && shown == _shownTicks && _version == _shownVersion) return;
         _shownTicks = shown;
         _shownVersion = _version;
-        if (_body.Count == 0 && Controllers is null) // Amedo
+        if (!AnyChain && Controllers is null) // Amedo
         {
             BoneMatrices = RenderPipeline.IdentityBoneMatrices;
             ShownJointWorlds = null;
@@ -393,12 +553,27 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
         else
         {
             Dictionary<int, System.Numerics.Matrix4x4> worlds;
-            if (Controllers is null && shown == _now && _composedVersion == _version && _logicBones is { } bones && JointWorlds is { } logicWorlds) // Amedo 2026-10-02
+            if (BlendLogicPoses(shown, out var bones, out var logicWorlds)) // Amedo 2026-12-10
             {
                 BoneMatrices = bones;
                 worlds = logicWorlds;
             }
-            else BoneMatrices = SamplePose(g, _shownPose, shown, true, out worlds);
+            else if (LogicDriven && _composedVersion != _version && _logicBones is { } lastBones && JointWorlds is { } lastWorlds) // Amedo 2026-12-10
+            {
+                BoneMatrices = lastBones;
+                worlds = lastWorlds;
+            }
+            else if (LogicDriven && _composedVersion != _version && _stepPoseWorlds is { } kept) // Amedo 2026-12-10
+            {
+                BoneMatrices = _shownPose.Bones;
+                worlds = kept;
+            }
+            else
+            {
+                TreeFor(g.Ogi); // Amedo 2026-12-10
+                BoneMatrices = MeshDecoder.SampleChainPose(g.Ogi, _tree!, out worlds, Controllers, _shownPose, ReactSlots);
+                if (LogicDriven) _stepPoseWorlds = worlds; // Amedo 2026-12-10
+            }
             ShownJointWorlds = worlds;
             foreach (var (child, jointIndex, _) in g.AttachedRigidParts)
                 if (worlds.TryGetValue(jointIndex, out var jw))
@@ -407,186 +582,12 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
         UpdateFace(g);
     }
 
-    // Amedo 2026-10-01
-    private System.Numerics.Matrix4x4[] SamplePose(SlotGroup g, MeshDecoder.PoseBuffers buffers, int ticks, bool shown,
-                                                   out Dictionary<int, System.Numerics.Matrix4x4> worlds)
-    {
-        var layers = buffers.Layers;
-        layers.Clear();
-        foreach (var l in _body)
-        {
-            int f0 = l.F0, f1 = l.F1;
-            float frac = l.Frac, weight = l.Weight;
-            if (shown) ShownFrame(l, ticks, out f0, out f1, out frac, out weight);
-            layers.Add(new MeshDecoder.PoseLayer(l.HasBody ? l.Group!.Anim.MainAnimation : null, f0, f1, frac, weight));
-        }
-        return MeshDecoder.SampleLayeredPose(g.Ogi, layers, out worlds, Controllers, buffers, ReactSlots);
-    }
-
-    // Amedo 2026-10-01
-    private static void ShownFrame(Layer l, int ticks, out int f0, out int f1, out float frac, out float weight)
-    {
-        f0 = l.F0;
-        f1 = l.F1;
-        frac = l.Frac;
-        weight = l.Weight;
-        if ((l.Flags & 2) != 0) return;
-        if ((l.Flags & 1) == 0) // Amedo 2026-10-02
-        {
-            if (l.HasBody) (f0, f1, frac) = FrameAt(l, 0);
-            if ((l.Flags & 0x10) != 0) weight = 0f;
-            return;
-        }
-        if (!l.HasBody) return;
-        int e = ticks - l.Start;
-        if (e < 0 && l.PrevStart != int.MinValue && l.PrevStart <= ticks) e = ticks - l.PrevStart; // Amedo 2026-10-02
-        if (e < 0) e = 0;
-        if (l.Duration <= e)
-        {
-            if (!l.Loop) e = l.Duration;
-            else if (0 < l.Duration) e -= l.Duration * GameMath.Trunc(e * TickTime / (l.Duration * TickTime));
-        }
-        (f0, f1, frac) = FrameAt(l, e);
-        if ((l.Flags & 0x10) == 0) return;
-        int b = ticks - l.BlendStart;
-        weight = b < 0 ? 0f : b < l.BlendTicks ? b * TickTime / (l.BlendTicks * TickTime) : 1f;
-    }
-
-    // Amedo 2026-09-27
-    private Layer? Insert(List<Layer> list, SlotGroup? group, uint req, int duration, int blendTicks, float phase, bool blend)
-    {
-        var layer = new Layer { Group = group, Duration = duration, BlendTicks = blendTicks };
-        layer.Flags = blendTicks != 0 ? 0x10u : 0u;
-        if (group is null) layer.Flags |= blendTicks == 0 ? 2u : 0u;
-        else layer.Flags |= (uint)(FrameCount(group) & 0xFFFF) << 5;
-        layer.Flags = (layer.Flags & ~4u) | ((req & 1) << 2);
-        layer.Flags = (layer.Flags & ~8u) | ((req << 1) & 8);
-        if ((req & 0x10) != 0)
-        {
-            layer.Phase = phase;
-            layer.Flags |= 0x200000;
-        }
-        if (!blend)
-        {
-            list.Clear();
-            list.Add(layer);
-            return layer;
-        }
-        if (list.Count == 0)
-        {
-            list.Add(layer);
-            return layer;
-        }
-        var last = list[^1];
-        bool append = (req & 0x20) != 0 || ((last.Flags >> 2) & 1) != (req & 1) ||
-                      ((last.Flags >> 3) & 1) != ((req >> 2) & 1) || !SameAnimation(last, layer);
-        if (!append) return null;
-        list.Add(layer);
-        if ((req & 8) != 0) SyncPhase(layer, last);
-        return layer;
-    }
-
-    private static bool SameAnimation(Layer a, Layer b)
-    {
-        if (a.HasBody != b.HasBody || a.HasFace != b.HasFace) return false;
-        return !(a.HasBody || a.HasFace) || ReferenceEquals(a.Group!.Anim, b.Group!.Anim);
-    }
-
-    private static void SyncPhase(Layer layer, Layer last)
-    {
-        if ((last.Flags & 1) == 0) return;
-        float phase = last.Duration > 0 ? last.Elapsed * TickTime / (last.Duration * TickTime) : 0f;
-        if (((layer.Flags >> 3) & 1) != ((last.Flags >> 3) & 1)) phase = 1f - phase;
-        layer.Phase = phase;
-        layer.Flags = (layer.Flags & ~1u) | 0x200000;
-    }
-
-    // Amedo 2026-09-27
-    private void Advance(Layer l, bool body)
-    {
-        uint f = l.Flags;
-        if ((f & 2) == 0)
-        {
-            if ((f & 1) == 0)
-            {
-                l.Start = (f & 0x200000) == 0 ? _now : _now - GameMath.Trunc(l.Duration * TickTime * l.Phase * TickRate);
-                l.Flags |= 1;
-                if ((l.Flags & 0x10) != 0) l.BlendStart = _now;
-            }
-            else
-            {
-                int e = _now - l.Start;
-                l.Elapsed = e;
-                if (l.Duration <= e)
-                {
-                    if ((f & 4) == 0)
-                    {
-                        l.Elapsed = l.Duration;
-                        l.Flags |= 2;
-                    }
-                    else if (0 < l.Duration)
-                    {
-                        int k = GameMath.Trunc(e * TickTime / (l.Duration * TickTime));
-                        l.PrevStart = l.Start; // Amedo 2026-10-02
-                        l.Start  += l.Duration * k;
-                        l.Elapsed = e - l.Duration * k;
-                    }
-                }
-            }
-        }
-        FramePair(l, body);
-        if ((l.Flags & 0x10) == 0) return;
-        int b = _now - l.BlendStart;
-        if (b < l.BlendTicks) l.Weight = b * TickTime / (l.BlendTicks * TickTime);
-        else
-        {
-            l.Flags &= ~0x10u;
-            l.Weight = 1f;
-        }
-    }
-
-    private static void FramePair(Layer l, bool body)
-    {
-        if (!(body ? l.HasBody : l.HasFace)) return;
-        (l.F0, l.F1, l.Frac) = FrameAt(l, l.Elapsed); // Amedo 2026-10-01
-    }
-
-    // Amedo 2026-10-01
-    private static (int F0, int F1, float Frac) FrameAt(Layer l, int elapsed)
-    {
-        int n = l.Frames, last = n - 1;
-        int span = l.Loop ? n : last;
-        float t = 0 < l.Duration ? elapsed * TickTime / (l.Duration * TickTime) : 1f;
-        float pos = span * t;
-        int f0 = GameMath.Trunc(pos);
-        float frac = pos - f0;
-        int f1 = f0 == last ? (l.Loop ? 0 : f0) : f0 + 1;
-        if ((l.Flags & 8) != 0)
-        {
-            int r0 = last - f1;
-            f1 = last - f0;
-            f0 = r0;
-            frac = 1f - frac;
-        }
-        return (Math.Clamp(f0, 0, Math.Max(0, last)), Math.Clamp(f1, 0, Math.Max(0, last)), frac);
-    }
-
-    private static void Cleanup(List<Layer> list, bool body)
-    {
-        for (int i = 0; i < list.Count;)
-        {
-            bool remove = i == list.Count - 1
-                ? (list[i].Flags & 0x10) == 0 && !(body ? list[i].HasBody : list[i].HasFace)
-                : (list[i + 1].Flags & 0x10) == 0;
-            if (remove) list.RemoveAt(i);
-            else i++;
-        }
-    }
-
     // Amedo 2026-09-27
     private void ComposeBody(SlotGroup g)
     {
-        if (_body.Count == 0)
+        _animator.Bits_0 |= OgiAnimator.Animated; // 2026-12-10
+        TreeFor(g.Ogi); // Amedo 2026-12-10
+        if (!AnyChain)
         {
             BoneMatrices = RenderPipeline.IdentityBoneMatrices;
             JointWorlds  = null;
@@ -595,7 +596,7 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
                 child.Transform.LocalMatrix = bindLocal;
             return;
         }
-        BoneMatrices = SamplePose(g, _pose, 0, false, out var jointWorlds); // Amedo 2026-10-01
+        BoneMatrices = MeshDecoder.SampleChainPose(g.Ogi, _tree!, out var jointWorlds, Controllers, _pose, ReactSlots); // 2026-12-10
         JointWorlds  = jointWorlds;
         ShownJointWorlds = jointWorlds;
         foreach (var (child, jointIndex, _) in g.AttachedRigidParts)
@@ -608,14 +609,16 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
     {
         _faceCount = 0;
         float[]? current = null;
-        foreach (var l in _face)
+        for (var status = RootChain?.BlendShapes_8; status is not null; status = status.Next_2C) // 2026-12-10
         {
-            float w = l.Weight;
-            if (l.HasFace)
+            float w = status.Weight_28;
+            if (status.BlendShapes_8 is { Information_0: { } information } && MeshDecoder.FaceSourceOf(information) is { HasFacialAnimationData: true } source)
             {
-                var anim  = l.Group!.Anim.FacialAnimation;
+                uint f0 = 0, f1 = 0;
+                AnimationTrackReader.FramesOf_293498(status, false, ref f0, ref f1); // 2026-12-10
+                var anim  = source.FacialAnimation;
                 int count = anim.JointSettings.Count > 0 ? Math.Min((int)anim.JointSettings[0].FacialShapesAmount, MeshDecoder.MaxMorphShapes) : 0;
-                var value = MeshDecoder.SampleFacialWeights(anim, l.F0, l.F1, l.Frac);
+                var value = MeshDecoder.SampleFacialWeights(anim, (int)f0, (int)f1, status.FrameShare_1C);
                 _faceSrc = _faceOut;
                 if (_faceCount < count)
                 {
@@ -645,52 +648,32 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
         _faceApplied = true;
     }
 
-    private void Seek(Layer l, float frame)
+    // Amedo 2026-12-10
+    private void Seek(AnimationStatus status, bool main, float frame)
     {
-        int n = l.Frames, span = l.Loop ? n : n - 1;
-        if (span <= 0 || l.Duration <= 0) return;
-        int e = (int)(Math.Clamp(frame / span, 0f, 1f) * l.Duration);
-        l.Start   = _now - e;
-        l.Elapsed = e;
-        l.Flags   = (l.Flags | 1u) & ~(2u | 0x200000u);
-        if (!l.Loop && l.Duration <= e) l.Flags |= 2;
-        FramePair(l, l.HasBody);
+        int n = (int)status.FrameCount, span = status.Loops ? n : n - 1;
+        if (span <= 0 || status.Length_14 <= 0) return;
+        int e = (int)(Math.Clamp(frame / span, 0f, 1f) * status.Length_14);
+        status.Began_10 = _now - e;
+        status.Time_18 = e;
+        status.Bits_0 = (status.Bits_0 | AnimationPlayback.Started) & ~(AnimationPlayback.Ended | AnimationPlayback.StatusStartsPartWay);
+        if (!status.Loops && status.Length_14 <= e) status.Bits_0 |= AnimationPlayback.Ended;
+        AnimationTrackReader.SetAnimationData_293498(status, main);
         _version++; // Amedo 2026-10-01
     }
 
-    private static float FramePosition(Layer l) => l.F0 + l.Frac;
-
-    private static int FrameCount(SlotGroup g) => g.Anim.HasAnimationData
-        ? g.Anim.MainAnimation.AnimatedTransformations.Count
-        : g.Anim.FacialAnimation.AnimatedTransformations.Count;
-
-    private static int DurationTicks(SlotGroup g, float speed)
+    // Amedo 2026-12-10
+    private static float FramePosition(AnimationStatus status)
     {
-        int frames = FrameCount(g);
-        float fps  = g.Anim.DefaultFPS > 0 ? g.Anim.DefaultFPS : 30f;
-        return GameMath.Trunc((float)frames / fps / speed * TickRate);
+        uint frame = 0, next = 0;
+        if (!AnimationTrackReader.FramesOf_293498(status, status.Main_4 is not null || status.BlendShapes_8 is null, ref frame, ref next)) return 0f;
+        return frame + status.FrameShare_1C;
     }
 
-    // Amedo 2026-09-26
-    public static float NaturalDuration(SlotGroup g)
-    {
-        int frames = g.Anim.MainAnimation.AnimatedTransformations.Count;
-        float fps  = g.Anim.DefaultFPS > 0 ? g.Anim.DefaultFPS : 30f;
-        return frames / fps;
-    }
+    // 2026-12-10
+    public static float NaturalDuration(SlotGroup g) =>
+        GameMath.Ps2Div(GameMath.CvtSW(g.Anim.TotalFrames), GameMath.CvtSW(g.Anim.DefaultFPS & 0x1F));
 
-    // Amedo 2026-09-27
-    public float RemainingSeconds
-    {
-        get
-        {
-            float best = 0f;
-            foreach (var l in _body)
-            {
-                float s = GameMath.Trunc((l.Duration * TickTime - l.Elapsed * TickTime) * TickRate) * TickTime;
-                if (best < s) best = s;
-            }
-            return best;
-        }
-    }
+    // 2026-12-10
+    public float RemainingSeconds => _animator.Root_8 is null ? 0f : AnimationPlayback.GetAnimationProgress_2985F8(_animator, OgiAnimator.RootJoint);
 }

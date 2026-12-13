@@ -85,6 +85,7 @@ public sealed partial class GameScene
 			if (s.Keys[ch] is { } keys) _userKeys[(a, s.Joint, ch)] = new List<int>(keys);
 			else _userKeys.Remove((a, s.Joint, ch));
 		}
+		MeshDecoder.AnimationChanged(a);
 		if (s.Edited) _animEdited.Add(s.Clone);
 		else _animEdited.Remove(s.Clone);
 		ChannelsChanged();

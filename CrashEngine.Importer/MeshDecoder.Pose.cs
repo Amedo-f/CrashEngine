@@ -2,9 +2,9 @@ using CrashEngine.Renderer;
 using SysVec3 = System.Numerics.Vector3;
 using TwinAnimation = Twinsanity.TwinsanityInterchange.Common.Animation.TwinAnimation;
 using TwinMorphAnimation = Twinsanity.TwinsanityInterchange.Common.Animation.TwinMorphAnimation;
-using TwinJointSettings = Twinsanity.TwinsanityInterchange.Common.Animation.JointSettings;
 using TwinTransformType = Twinsanity.TwinsanityInterchange.Common.Animation.Enums.TransformType;
 using System.Numerics;
+using CrashEngine.Core;
 using Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code;
 
 namespace CrashEngine.Importer;
@@ -43,12 +43,13 @@ public static partial class MeshDecoder
     public static Matrix4x4[] SampleAnimationPose(PS2AnyOGI ogi, TwinAnimation anim, float frameF,
         out Dictionary<int, Matrix4x4> jointWorlds, bool loop = false)
     {
-        if (SampleLocalPose(ogi, anim, frameF, loop) is not { } pose)
+        if (ogi.Joints.Count == 0 || anim.JointSettings.Count == 0 || anim.AnimatedTransformations.Count == 0)
         {
             jointWorlds = new Dictionary<int, Matrix4x4>();
             return IdentityBones();
         }
-        return ComposePose(ogi, pose, out jointWorlds);
+        var (f0, f1, t) = AnimFramePair(anim.AnimatedTransformations.Count, frameF, loop);
+        return SampleLayeredPose(ogi, [new PoseLayer(anim, f0, f1, t, 1f)], out jointWorlds);
     }
 
     // Amedo 2026-09-27
@@ -74,54 +75,331 @@ public static partial class MeshDecoder
         bool Pose(int reactId, int joint, ref SysVec3 translate, ref Quaternion rot, ref int flags, in Matrix4x4 current, in Matrix4x4 parent, bool hasParent);
     }
 
-    // Amedo 2026-09-27
+    // 2026-12-10
     public static Matrix4x4[] SampleLayeredPose(PS2AnyOGI ogi, IReadOnlyList<PoseLayer> layers, out Dictionary<int, Matrix4x4> jointWorlds,
-                                                IJointControllers? controllers = null, // Amedo 2026-09-28
-                                                PoseBuffers? buffers = null, // Amedo 2026-09-29
-                                                int reactSlots = 0xFF) // Amedo
+                                                       IJointControllers? controllers = null, PoseBuffers? buffers = null, int reactSlots = 0xFF)
     {
-        int n = ogi.Joints.Count; // Amedo 2026-09-29
-        var bind = Bind(ogi); // Amedo
-        var pose = buffers is null ? new JointPose[n] : buffers.Pose.Length == n ? buffers.Pose : buffers.Pose = new JointPose[n];
-        for (int i = 0; i < ogi.Joints.Count; i++)
+        var skeleton = SkeletonOf(ogi, buffers);
+        var bind = Bind(ogi);
+        while (skeleton.Statuses.Count < layers.Count)
         {
-            var j = ogi.Joints[i];
-            var bindT = new SysVec3(j.LocalTranslation.X, j.LocalTranslation.Y, j.LocalTranslation.Z);
-            var bindR = new Quaternion(j.LocalRotation.X, j.LocalRotation.Y, j.LocalRotation.Z, j.LocalRotation.W);
-            int flags = 0;
-            SysVec3 t = bindT, s = SysVec3.One;
-            Quaternion r = bindR;
-            for (int li = 0; li < layers.Count; li++) // Amedo 2026-09-29
-            {
-                var layer = layers[li];
-                SysVec3 lt = bindT, ls = SysVec3.One;
-                Quaternion lr = bindR;
-                if (layer.Anim is { } a && i < a.JointSettings.Count && a.AnimatedTransformations.Count > 0)
-                {
-                    var js = a.JointSettings[i];
-                    (lt, lr, ls) = SampleJointTRS(a, js, layer.F0, layer.F1, layer.Frac, j.AdditionalAnimationRotation);
-                    if (js.UseParentJointScale) flags |= 8;
-                }
-                if (1f <= layer.Weight)
-                {
-                    r = lr;
-                    t = lt;
-                    s = ls;
-                }
-                else
-                {
-                    r = GameSlerp((flags & 1) != 0 ? r : bindR, lr, layer.Weight);
-                    var ps = (flags & 4) != 0 ? s : SysVec3.One;
-                    s = ps + (ls - ps) * layer.Weight;
-                    var pt = (flags & 2) != 0 ? t : bindT;
-                    t = pt + (lt - pt) * layer.Weight;
-                }
-                flags |= 7;
-            }
-            if (controllers is not null && ReactJoint_2952A0(ogi, bind, i, reactSlots)) controllers.Rotate(j.ReactId, ref r, (flags & 1) != 0); // Amedo
-            pose[i] = new JointPose { Translate = t, Rot = r, Scale = s, UseParentScale = (flags & 8) != 0, Flags = flags & 7 }; // Amedo
+            skeleton.Statuses.Add(new AnimationStatus());
+            skeleton.Datas.Add(new AnimationData());
         }
-        return ComposePose(ogi, pose, out jointWorlds, controllers, buffers, reactSlots);
+
+        AnimationStatus? first = null, previous = null;
+        for (int li = 0; li < layers.Count; li++)
+        {
+            var layer = layers[li];
+            var status = skeleton.Statuses[li];
+            status.Weight_28 = layer.Weight;
+            status.FrameShare_1C = layer.Frac;
+            status.BlendShapes_8 = null;
+            status.Next_2C = null;
+            status.Main_4 = null;
+            if (layer.Anim is { } anim && anim.AnimatedTransformations.Count > 0 && TrackOf(anim) is { } track && track.Settings.Length >= skeleton.MostIndex)
+            {
+                var data = skeleton.Datas[li];
+                data.Information_0 = track.Information;
+                AnimationTrackReader.FindFrames(data, (uint)layer.F0, (uint)layer.F1);
+                status.Main_4 = data;
+            }
+
+            if (previous is null) first = status;
+            else previous.Next_2C = status;
+            previous = status;
+        }
+
+        skeleton.Chain.Main_4 = first;
+        HookControllers(ogi, skeleton, bind, controllers, reactSlots);
+        skeleton.Matrices.Detail_0 = 0;
+        skeleton.Matrices.End_C = 0;
+        SkeletonPose.TransformJoints_294B18(skeleton.Root!, null, null, skeleton.Matrices);
+        return PoseOut(ogi, skeleton, bind, buffers, out jointWorlds);
+    }
+
+    // 2026-12-10
+    internal static Matrix4x4[] SampleChainPose(PS2AnyOGI ogi, LiteralSkeleton tree, out Dictionary<int, Matrix4x4> jointWorlds,
+                                                IJointControllers? controllers, PoseBuffers buffers, int reactSlots)
+    {
+        var bind = Bind(ogi);
+        HookControllers(ogi, tree, bind, controllers, reactSlots);
+        SetAsideUnfitData(tree); // Amedo
+        tree.Matrices.Detail_0 = 0;
+        tree.Matrices.End_C = 0;
+        try { SkeletonPose.TransformJoints_294B18(tree.Root!, null, null, tree.Matrices); }
+        finally { PutBackUnfitData(tree); } // Amedo
+        return PoseOut(ogi, tree, bind, buffers, out jointWorlds);
+    }
+
+    // Amedo
+    private static void SetAsideUnfitData(LiteralSkeleton tree)
+    {
+        tree.Unfit.Clear();
+        foreach (var node in tree.Nodes)
+            for (var status = node?.Chain_5C?.Main_4; status is not null; status = status.Next_2C)
+                if (status.Main_4 is { } data && data.Settings_4.Length < tree.MostIndex)
+                {
+                    tree.Unfit.Add((status, data));
+                    status.Main_4 = null;
+                }
+    }
+
+    // Amedo
+    private static void PutBackUnfitData(LiteralSkeleton tree)
+    {
+        foreach (var (status, data) in tree.Unfit) status.Main_4 = data;
+        tree.Unfit.Clear();
+    }
+
+    // 2026-12-10
+    private static void HookControllers(PS2AnyOGI ogi, LiteralSkeleton skeleton, BindData bind, IJointControllers? controllers, int reactSlots)
+    {
+        for (int i = 0; i < skeleton.Joints.Length; i++)
+        {
+            if (skeleton.Nodes[i] is not { } node) continue;
+            var hook = skeleton.Hooks[i];
+            hook.Controllers = controllers;
+            node.Callbacks_58 = controllers is not null && ReactJoint_2952A0(ogi, bind, i, reactSlots) ? hook.Callback : null;
+        }
+    }
+
+    // 2026-12-10
+    private static Matrix4x4[] PoseOut(PS2AnyOGI ogi, LiteralSkeleton skeleton, BindData bind, PoseBuffers? buffers, out Dictionary<int, Matrix4x4> jointWorlds)
+    {
+        int n = skeleton.Joints.Length;
+        Matrix4x4[] bones;
+        Dictionary<int, Matrix4x4> worlds;
+        if (buffers is null)
+        {
+            bones = IdentityBones();
+            worlds = new Dictionary<int, Matrix4x4>();
+        }
+        else
+        {
+            bones = buffers.Bones;
+            worlds = buffers.Worlds;
+            if (!ReferenceEquals(buffers.Written, skeleton) || !ReferenceEquals(buffers.WrittenOgi, ogi)) // Amedo 2026-12-10
+            {
+                Array.Fill(bones, Matrix4x4.Identity);
+                worlds.Clear();
+                buffers.Written = skeleton;
+                buffers.WrittenOgi = ogi;
+                buffers.Used = 0;
+                buffers.Fills++;
+            }
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            if (skeleton.Nodes[i] is not { } node) continue;
+            var j = ogi.Joints[i];
+            worlds[j.Index] = node.Transform_0;
+            if (j.Index < 0 || j.Index >= RenderPipeline.MaxBones || !bind.HasInverse[i]) continue;
+            bones[j.Index] = bind.Inverse[i] * node.Transform_0;
+            if (buffers is not null && buffers.Used <= j.Index) buffers.Used = j.Index + 1; // Amedo 2026-12-10
+        }
+
+        jointWorlds = worlds;
+        return bones;
+    }
+
+    // 2026-12-10
+    internal sealed class LiteralSkeleton
+    {
+        public PS2AnyOGI? Ogi;
+        public OgiJoint[] Joints = [];
+        public JointAnimation?[] Nodes = [];
+        public JointAnimation? Root;
+        public int MostIndex;
+        public readonly JointMatrices Matrices = new();
+        public readonly AnimationChain Chain = new();
+        public readonly List<AnimationStatus> Statuses = new();
+        public readonly List<AnimationData> Datas = new();
+        public ControllerHook[] Hooks = [];
+        public readonly List<(AnimationStatus Status, AnimationData Data)> Unfit = new(); // Amedo
+    }
+
+    // 2026-12-10
+    private static LiteralSkeleton SkeletonOf(PS2AnyOGI ogi, PoseBuffers? buffers)
+    {
+        if (buffers?.Skeleton is { } kept && kept.Ogi == ogi && kept.Joints.Length == ogi.Joints.Count) return kept;
+        var skeleton = NewSkeleton(ogi);
+        skeleton.Root!.Chain_5C = skeleton.Chain;
+        if (buffers is not null) buffers.Skeleton = skeleton;
+        return skeleton;
+    }
+
+    // 2026-12-10
+    internal static LiteralSkeleton NewSkeleton(PS2AnyOGI ogi)
+    {
+        int n = ogi.Joints.Count;
+        var skeleton = new LiteralSkeleton { Ogi = ogi, Joints = new OgiJoint[n], Nodes = new JointAnimation?[n], Hooks = new ControllerHook[n] };
+        for (int i = 0; i < n; i++)
+        {
+            skeleton.Joints[i] = OgiJointOf(ogi.Joints[i]);
+            skeleton.MostIndex = Math.Max(skeleton.MostIndex, skeleton.Joints[i].Index_51 + 1);
+            skeleton.Hooks[i] = new ControllerHook(ogi.Joints[i].ReactId, i);
+        }
+
+        skeleton.Root = SkeletonPose.SetJointAnimations(skeleton.Joints, skeleton.Nodes, null);
+        skeleton.Matrices.Start_8 = new Matrix4x4[n];
+        return skeleton;
+    }
+
+    // 2026-12-10
+    private static OgiJoint OgiJointOf(Twinsanity.TwinsanityInterchange.Common.TwinJoint j)
+    {
+        static Vector4 V(Twinsanity.TwinsanityInterchange.Common.Vector4 v) => new(v.X, v.Y, v.Z, v.W);
+        return new OgiJoint
+        {
+            BindPosition_0 = V(j.LocalTranslation),
+            BindRotation_10 = V(j.LocalRotation),
+            WorldPosition_20 = V(j.WorldTranslation),
+            UnusedRotation_30 = V(j.UnusedRotation),
+            AdditionalRotation_40 = V(j.AdditionalAnimationRotation),
+            Id_50 = (byte)j.ReactId,
+            Index_51 = (byte)j.Index,
+            Parent_52 = (byte)j.ParentIndex,
+            Detail_53 = (byte)((j.ChildrenAmt1 & 0xF) | ((j.ChildrenAmt2 & 0xF) << 4)),
+        };
+    }
+
+    // 2026-12-10
+    private sealed class AnimationTrack
+    {
+        public AnimationDataInformation Information = new();
+        public JointTrackSettings[] Settings = [];
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TwinAnimation, AnimationTrack> Tracks = new();
+
+    // 2026-12-10
+    public static void AnimationChanged(TwinAnimation animation)
+    {
+        if (!Tracks.TryGetValue(animation, out var kept)) return;
+        var fresh = BuildTrack(animation);
+        kept.Information.Layout_0 = fresh.Information.Layout_0;
+        kept.Information.Frames_4 = fresh.Information.Frames_4;
+        kept.Information.Disk_8 = fresh.Information.Disk_8;
+        kept.Information.DiskSettings = fresh.Information.DiskSettings;
+        kept.Settings = fresh.Settings;
+    }
+
+    private static AnimationTrack TrackOf(TwinAnimation animation) => Tracks.GetValue(animation, BuildTrack);
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PS2AnyAnimation, GameAnimation> GameAnimations = new();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AnimationDataInformation, PS2AnyAnimation> FaceSources = new();
+
+    // 2026-12-10
+    public static GameAnimation GameAnimationOf(PS2AnyAnimation animation)
+    {
+        var game = GameAnimations.GetValue(animation, a =>
+        {
+            var made = new GameAnimation();
+            FaceSources.Add(made.BlendShapes_18, a);
+            return made;
+        });
+        var main = animation.MainAnimation;
+        bool fits = animation.HasAnimationData && main.JointSettings.Count > 0 && 0 < animation.TotalFrames &&
+                    animation.TotalFrames <= main.AnimatedTransformations.Count; // Amedo
+        if (fits) game.Main_C = TrackOf(main).Information;
+        game.Id_4 = animation.GetID();
+        game.Bits_8 = (fits ? 1u : 0u) | (animation.HasFacialAnimationData ? 2u : 0u) | ((uint)animation.TotalFrames << 2) |
+                      ((uint)(animation.DefaultFPS & 0x1F) << 18);
+        return game;
+    }
+
+    // 2026-12-10
+    public static PS2AnyAnimation? FaceSourceOf(AnimationDataInformation information) =>
+        FaceSources.TryGetValue(information, out var animation) ? animation : null;
+
+    // 2026-12-10
+    private static AnimationTrack BuildTrack(TwinAnimation animation)
+    {
+        byte[] raw;
+        using (var stream = new MemoryStream())
+        {
+            using (var writer = new BinaryWriter(stream, System.Text.Encoding.Default, true)) animation.Write(writer);
+            raw = stream.ToArray();
+        }
+
+        uint layout = BitConverter.ToUInt32(raw, 0);
+        int joints = (int)(layout & 0x7F);
+        var settings = new JointTrackSettings[joints];
+        int at = 6;
+        for (int i = 0; i < joints; i++, at += 8)
+        {
+            settings[i] = new JointTrackSettings
+            {
+                Flags_0 = BitConverter.ToUInt16(raw, at), Statics_2 = BitConverter.ToUInt16(raw, at + 2),
+                StaticIndex_4 = BitConverter.ToUInt16(raw, at + 4), FrameIndex_6 = BitConverter.ToUInt16(raw, at + 6),
+            };
+        }
+
+        var disk = new short[(raw.Length - at) / 2];
+        for (int i = 0; i < disk.Length; i++) disk[i] = BitConverter.ToInt16(raw, at + 2 * i);
+        return new AnimationTrack
+        {
+            Information = new AnimationDataInformation { Layout_0 = layout, Frames_4 = BitConverter.ToUInt16(raw, 4), Disk_8 = disk, DiskSettings = settings },
+            Settings = settings,
+        };
+    }
+
+    // 2026-12-10
+    internal sealed class ControllerHook : IJointHook
+    {
+        public readonly int ReactId, Joint;
+        public readonly JointCallback Callback;
+        public IJointControllers? Controllers;
+
+        public ControllerHook(int reactId, int joint)
+        {
+            ReactId = reactId;
+            Joint = joint;
+            Callback = new JointCallback { Object_4 = this };
+        }
+
+        public void PoseJoint(JointAnimator animator, ref Matrix4x4 matrix)
+        {
+            if (Controllers is not { } controllers) return;
+            var parent = animator.Animation_8!.Parent_60;
+            var rotation = Turn(animator.Rotation_10);
+            controllers.Rotate(ReactId, ref rotation, (animator.Flags_0 & JointAnimator.HasRotation) != 0);
+            animator.Rotation_10 = Turn(rotation);
+            if (controllers is IJointPoser poser)
+            {
+                var world = default(Matrix4x4);
+                SkeletonPose.CreateJointTransform_294300(animator, parent, false, ref world);
+                var move = new SysVec3(animator.Translation_20.X, animator.Translation_20.Y, animator.Translation_20.Z);
+                var turn = Turn(animator.Rotation_10);
+                int flags = (int)(animator.Flags_0 & 7);
+                if (poser.Pose(ReactId, Joint, ref move, ref turn, ref flags, world, parent?.Transform_0 ?? Matrix4x4.Identity, parent is not null))
+                {
+                    animator.Translation_20 = new Vector4(move, 1f);
+                    animator.Rotation_10 = Turn(turn);
+                    animator.Flags_0 = (animator.Flags_0 & ~7u) | (uint)(flags & 7);
+                }
+            }
+
+            if (controllers is IJointBasis basis && basis.WantsPreWorld(ReactId, out var before))
+            {
+                var kept = animator.Rotation_10;
+                animator.Rotation_10 = Turn(before);
+                var pre = default(Matrix4x4);
+                SkeletonPose.CreateJointTransform_294300(animator, parent, false, ref pre);
+                animator.Rotation_10 = kept;
+                basis.PreWorld(ReactId, pre);
+            }
+
+            var made = default(Matrix4x4);
+            SkeletonPose.CreateJointTransform_294300(animator, parent, true, ref made);
+            controllers.Transform(ReactId, ref made);
+            matrix = made;
+        }
+
+        private static Quaternion Turn(Vector4 v) => new(v.X, v.Y, v.Z, v.W);
+        private static Vector4 Turn(Quaternion q) => new(q.X, q.Y, q.Z, q.W);
     }
 
     // Amedo
@@ -142,11 +420,14 @@ public static partial class MeshDecoder
     // Amedo 2026-09-29
     public sealed class PoseBuffers
     {
-        internal readonly Matrix4x4[] Bones = new Matrix4x4[RenderPipeline.MaxBones];
+        internal Matrix4x4[] Bones = new Matrix4x4[RenderPipeline.MaxBones]; // Amedo 2026-12-10
         internal readonly Dictionary<int, Matrix4x4> Worlds = new();
-        internal readonly Dictionary<int, SysVec3> RawScale = new();
-        internal JointPose[] Pose = [];
         internal readonly List<PoseLayer> Layers = new();
+        internal LiteralSkeleton? Skeleton;
+        internal LiteralSkeleton? Written; // Amedo 2026-12-10
+        internal PS2AnyOGI? WrittenOgi; // Amedo 2026-12-10
+        internal int Used; // Amedo 2026-12-10
+        internal int Fills; // Amedo 2026-12-10
     }
 
     // Amedo 2026-09-29
@@ -175,157 +456,11 @@ public static partial class MeshDecoder
     });
 
     // Amedo 2026-09-26
-    internal struct JointPose // Amedo 2026-09-29
-    {
-        public SysVec3 Translate;
-        public Quaternion Rot;
-        public SysVec3 Scale;
-        public bool UseParentScale;
-        public int Flags; // Amedo
-    }
-
-    // Amedo 2026-09-26
-    private static JointPose[]? SampleLocalPose(PS2AnyOGI ogi, TwinAnimation anim, float frameF, bool loop)
-    {
-        if (ogi.Joints.Count == 0 || anim.JointSettings.Count == 0 || anim.AnimatedTransformations.Count == 0)
-            return null;
-
-        var (f0, f1, t) = AnimFramePair(anim.AnimatedTransformations.Count, frameF, loop);
-        var pose = new JointPose[ogi.Joints.Count];
-        for (int i = 0; i < ogi.Joints.Count; i++)
-        {
-            var j = ogi.Joints[i];
-            if (i < anim.JointSettings.Count)
-            {
-                var js = anim.JointSettings[i];
-                var (translate, rot, scale) = SampleJointTRS(anim, js, f0, f1, t, j.AdditionalAnimationRotation);
-                pose[i] = new JointPose { Translate = translate, Rot = rot, Scale = scale, UseParentScale = js.UseParentJointScale };
-            }
-            else
-            {
-                pose[i] = new JointPose
-                {
-                    Translate = new SysVec3(j.LocalTranslation.X, j.LocalTranslation.Y, j.LocalTranslation.Z),
-                    Rot       = new Quaternion(j.LocalRotation.X, j.LocalRotation.Y, j.LocalRotation.Z, j.LocalRotation.W),
-                    Scale     = SysVec3.One,
-                };
-            }
-        }
-        return pose;
-    }
-
-    // Amedo 2026-09-26
-    private static Matrix4x4[] ComposePose(PS2AnyOGI ogi, JointPose[] pose, out Dictionary<int, Matrix4x4> jointWorlds,
-                                           IJointControllers? controllers = null, // Amedo 2026-09-28
-                                           PoseBuffers? buffers = null, // Amedo 2026-09-29
-                                           int reactSlots = 0xFF) // Amedo
-    {
-        Matrix4x4[] bones;
-        Dictionary<int, SysVec3> rawScale;
-        Dictionary<int, Matrix4x4> animWorld;
-        if (buffers is null)
-        {
-            bones     = IdentityBones();
-            rawScale  = new Dictionary<int, SysVec3>();
-            animWorld = new Dictionary<int, Matrix4x4>();
-        }
-        else
-        {
-            bones = buffers.Bones;
-            Array.Fill(bones, Matrix4x4.Identity);
-            rawScale = buffers.RawScale;
-            rawScale.Clear();
-            animWorld = buffers.Worlds;
-            animWorld.Clear();
-        }
-        var bind = Bind(ogi);
-
-        for (int i = 0; i < ogi.Joints.Count; i++)
-        {
-            var j = ogi.Joints[i];
-            var p = pose[i];
-            bool hasParent = i > 0 && animWorld.ContainsKey(j.ParentIndex);
-            var local = Matrix4x4.CreateScale(p.Scale) * Matrix4x4.CreateFromQuaternion(p.Rot);
-            if (p.UseParentScale && hasParent && rawScale.TryGetValue(j.ParentIndex, out var ps))
-                local *= Matrix4x4.CreateScale(VuRcp(ps.X), VuRcp(ps.Y), VuRcp(ps.Z));
-            local.Translation = p.Translate;
-
-            rawScale[j.Index]  = p.Scale;
-            var world = hasParent ? local * animWorld[j.ParentIndex] : local; // Amedo 2026-09-28
-            bool react = controllers is not null && ReactJoint_2952A0(ogi, bind, i, reactSlots); // Amedo
-            if (react && controllers is IJointPoser poser) // Amedo
-            {
-                var parent = hasParent ? animWorld[j.ParentIndex] : Matrix4x4.Identity;
-                var t = p.Translate;
-                var r = p.Rot;
-                int f = p.Flags;
-                if (poser.Pose(j.ReactId, i, ref t, ref r, ref f, world, parent, hasParent))
-                {
-                    p.Translate = t;
-                    p.Rot = r;
-                    p.Flags = f;
-                    pose[i] = p;
-                    local = Matrix4x4.CreateScale(p.Scale) * Matrix4x4.CreateFromQuaternion(p.Rot);
-                    if (p.UseParentScale && hasParent && rawScale.TryGetValue(j.ParentIndex, out var ps2))
-                        local *= Matrix4x4.CreateScale(VuRcp(ps2.X), VuRcp(ps2.Y), VuRcp(ps2.Z));
-                    local.Translation = p.Translate;
-                    world = hasParent ? local * parent : local;
-                }
-            }
-            if (react && controllers is IJointBasis basis && basis.WantsPreWorld(j.ReactId, out var before)) // Amedo
-            {
-                var pre = Matrix4x4.CreateScale(p.Scale) * Matrix4x4.CreateFromQuaternion(before);
-                if (p.UseParentScale && hasParent && rawScale.TryGetValue(j.ParentIndex, out var pps))
-                    pre *= Matrix4x4.CreateScale(VuRcp(pps.X), VuRcp(pps.Y), VuRcp(pps.Z));
-                pre.Translation = p.Translate;
-                basis.PreWorld(j.ReactId, hasParent ? pre * animWorld[j.ParentIndex] : pre);
-            }
-            if (react) controllers!.Transform(j.ReactId, ref world); // Amedo
-            animWorld[j.Index] = world;
-        }
-
-        for (int i = 0; i < ogi.Joints.Count; i++) // Amedo 2026-09-29
-        {
-            var j = ogi.Joints[i];
-            if (j.Index < 0 || j.Index >= RenderPipeline.MaxBones) continue;
-            if (!bind.HasInverse[i]) continue;
-            bones[j.Index] = bind.Inverse[i] * animWorld[j.Index];
-        }
-        jointWorlds = animWorld;
-        return bones;
-    }
-
-    // Amedo 2026-09-26
     private static Matrix4x4[] IdentityBones()
     {
         var bones = new Matrix4x4[RenderPipeline.MaxBones];
         for (int i = 0; i < bones.Length; i++) bones[i] = Matrix4x4.Identity;
         return bones;
-    }
-
-    // Amedo 2026-09-26
-    private static Quaternion GameSlerp(in Quaternion a, in Quaternion bIn, float t)
-    {
-        var b = bIn; // Amedo 2026-10-27
-        float dot = Quaternion.Dot(a, b);
-        if (dot < 0f)
-        {
-            dot = -dot;
-            b   = Quaternion.Negate(b);
-        }
-        float s0, s1;
-        if (dot >= 0.999f)
-        {
-            s0 = 1f - t;
-            s1 = t;
-        }
-        else
-        {
-            float theta = MathF.Acos(dot), inv = 1f / MathF.Sin(theta);
-            s0 = MathF.Sin((1f - t) * theta) * inv;
-            s1 = MathF.Sin(t * theta) * inv;
-        }
-        return new Quaternion(a.X * s0 + b.X * s1, a.Y * s0 + b.Y * s1, a.Z * s0 + b.Z * s1, a.W * s0 + b.W * s1);
     }
 
     // Amedo 2026-09-26
@@ -344,8 +479,6 @@ public static partial class MeshDecoder
         int f0 = (int)frameF;
         return (f0, Math.Min(f0 + 1, last), frameF - f0);
     }
-
-    private static float VuRcp(float v) => v != 0f ? 1f / v : float.MaxValue; // Amedo 2026-09-26
 
     private static float GsAlpha(float a) => Math.Clamp(a * (255f / 128f), 0f, 1f); // Amedo 2026-09-27
 
@@ -382,37 +515,6 @@ public static partial class MeshDecoder
     }
 
     // Amedo 2026-09-26
-    private static (SysVec3 Translate, Quaternion Rot, SysVec3 Scale) SampleJointTRS(
-        TwinAnimation anim, TwinJointSettings js, int f0, int f1, float t,
-        Twinsanity.TwinsanityInterchange.Common.Vector4 additionalRotation)
-    {
-        int staticIdx = js.TransformationIndex;
-        int curIdx    = js.AnimationTransformationIndex;
-        int nextIdx   = js.AnimationTransformationIndex;
-
-        float Lerp(float c, float n) => c - c * t + n * t;
-
-        var (cx, nx) = SampleLinear(anim, js.TranslateX, f0, f1, ref staticIdx, ref curIdx, ref nextIdx);
-        var (cy, ny) = SampleLinear(anim, js.TranslateY, f0, f1, ref staticIdx, ref curIdx, ref nextIdx);
-        var (cz, nz) = SampleLinear(anim, js.TranslateZ, f0, f1, ref staticIdx, ref curIdx, ref nextIdx);
-        var (crx, nrx) = SampleRotation(anim, js.RotateX, f0, f1, ref staticIdx, ref curIdx, ref nextIdx);
-        var (cry, nry) = SampleRotation(anim, js.RotateY, f0, f1, ref staticIdx, ref curIdx, ref nextIdx);
-        var (crz, nrz) = SampleRotation(anim, js.RotateZ, f0, f1, ref staticIdx, ref curIdx, ref nextIdx);
-        var (csx, nsx) = SampleLinear(anim, js.ScaleX, f0, f1, ref staticIdx, ref curIdx, ref nextIdx);
-        var (csy, nsy) = SampleLinear(anim, js.ScaleY, f0, f1, ref staticIdx, ref curIdx, ref nextIdx);
-        var (csz, nsz) = SampleLinear(anim, js.ScaleZ, f0, f1, ref staticIdx, ref curIdx, ref nextIdx);
-
-        var translate = new SysVec3(Lerp(cx, nx), Lerp(cy, ny), Lerp(cz, nz));
-        var rot       = GameEulerToQuaternion(Lerp(crx, nrx), Lerp(cry, nry), Lerp(crz, nrz));
-        var scale     = new SysVec3(Lerp(csx, nsx), Lerp(csy, nsy), Lerp(csz, nsz));
-
-        if (js.UseAdditionalRotation)
-            rot = new Quaternion(additionalRotation.X, additionalRotation.Y, additionalRotation.Z, additionalRotation.W) * rot;
-
-        return (translate, rot, scale);
-    }
-
-    // Amedo 2026-09-26
     public static Quaternion GameEulerToQuaternion(float rx, float ry, float rz) // Amedo 2026-10-04
     {
         float hx = rx * 0.5f, hy = ry * 0.5f, hz = rz * 0.5f;
@@ -424,37 +526,5 @@ public static partial class MeshDecoder
             cx * sy * cz + sx * cy * sz,
             cx * cy * sz - sx * sy * cz,
             cx * cy * cz + sx * sy * sz);
-    }
-
-    private static (float cur, float next) SampleLinear(TwinAnimation anim, TwinTransformType type,
-        int f0, int f1, ref int staticIdx, ref int curIdx, ref int nextIdx)
-    {
-        if (type == TwinTransformType.Animated)
-        {
-            float c = anim.AnimatedTransformations[f0].Transforms[curIdx++].Value;
-            float n = anim.AnimatedTransformations[f1].Transforms[nextIdx++].Value;
-            return (c, n);
-        }
-        float v = anim.StaticTransformations[staticIdx++].Value;
-        return (v, v);
-    }
-
-    private static readonly float AnimAngleToRad = BitConverter.Int32BitsToSingle(0x38C90FDB); // Amedo 2026-09-26
-
-    // Amedo 2026-09-26
-    private static (float cur, float next) SampleRotation(TwinAnimation anim, TwinTransformType type,
-        int f0, int f1, ref int staticIdx, ref int curIdx, ref int nextIdx)
-    {
-        if (type != TwinTransformType.Animated)
-        {
-            float s = (anim.StaticTransformations[staticIdx++].PureValue << 4) * AnimAngleToRad;
-            return (s, s);
-        }
-        int a = anim.AnimatedTransformations[f0].Transforms[curIdx++].PureValue << 4;
-        int b = anim.AnimatedTransformations[f1].Transforms[nextIdx++].PureValue << 4;
-        int d = a - b;
-        if (d > 0x8000) a -= 0x10000;
-        else if (d < -0x8000) a += 0x10000;
-        return (a * AnimAngleToRad, b * AnimAngleToRad);
     }
 }

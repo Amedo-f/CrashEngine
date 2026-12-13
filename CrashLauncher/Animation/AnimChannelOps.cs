@@ -221,6 +221,7 @@ internal static class AnimChannelOps
 			for (int k = 0; k < 9; k++)
 				if (t[k] == TransformType.Animated) a.AnimatedTransformations[f].Transforms.Add(Raw(Wrap(values[k][f], k)));
 		js.AnimationTransformationIndex = slotStart;
+		CrashEngine.Importer.MeshDecoder.AnimationChanged(a);
 	}
 
 	internal static short Wrap(int raw, int ch)
@@ -238,6 +239,7 @@ internal static class AnimChannelOps
 		int slot = ChannelSlot(a.JointSettings[joint], ch);
 		for (int f = Math.Max(0, from); f <= to && f < a.AnimatedTransformations.Count; f++)
 			a.AnimatedTransformations[f].Transforms[slot] = Raw(Wrap(v[f], ch));
+		CrashEngine.Importer.MeshDecoder.AnimationChanged(a);
 	}
 
 	internal static float RawToValue(int raw, int ch) => ch is >= 3 and <= 5 ? raw * (360f * 16f / 65536f) : raw / 4096f;
