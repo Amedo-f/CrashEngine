@@ -20,7 +20,7 @@ public sealed partial class CharacterController
     // 2026-12-08
     private Vector3 Center_13F8C8()
     {
-        var position = Position;
+        var position = SyncedPosition(); // 2026-12-13
         position.Y = GameMath.Ps2Add(position.Y, CenterOffset);
         return position;
     }
@@ -166,38 +166,53 @@ public sealed partial class CharacterController
     private void SlideKick_133140(object owner, RigidBody body)
     {
         var c = Center_13F8C8();
-        var local = Vector3.Transform(c, body.Inverse);
-        var d = body.Position - c;
-        d.Y = 0f;
-        d *= GameMath.InverseLength(d);
-        float k = Crouch.SlideScale;
-        if (k < 0f) k = 0f;
+        // 2026-12-13
+        var local = GameMath.Transform3(body.Inverse, c);
+        var d = new Vector3(GameMath.Ps2Sub(body.Position.X, c.X), 0f, GameMath.Ps2Sub(body.Position.Z, c.Z));
+        d = GameMath.Ps2Mul(d, GameMath.InverseLength(d));
+        float k = Crouch.SlideScale < 0f ? 0f : Crouch.SlideScale;
         if (1f < k) k = 1f;
-        d *= 4f;
-        body.ApplyImpulse_289CC0(d * 1.2f, local);
-        body.ApplyImpulse_289CC0(new Vector3(0f, (k * 5.8f + 3.2f) * 1.2f, 0f), Vector3.Zero);
+        d = GameMath.Ps2Mul(d, 4f);
+        body.ApplyImpulse_289CC0(GameMath.Ps2Mul(d, 1.2f), local);
+        body.ApplyImpulse_289CC0(new Vector3(0f, GameMath.Ps2Mul(GameMath.Ps2Add(GameMath.Ps2Mul(k, 5.8f), 3.2f), 1.2f), 0f), Vector3.Zero);
         Crouch.Friction = 0f;
         if (ReferenceEquals(owner, Pushed)) Pushed = null;
     }
 
     private void Contact_133360(object owner, RigidBody body, Vector3 push)
     {
-        if (MathF.Sqrt(push.X * push.X + push.Z * push.Z) < MathF.Abs(push.Y)) return;
-        var p = Center_13F8C8() + new Vector3(0f, 0.8f, 0f);
-        var local = Vector3.Transform(p, body.Inverse);
-        var dv = Velocity - body.PointVelocityAt_289408(p);
-        var f = dv * 3.5f;
-        if (GameMath.Dot(dv, ForwardAxis) < 0f) return;
+        // 2026-12-13
+        if (!(GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Mul(push.X, push.X), GameMath.Ps2Mul(push.Z, push.Z))) >= MathF.Abs(push.Y))) return;
+        var p = Center_13F8C8();
+        p.Y = GameMath.Ps2Add(p.Y, 0.8f);
+        var local = GameMath.Transform3(body.Inverse, p);
+        var dv = GameMath.Ps2Sub(Velocity, body.PointVelocityAt_289408(p));
+        var f = GameMath.Ps2Mul(dv, 3.5f);
+        if (!(GameMath.Ps2Dot(dv, ForwardAxis) >= 0f)) return;
+        if (IsSphere(body))
+        {
+            var away = new Vector3(GameMath.Ps2Sub(p.X, body.Position.X), 0f, GameMath.Ps2Sub(p.Z, body.Position.Z));
+            if (!(0.001f >= GameMath.Ps2Add(GameMath.Ps2Mul(away.X, away.X), GameMath.Ps2Mul(away.Z, away.Z))))
+            {
+                away = GameMath.Ps2Mul(away, GameMath.InverseLength(away));
+                var along = new Vector3(Velocity.X, 0f, Velocity.Z);
+                if (0.001f < GameMath.Ps2Add(GameMath.Ps2Mul(along.X, along.X), GameMath.Ps2Mul(along.Z, along.Z)))
+                {
+                    along = GameMath.Ps2Mul(along, GameMath.InverseLength(along));
+                    if (0f < GameMath.Ps2Dot(away, along)) f = GameMath.Ps2Add(f, Vector3.Zero);
+                }
+            }
+        }
         if (MotionState is 6 or 10)
         {
             if (SpinKickCooldown == 0f && !ReferenceEquals(owner, Pushed))
             {
-                body.AngularMomentum += new Vector3(0f, -1f, 0f);
+                body.AngularMomentum = GameMath.Ps2Add(body.AngularMomentum, new Vector3(0f, -1f, 0f));
                 body.Flags |= RigidBody.MomentumDirty;
-                body.ApplyImpulse_289CC0(new Vector3(f.X * 0.5f, 0f, f.Z * 0.5f), local);
+                body.ApplyImpulse_289CC0(new Vector3(GameMath.Ps2Mul(f.X, 0.5f), 0f, GameMath.Ps2Mul(f.Z, 0.5f)), local);
                 SpinKickCooldown = 0.8f;
             }
-            f *= 1.4f;
+            f = GameMath.Ps2Mul(f, 1.4f);
         }
         body.AddForce_2918B0(f, local);
     }
@@ -206,11 +221,12 @@ public sealed partial class CharacterController
     {
         bool sphere = IsSphere(body);
         var c = Center_13F8C8();
-        var local = Vector3.Transform(c, body.Inverse);
+        // 2026-12-13
+        var local = GameMath.Transform3(body.Inverse, c);
         if (!sphere) body.AddForce_2918B0(new Vector3(0f, -30f, 0f), local);
-        else if (Velocity.Y - body.PointVelocityAt_289408(c).Y < 2f) body.AddForceAtPoint_289F08(new Vector3(0f, -30f, 0f), c);
+        else if (GameMath.Ps2Sub(Velocity.Y, body.PointVelocityAt_289408(c).Y) < 2f) body.AddForceAtPoint_289F08(new Vector3(0f, -30f, 0f), c);
         if (sphere || (Jump.Flags & 0x800000) == 0) return;
-        body.ApplyImpulse_289CC0(new Vector3(Velocity.X * 0.7f, Velocity.Y, Velocity.Z * 0.7f), local);
+        body.ApplyImpulse_289CC0(new Vector3(GameMath.Ps2Mul(Velocity.X, 0.7f), Velocity.Y, GameMath.Ps2Mul(Velocity.Z, 0.7f)), local);
         Jump.Flags &= ~0x800000u;
     }
 }

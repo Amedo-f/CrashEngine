@@ -112,7 +112,7 @@ public sealed class RollerBrawl : Vehicle
         Owner.Body5 = null;
         var body = new RigidBody { Radius = 0.5f };
         body.SetBoxInertia(1f, 1.3f, 1.3f, 1.3f);
-        body.InitFromTransform(Owner.GameMatrix);
+        body.MoveTo_28CE88(Owner.GameMatrix);
         body.CollisionMask = BodyMask;
         body.Flags2 &= ~RigidBody.SyncTransform;
         Owner.Body5 = body;
@@ -389,7 +389,7 @@ public sealed class RollerBrawl : Vehicle
         var q = GameMath.Slerp_187100(t * t * 3f - (t + t) * t * t, StopFrom, StopTo);
         var m = GameMath.QuatToMatrix_18E620(q);
         m.Translation = body.Position;
-        body.InitFromTransform(m);
+        body.MoveTo_28CE88(m);
         UpdateFrames();
         PlaceNodes();
         Timer += dt;

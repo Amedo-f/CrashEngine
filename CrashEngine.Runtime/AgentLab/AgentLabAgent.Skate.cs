@@ -53,7 +53,7 @@ public sealed partial class AgentLabAgent
         k.WasGrinding = k.Grinding;
         if (!k.InCutscene && World.PlayerCharacter?.Vehicle is Humiliskate board)
             k.Grinding = k.SurfaceIndex >= 0 && board.Grinding;
-        if (k.SurfaceIndex >= 0 || _channel158 < 0) return;
+        if (k.SurfaceIndex >= 0 || _channel158 == RuntimeSounds.NoInstanceSound) return; // 2026-12-11
         StopSound_23D4D8();
         k.Grinding = false;
         k.WasGrinding = false;
@@ -80,13 +80,13 @@ public sealed partial class AgentLabAgent
         volume = Clamp_18C2A0(volume, 0.05f, 1.5f);
         ushort id = k.SoundIds[slot];
         if (id == 0xFFFF || World.Sounds is not { } sounds) return;
-        if (_channel158 < 0)
+        if (_channel158 == RuntimeSounds.NoInstanceSound) // 2026-12-11
         {
-            _channel158 = sounds.PlayTracked(id, SoundPosition, volume, pitch, $"{Entity.Name} skate slot {slot} (0x1199D8)", 0, persistent: true);
+            _channel158 = (byte)sounds.PlayInstanceSoundById_1E54D8(volume, pitch, id, 0, SoundPosition, sounds.ReverbKey_22EA78?.Invoke() ?? 0, 0, $"{Entity.Name} skate slot {slot} (0x1199D8)");
             return;
         }
-        sounds.SetTracked_1E51C0(_channel158, null, pitch);
-        sounds.SetTracked_1E51C0(_channel158, volume, null);
+        sounds.SetInstanceSoundPitch_1E51C0(pitch, _channel158); // 2026-12-11
+        sounds.SetInstanceSoundVolume_1E5168(volume, _channel158);
     }
 
     internal void SkateLand_119C70(SkateController_121FD0 k, float impact)
@@ -111,7 +111,7 @@ public sealed partial class AgentLabAgent
         if (slot == 0xFFFF) return;
         ushort id = k.SoundIds[slot];
         if (id == 0xFFFF || World.Sounds is not { } sounds) return;
-        sounds.PlayAt(id, RootPoint(GamePosition), volume, pitch, $"{Entity.Name} skate slot {slot} ({fn})", SoundAlive);
+        sounds.PlayAt(id, SoundPlaceAt(GamePosition), volume, pitch, $"{Entity.Name} skate slot {slot} ({fn})", SoundAlive); // 2026-12-11
     }
 
     private void SetSkateIds_119F50(List<uint> a)

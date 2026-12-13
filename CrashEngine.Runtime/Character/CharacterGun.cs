@@ -108,8 +108,7 @@ public sealed class CharacterGun
     {
         if (Locks[LockKind_14A7C0()].TargetPoint_161DB8(out aim)) return true;
         if ((_c.Self as AgentLabAgent)?.AimSlot118_14A910() is not { } t) return false;
-        var (mn, mx) = t.TreeBox;
-        aim = (mx - mn) * 0.5f + mn;
+        aim = t.BoxMiddle(); // Amedo 2026-12-12
         return true;
     }
 

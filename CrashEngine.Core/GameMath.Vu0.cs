@@ -14,7 +14,7 @@ public static partial class GameMath
     private static readonly float Vu0SinD = BitConverter.UInt32BitsToSingle(0x421ED7B7);
     private static readonly float Vu0TwoPi = BitConverter.UInt32BitsToSingle(0x40C90FDA);
 
-    private static float VuMax(float a, float b) => a >= b ? a : b;
+    private static float VuMax(float a, float b) => Ps2Max(a, b); // Amedo 2026-12-13
     private static float VuAbs(float a) => BitConverter.UInt32BitsToSingle(BitConverter.SingleToUInt32Bits(a) & 0x7FFFFFFF);
 
     // 2026-12-10

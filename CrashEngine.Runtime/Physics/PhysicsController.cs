@@ -38,6 +38,8 @@ public sealed class PhysicsController
     public ulong Flags = 0xFFFFFFFFUL;
     public ulong State = 0x87801;
     public Vector3 GroundNormal = Vector3.UnitY;
+    public Vector3 ContactSum_50; // 2026-12-13
+    public float ContactCount_60; // 2026-12-13
     public float Ratio = 1f;
     public float Gravity;
     public float Damping = 1f;
@@ -59,7 +61,8 @@ public sealed class PhysicsController
     public bool Has(ulong bit) => (Flags & bit) != 0;
 
     public ChunkRigidBodies? Lists_D8; // Amedo
-    public int First_DC = 0xFFFF, Second_DE = 0xFF; // Amedo
+    public ushort First_DC = 0xFFFF; // Amedo 2026-12-12
+    public byte Second_DE = 0xFF; // Amedo 2026-12-12
     public object? Owner_94; // Amedo
 
     // Amedo

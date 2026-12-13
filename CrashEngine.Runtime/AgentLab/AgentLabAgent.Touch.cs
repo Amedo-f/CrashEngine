@@ -18,10 +18,9 @@ public sealed partial class AgentLabAgent
         | (ControllerType >= 0 ? 2u : 0u)
         | (Component5 is not null ? 0x20u : 0u)
         | (_hasLinkList ? 0x40u : 0u)
-        | (HasInputNode_17B130 ? 0x800u : 0u);
+        | (ControlsNode_17B130 ? 0x800u : 0u); // Amedo 2026-12-12
 
-    // Amedo
-    private bool HasInputNode_17B130 => ControllerType == 12 && (Instance.Source.ParamList3 is { Count: > 0 } p3 ? p3[0] : 6u) != 6u;
+    internal bool ControlsNode_17B130 { get; set; } // 2026-12-12
     public uint Motion10 { get; set; } = 3 | 0xFE000; // 2026-12-05
     public int LastHitType { get; private set; }
     public double LastHitTime { get; private set; } // 2026-12-09
@@ -147,62 +146,86 @@ public sealed partial class AgentLabAgent
         return m;
     }
 
-    public void HandleMessage(int type, AgentLabAgent? sender)
+    // Amedo 2026-12-10
+    internal uint PartBits_10
     {
-        if (ControllerType < 0) return;
-        if (World.AkuTouchBreak) type = GoldenTouch_116F38(type, sender); // Amedo 2026-10-04
-        bool shielded = OwnCharacter is { } shieldOwner ? (shieldOwner.MotionWord & 0x400) != 0 : (Motion10 & 0x400) != 0; // Amedo 2026-10-06
-        if ((AgentFlags & 0x8) != 0 && !shielded)
+        get => OwnCharacter is { } c ? (uint)c.MotionWord : Motion10;
+        set
         {
-            int slot = type switch
+            if (OwnCharacter is { } c) c.MotionWord = (int)value;
+            else Motion10 = value;
+        }
+    }
+
+    // 2026-12-10
+    public void Attacked_13E0A0(int kind, AgentLabAgent? sender)
+    {
+        if (ControllerType < 0) return; // Amedo
+        if (World.AkuTouchBreak) kind = GoldenTouch_116F38(kind, sender); // Amedo 2026-10-04
+        if ((AgentFlags & 0x8) != 0 && (PartBits_10 & 0x400) == 0)
+        {
+            int scriptEvent = AttackScriptEvent(kind);
+            bool hit = HitBy_1417A0(kind);
+            Trace($"message type {kind} -> slot {scriptEvent}{(hit ? "" : " (not affected)")}"); // Amedo
+            if (hit)
             {
-                4 => 5,
-                5 => 4,
-                6 or 10 => 6,
-                7 or 9 or 11 => 7,
-                8 or 12 => 8,
-                13 or 14 => 10,
-                _ => 3,
-            };
-            bool affected = Affected(type);
-            Trace($"message type {type} -> slot {slot}{(affected ? "" : " (not affected)")}");
-            if (affected)
-            {
-                LastHitType = type;
-                LastHitTime = World.Now; // Amedo 2026-10-01
-                TriggerEventSlot(slot, sender);
+                RecordAttack_2628E0(kind);
+                TriggerEventSlot(scriptEvent, sender);
             }
         }
-        uint harm = OwnCharacter is { } harmOwner ? (uint)harmOwner.MotionWord : Motion10; // Amedo 2026-11-28
-        if ((harm & 0x100) == 0) return;
-        if (!shielded) // Amedo 2026-10-06
+        uint bits = PartBits_10;
+        if ((bits & 0x100) == 0) return;
+        if ((bits & 0x400) != 0)
         {
-            LastHitType = type;
-            LastHitTime = World.Now; // Amedo 2026-10-01
-            if (type == 3 && sender?.OwnCharacter is { MotionState: 3 }) // Amedo 2026-09-29
-                HarmSender(sender);
+            HitBack_13E258(sender);
+            return;
         }
-        else HarmSender(sender);
+        RecordAttack_2628E0(kind);
+        if (sender?.OwnCharacter is { MotionState: 3 } && kind == 3) HitBack_13E258(sender);
     }
 
-    // Amedo 2026-09-28
-    private void HarmSender(AgentLabAgent? sender)
+    // 2026-12-10
+    private static int AttackScriptEvent(int kind) => kind switch
     {
-        if (sender is null) return; // Amedo
-        Trace(ReferenceEquals(sender, World.Player) ? "harms the player (0x13E258)" : $"harms {sender.Entity.Name} (0x13E258)");
-        sender.ReceiveDamage(0x400, 1, 0f, this, true); // Amedo
-    }
-
-    private bool Affected(int type) => type switch
-    {
-        3 => ((Motion10 >> 13) & 1) != 0,
-        4 => ((Motion10 >> 19) & 1) != 0,
-        5 => ((Motion10 >> 15) & 1) != 0,
-        6 => ((Motion10 >> 16) & 1) != 0,
-        7 or 9 => ((Motion10 >> 18) & 1) != 0,
-        8 => ((Motion10 >> 17) & 1) != 0,
-        _ => true,
+        4 => 5,
+        5 => 4,
+        6 or 10 => 6,
+        7 or 9 or 11 => 7,
+        8 or 12 => 8,
+        13 or 14 => 10,
+        _ => 3,
     };
+
+    // 2026-12-10
+    private bool HitBy_1417A0(int kind)
+    {
+        uint bits = PartBits_10;
+        return kind switch
+        {
+            3 => ((bits >> 13) & 1) != 0,
+            4 => ((bits >> 19) & 1) != 0,
+            5 => ((bits >> 15) & 1) != 0,
+            6 => ((bits >> 16) & 1) != 0,
+            7 or 9 => ((bits >> 18) & 1) != 0,
+            8 => ((bits >> 17) & 1) != 0,
+            _ => true,
+        };
+    }
+
+    // 2026-12-10
+    private void RecordAttack_2628E0(int kind)
+    {
+        LastHitType = kind & 0xFF;
+        LastHitTime = World.Now; // Amedo 2026-10-01
+    }
+
+    // 2026-12-10
+    private void HitBack_13E258(AgentLabAgent? target)
+    {
+        if (target is null) return;
+        Trace(ReferenceEquals(target, World.Player) ? "harms the player (0x13E258)" : $"harms {target.Entity.Name} (0x13E258)"); // Amedo
+        target.ReceiveDamage(0x400, 1, 0f, this, true); // Amedo
+    }
 
     // Amedo 2026-10-04
     private int GoldenTouch_116F38(int type, AgentLabAgent? sender)

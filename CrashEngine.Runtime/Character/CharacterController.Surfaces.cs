@@ -60,7 +60,7 @@ public sealed partial class CharacterController
             if (!CharacterCollision.PointInsidePlanes_2879A8(0f, r.Space_0, p, ref r.Outside_14)) continue; // 2026-12-08
             if ((r.Kind_10 & ContactKind.Triangle) == 0) // 2026-12-08
             {
-                if (Touch is not null && r.Instance_8 is { } owner) SendTouch(owner, 0f); // Amedo 2026-12-08
+                if (r.Instance_8 is { } owner) SendTouch_1320A8(owner, 0f); // Amedo 2026-12-08
                 continue;
             }
             var s = _world.SurfaceAt(others.Triangles_A00[index].Surface); // Amedo 2026-12-08

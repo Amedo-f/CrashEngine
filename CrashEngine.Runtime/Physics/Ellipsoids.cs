@@ -1,5 +1,6 @@
 using System.Numerics;
 using CrashEngine.Core;
+using static CrashEngine.Core.GameMath;
 
 namespace CrashEngine.Runtime.Physics;
 
@@ -16,39 +17,40 @@ public static class Ellipsoids
 
     public static bool Meet_2906D0(Matrix4x4 wa, Vector3 ea, Matrix4x4 wb, Vector3 eb, out Vector3 outA, out Vector3 outB)
     {
+        // 2026-12-13
         var e = Scratch;
         outA = Vector3.Zero;
         outB = Vector3.Zero;
-        var d = new Vector3(wb.M41 - wa.M41, wb.M42 - wa.M42, wb.M43 - wa.M43);
+        var d = new Vector3(Ps2Sub(wb.M41, wa.M41), Ps2Sub(wb.M42, wa.M42), Ps2Sub(wb.M43, wa.M43));
         S(e, 0x90, d.X); S(e, 0x94, d.Y); S(e, 0x98, d.Z); S(e, 0x9C, 1f);
         S(e, 0x00, ea.X); S(e, 0x04, ea.Y); S(e, 0x08, ea.Z);
         S(e, 0x30, eb.X); S(e, 0x34, eb.Y); S(e, 0x38, eb.Z);
         var (a0, _, _) = SortThree_18C778(e, 0x00);
         var (b0, _, b2) = SortThree_18C778(e, 0x30);
-        float dd = F(e, 0x90) * F(e, 0x90) + F(e, 0x94) * F(e, 0x94);
-        dd += F(e, 0x98) * F(e, 0x98);
-        float reach = F(e, 0x00 + 4 * a0) + F(e, 0x30 + 4 * b0);
-        if (!(dd <= reach * reach)) return false;
+        float dd = Ps2Add(Ps2Mul(F(e, 0x90), F(e, 0x90)), Ps2Mul(F(e, 0x94), F(e, 0x94)));
+        dd = Ps2Add(dd, Ps2Mul(F(e, 0x98), F(e, 0x98)));
+        float reach = Ps2Add(F(e, 0x00 + 4 * a0), F(e, 0x30 + 4 * b0));
+        if (!(dd <= Ps2Mul(reach, reach))) return false;
         S(e, 0x78, 1f);
         for (int i = 0; i < 3; i++)
         {
             float r = F(e, 4 * i);
-            S(e, 0x18 + 4 * i, r * r);
-            float inv = 1f / F(e, 4 * i);
-            float inv2 = inv * inv;
+            S(e, 0x18 + 4 * i, Ps2Mul(r, r));
+            float inv = Ps2Div(1f, F(e, 4 * i));
+            float inv2 = Ps2Mul(inv, inv);
             S(e, 0x0C + 4 * i, inv);
             S(e, 0x24 + 4 * i, inv2);
-            S(e, 0x78, F(e, 0x78) * inv2);
+            S(e, 0x78, Ps2Mul(F(e, 0x78), inv2));
         }
         S(e, 0x7C, 1f);
         for (int i = 0; i < 3; i++)
         {
             float r = F(e, 0x30 + 4 * i);
-            S(e, 0x48 + 4 * i, r * r);
-            float inv = 1f / F(e, 0x30 + 4 * i);
+            S(e, 0x48 + 4 * i, Ps2Mul(r, r));
+            float inv = Ps2Div(1f, F(e, 0x30 + 4 * i));
             S(e, 0x3C + 4 * i, inv);
-            S(e, 0x54 + 4 * i, inv * inv);
-            S(e, 0x7C, F(e, 0x7C) * F(e, 0x48 + 4 * i));
+            S(e, 0x54 + 4 * i, Ps2Mul(inv, inv));
+            S(e, 0x7C, Ps2Mul(F(e, 0x7C), F(e, 0x48 + 4 * i)));
         }
         Products_291CA8(e);
         Matrices_291D40(e, wa, wb);
@@ -57,21 +59,21 @@ public static class Ellipsoids
         for (int i = 0; i < 3; i++)
         {
             var row = Row(wa, i);
-            float dot = dir.X * row.X + dir.Y * row.Y;
-            dot += dir.Z * row.Z;
-            float k = F(e, 0x0C + 4 * i) * dot;
-            S(e, 0x90, F(e, 0x90) + row.X * k);
-            S(e, 0x94, F(e, 0x94) + row.Y * k);
-            S(e, 0x98, F(e, 0x98) + row.Z * k);
+            float dot = Ps2Add(Ps2Mul(dir.X, row.X), Ps2Mul(dir.Y, row.Y));
+            dot = Ps2Add(dot, Ps2Mul(dir.Z, row.Z));
+            float k = Ps2Mul(F(e, 0x0C + 4 * i), dot);
+            S(e, 0x90, Ps2Add(F(e, 0x90), Ps2Mul(row.X, k)));
+            S(e, 0x94, Ps2Add(F(e, 0x94), Ps2Mul(row.Y, k)));
+            S(e, 0x98, Ps2Add(F(e, 0x98), Ps2Mul(row.Z, k)));
         }
         float il = InverseLengthKeepingSquare_290FA8(e, 0x90, 0x80);
-        S(e, 0x90, F(e, 0x90) * il);
-        S(e, 0x94, F(e, 0x94) * il);
-        S(e, 0x98, F(e, 0x98) * il);
+        S(e, 0x90, Ps2Mul(F(e, 0x90), il));
+        S(e, 0x94, Ps2Mul(F(e, 0x94), il));
+        S(e, 0x98, Ps2Mul(F(e, 0x98), il));
         bool degenerate = !(0f < il);
         if (degenerate)
         {
-            S(e, 0x80, MathF.Min(F(e, 0x48 + 4 * b2), 1f) * Tiny);
+            S(e, 0x80, Ps2Mul(MathF.Min(F(e, 0x48 + 4 * b2), 1f), Tiny));
             S(e, 0x90, 0f); S(e, 0x94, 1f); S(e, 0x98, 0f);
         }
         return !Apart_290B50(e, ref outA, ref outB, wa, wb, degenerate);
@@ -104,10 +106,11 @@ public static class Ellipsoids
 
     private static float InverseLengthKeepingSquare_290FA8(float[] e, int v, int sq)
     {
-        float x = F(e, v) * F(e, v), y = F(e, v + 4) * F(e, v + 4), z = F(e, v + 8) * F(e, v + 8);
-        float s = x + y + z;
+        // 2026-12-13
+        float x = Ps2Mul(F(e, v), F(e, v)), y = Ps2Mul(F(e, v + 4), F(e, v + 4)), z = Ps2Mul(F(e, v + 8), F(e, v + 8));
+        float s = Ps2Add(Ps2Add(x, y), z);
         S(e, sq, s);
-        return Tiny < s ? 1f / MathF.Sqrt(s) : 0f;
+        return Tiny < s ? Ps2Div(1f, Ps2Sqrt(s)) : 0f;
     }
 
     private static void Products_291CA8(float[] e)
@@ -115,8 +118,8 @@ public static class Ellipsoids
         for (int i = 0; i < 3; i++)
         {
             int j = Next[i], k = Next[j];
-            S(e, 0x60 + 4 * i, F(e, 0x0C + 4 * j) * F(e, 0x0C + 4 * k));
-            S(e, 0x6C + 4 * i, F(e, 0x48 + 4 * j) * F(e, 0x48 + 4 * k));
+            S(e, 0x60 + 4 * i, Ps2Mul(F(e, 0x0C + 4 * j), F(e, 0x0C + 4 * k))); // 2026-12-13
+            S(e, 0x6C + 4 * i, Ps2Mul(F(e, 0x48 + 4 * j), F(e, 0x48 + 4 * k))); // 2026-12-13
         }
     }
 
@@ -125,28 +128,28 @@ public static class Ellipsoids
         for (int r = 0; r < 3; r++)
         {
             float k = r == 0 ? a.X : r == 1 ? a.Y : a.Z;
-            m[r * 4] = b.X * k; m[r * 4 + 1] = b.Y * k; m[r * 4 + 2] = b.Z * k; m[r * 4 + 3] = 0f;
+            m[r * 4] = Ps2Mul(b.X, k); m[r * 4 + 1] = Ps2Mul(b.Y, k); m[r * 4 + 2] = Ps2Mul(b.Z, k); m[r * 4 + 3] = 0f; // 2026-12-13
         }
         m[12] = 0f; m[13] = 0f; m[14] = 0f; m[15] = 1f;
     }
 
     private static void Scale_18CDA0(float[] m, float s)
     {
-        for (int i = 0; i < 12; i++) if ((i & 3) != 3) m[i] *= s;
+        for (int i = 0; i < 12; i++) if ((i & 3) != 3) m[i] = Ps2Mul(m[i], s); // 2026-12-13
     }
 
     private static void AddRotation_18CD00(float[] e, int dst, float[] m)
     {
         for (int r = 0; r < 3; r++)
             for (int c = 0; c < 3; c++)
-                S(e, dst + 16 * r + 4 * c, F(e, dst + 16 * r + 4 * c) + m[r * 4 + c]);
+                S(e, dst + 16 * r + 4 * c, Ps2Add(F(e, dst + 16 * r + 4 * c), m[r * 4 + c])); // 2026-12-13
     }
 
     private static void AddRotation_18CD00(float[] a, float[] m)
     {
         for (int r = 0; r < 3; r++)
             for (int c = 0; c < 3; c++)
-                a[r * 4 + c] += m[r * 4 + c];
+                a[r * 4 + c] = Ps2Add(a[r * 4 + c], m[r * 4 + c]); // 2026-12-13
     }
 
     private static void Transpose3_18BD80(float[] m)
@@ -158,6 +161,7 @@ public static class Ellipsoids
 
     private static void Matrices_291D40(float[] e, Matrix4x4 wa, Matrix4x4 wb)
     {
+        // 2026-12-13
         S(e, 0x140, 0f);
         S(e, 0xF0, 0f);
         for (int i = 0; i < 16; i++) { S(e, 0x100 + 4 * i, 0f); S(e, 0x150 + 4 * i, 0f); }
@@ -169,8 +173,8 @@ public static class Ellipsoids
             for (int j = 0; j < 3; j++)
             {
                 var bj = Row(wb, j);
-                float dot = ai.X * bj.X + ai.Y * bj.Y;
-                dot += ai.Z * bj.Z;
+                float dot = Ps2Add(Ps2Mul(ai.X, bj.X), Ps2Mul(ai.Y, bj.Y));
+                dot = Ps2Add(dot, Ps2Mul(ai.Z, bj.Z));
                 S(e, 0xB0 + 16 * i + 4 * j, dot);
             }
         }
@@ -181,15 +185,15 @@ public static class Ellipsoids
             {
                 OuterProduct_18CF98(O, ai, ai);
                 float pij = F(e, 0xB0 + 16 * i + 4 * j);
-                float k = F(e, 0x48 + 4 * j) * F(e, 0x24 + 4 * i);
-                float f12 = k * (pij * pij);
-                S(e, 0xF0, F(e, 0xF0) + f12);
+                float k = Ps2Mul(F(e, 0x48 + 4 * j), F(e, 0x24 + 4 * i));
+                float f12 = Ps2Mul(k, Ps2Mul(pij, pij));
+                S(e, 0xF0, Ps2Add(F(e, 0xF0), f12));
                 Array.Copy(O, T, 16);
                 Scale_18CDA0(T, f12);
                 AddRotation_18CD00(e, 0x100, T);
-                float q = F(e, 0x60 + 4 * i) * pij;
-                f12 = F(e, 0x6C + 4 * j) * (q * q);
-                S(e, 0x140, F(e, 0x140) + f12);
+                float q = Ps2Mul(F(e, 0x60 + 4 * i), pij);
+                f12 = Ps2Mul(F(e, 0x6C + 4 * j), Ps2Mul(q, q));
+                S(e, 0x140, Ps2Add(F(e, 0x140), f12));
                 Array.Copy(O, T, 16);
                 Scale_18CDA0(T, f12);
                 AddRotation_18CD00(e, 0x150, T);
@@ -201,17 +205,17 @@ public static class Ellipsoids
                     Array.Copy(O, U, 16);
                     Transpose3_18BD80(U);
                     AddRotation_18CD00(O, U);
-                    f12 = F(e, 0x30 + 4 * j) * F(e, 0x0C + 4 * i);
-                    f12 *= F(e, 0x0C + 4 * kk);
-                    f12 *= pij;
-                    f12 *= pkj;
+                    f12 = Ps2Mul(F(e, 0x30 + 4 * j), F(e, 0x0C + 4 * i));
+                    f12 = Ps2Mul(f12, F(e, 0x0C + 4 * kk));
+                    f12 = Ps2Mul(f12, pij);
+                    f12 = Ps2Mul(f12, pkj);
                     Array.Copy(O, U, 16);
                     Scale_18CDA0(U, f12);
                     AddRotation_18CD00(e, 0x100, U);
-                    f12 = F(e, 0x6C + 4 * j) * F(e, 0x60 + 4 * i);
-                    f12 *= F(e, 0x60 + 4 * kk);
-                    f12 *= pij;
-                    f12 *= pkj;
+                    f12 = Ps2Mul(F(e, 0x6C + 4 * j), F(e, 0x60 + 4 * i));
+                    f12 = Ps2Mul(f12, F(e, 0x60 + 4 * kk));
+                    f12 = Ps2Mul(f12, pij);
+                    f12 = Ps2Mul(f12, pkj);
                     Array.Copy(O, U, 16);
                     Scale_18CDA0(U, f12);
                     AddRotation_18CD00(e, 0x150, U);
@@ -238,30 +242,31 @@ public static class Ellipsoids
 
     private static float Value_2904E0(float[] e, float t)
     {
-        float u = 1f - t;
-        float ut = u * t, t2 = t * t, u2 = u * u;
-        float u3 = u2 * u;
-        float det = t2 * F(e, 0x7C);
+        // 2026-12-13
+        float u = Ps2Sub(1f, t);
+        float ut = Ps2Mul(u, t), t2 = Ps2Mul(t, t), u2 = Ps2Mul(u, u);
+        float u3 = Ps2Mul(u2, u);
+        float det = Ps2Mul(t2, F(e, 0x7C));
         var dir = new Vector3(F(e, 0x90), F(e, 0x94), F(e, 0x98));
-        det *= F(e, 0x78);
-        float c1 = ut * F(e, 0x140);
-        float c2 = u2 * F(e, 0xF0);
-        var a = dir * u2;
-        det += c1;
-        det += c2;
-        det *= t;
-        det += u3;
-        var s = TransformAt(e, 0x150, dir) * t2;
-        a += s;
+        det = Ps2Mul(det, F(e, 0x78));
+        float c1 = Ps2Mul(ut, F(e, 0x140));
+        float c2 = Ps2Mul(u2, F(e, 0xF0));
+        var a = Ps2Mul(dir, u2);
+        det = Ps2Add(det, c1);
+        det = Ps2Add(det, c2);
+        det = Ps2Mul(det, t);
+        det = Ps2Add(det, u3);
+        var s = Ps2Mul(TransformAt(e, 0x150, dir), t2);
+        a = Ps2Add(a, s);
         s = TransformAt(e, 0x100, dir);
-        float k = u / det;
-        s *= ut;
-        a -= s;
-        a *= k;
+        float k = Ps2Div(u, det);
+        s = Ps2Mul(s, ut);
+        a = Ps2Sub(a, s);
+        a = Ps2Mul(a, k);
         S(e, 0xA0, a.X); S(e, 0xA4, a.Y); S(e, 0xA8, a.Z);
-        float dot = a.X * dir.X + a.Y * dir.Y;
-        dot += a.Z * dir.Z;
-        return dot * t;
+        float dot = Ps2Add(Ps2Mul(a.X, dir.X), Ps2Mul(a.Y, dir.Y));
+        dot = Ps2Add(dot, Ps2Mul(a.Z, dir.Z));
+        return Ps2Mul(dot, t);
     }
 
     private static float NegValue_291C88(float[] e, float t) => -Value_2904E0(e, t);
@@ -274,8 +279,9 @@ public static class Ellipsoids
 
     private static bool Apart_290B50(float[] e, ref Vector3 outA, ref Vector3 outB, Matrix4x4 wa, Matrix4x4 wb, bool degenerate)
     {
+        // 2026-12-13
         float best = -1f, t = 0f, step = 0.07692308f, bestT = 0f;
-        t += step;
+        t = Ps2Add(t, step);
         for (int n = 0; ; )
         {
             float v = Value_2904E0(e, t);
@@ -283,56 +289,56 @@ public static class Ellipsoids
             {
                 best = v;
                 bestT = t;
-                if (1f < best * F(e, 0x80)) return true;
+                if (1f < Ps2Mul(best, F(e, 0x80))) return true;
             }
             else
             {
-                t -= step;
-                step *= -0.5f;
+                t = Ps2Sub(t, step);
+                step = Ps2Mul(step, -0.5f);
             }
             if (12 <= ++n) break;
-            t += step;
+            t = Ps2Add(t, step);
         }
         float fx = -best;
         float x = bestT;
         var target = new NegValue { E = e };
         GameMath.FindMinimum_18EC40(ref target, 16, 5e-05f, 5e-05f, 0f, 1f, ref x, ref fx, false);
         best = -fx;
-        float level = best * F(e, 0x80);
+        float level = Ps2Mul(best, F(e, 0x80));
         if (!(level <= 1f)) return true;
-        level -= level * 5e-05f;
+        level = Ps2Sub(level, Ps2Mul(level, 5e-05f));
         if (degenerate)
         {
-            float k = 1f / MathF.Sqrt(best);
-            var dir = new Vector3(F(e, 0x90) * k, F(e, 0x94) * k, F(e, 0x98) * k);
+            float k = Ps2Rsqrt(1f, best);
+            var dir = new Vector3(Ps2Mul(F(e, 0x90), k), Ps2Mul(F(e, 0x94), k), Ps2Mul(F(e, 0x98), k));
             outA = Vector3.Zero;
             for (int i = 0; i < 3; i++)
             {
                 var row = Row(wa, i);
-                float dot = dir.X * row.X + dir.Y * row.Y;
-                dot += dir.Z * row.Z;
-                float c = F(e, 4 * i) * dot;
-                outA += row * c;
+                float dot = Ps2Add(Ps2Mul(dir.X, row.X), Ps2Mul(dir.Y, row.Y));
+                dot = Ps2Add(dot, Ps2Mul(dir.Z, row.Z));
+                float c = Ps2Mul(F(e, 4 * i), dot);
+                outA = Ps2Add(outA, Ps2Mul(row, c));
             }
         }
         else
         {
-            float k = 1f / MathF.Sqrt(level);
-            var d = new Vector3(wb.M41 - wa.M41, wb.M42 - wa.M42, wb.M43 - wa.M43);
-            outA = d * k;
+            float k = Ps2Rsqrt(1f, level);
+            var d = new Vector3(Ps2Sub(wb.M41, wa.M41), Ps2Sub(wb.M42, wa.M42), Ps2Sub(wb.M43, wa.M43));
+            outA = Ps2Mul(d, k);
         }
         var a0 = new Vector3(F(e, 0xA0), F(e, 0xA4), F(e, 0xA8));
         outB = Vector3.Zero;
         for (int i = 0; i < 3; i++)
         {
             var row = Row(wa, i);
-            float dot = a0.X * row.X + a0.Y * row.Y;
-            dot += a0.Z * row.Z;
-            float c = F(e, 4 * i) * dot;
-            outB += row * c;
+            float dot = Ps2Add(Ps2Mul(a0.X, row.X), Ps2Mul(a0.Y, row.Y));
+            dot = Ps2Add(dot, Ps2Mul(a0.Z, row.Z));
+            float c = Ps2Mul(F(e, 4 * i), dot);
+            outB = Ps2Add(outB, Ps2Mul(row, c));
         }
-        float kb = 1f / MathF.Sqrt(best);
-        outB *= kb;
+        float kb = Ps2Rsqrt(1f, best);
+        outB = Ps2Mul(outB, kb);
         return false;
     }
 }

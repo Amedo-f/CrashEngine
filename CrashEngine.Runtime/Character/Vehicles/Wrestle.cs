@@ -137,7 +137,7 @@ public sealed class Wrestle : Vehicle
         Owner.Body5 = null;
         var body = new RigidBody { Radius = 0.5f };
         body.SetBoxInertia(1f, 1.3f, 1.3f, 1.3f);
-        body.InitFromTransform(Owner.GameMatrix);
+        body.MoveTo_28CE88(Owner.GameMatrix);
         body.CollisionMask = BodyMask;
         body.Flags2 &= ~RigidBody.SyncTransform;
         Owner.Body5 = body;
@@ -222,7 +222,7 @@ public sealed class Wrestle : Vehicle
         float s = t * (t * 3f) - (t + t) * t * t;
         var m = GameMath.QuatToMatrix_18E620(GameMath.Slerp_187100(s, PinFrom, PinTo));
         m.Translation = PinPosition;
-        Body!.InitFromTransform(m);
+        Body!.MoveTo_28CE88(m);
         UpdateFrames();
     }
 

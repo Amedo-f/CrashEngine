@@ -102,10 +102,10 @@ public sealed partial class CharacterCollision
     }
 
     // 2026-12-08
-    private static float VuMini(float a, float b) => a <= b ? a : b;
+    private static float VuMini(float a, float b) => GameMath.Ps2Min(a, b); // 2026-12-13
 
     // 2026-12-08
-    private static float VuMax(float a, float b) => a >= b ? a : b;
+    private static float VuMax(float a, float b) => GameMath.Ps2Max(a, b); // 2026-12-13
 
     // 2026-12-08
     private static Vector4 VuMini(in Vector4 a, in Vector4 b) => new(VuMini(a.X, b.X), VuMini(a.Y, b.Y), VuMini(a.Z, b.Z), VuMini(a.W, b.W));

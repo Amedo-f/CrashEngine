@@ -53,6 +53,18 @@ public static partial class GameMath
             Ps2Add(Ps2Add(Ps2Add(Ps2Mul(m.M13, v.X), Ps2Mul(m.M23, v.Y)), Ps2Mul(m.M33, v.Z)), m.M43),
             Ps2Add(Ps2Add(Ps2Add(Ps2Mul(m.M14, v.X), Ps2Mul(m.M24, v.Y)), Ps2Mul(m.M34, v.Z)), m.M44));
 
+    // 2026-12-13
+    public static Vector3 Rotate3(in Matrix4x4 m, in Vector3 v) =>
+        new(Ps2Add(Ps2Add(Ps2Mul(m.M11, v.X), Ps2Mul(m.M21, v.Y)), Ps2Mul(m.M31, v.Z)),
+            Ps2Add(Ps2Add(Ps2Mul(m.M12, v.X), Ps2Mul(m.M22, v.Y)), Ps2Mul(m.M32, v.Z)),
+            Ps2Add(Ps2Add(Ps2Mul(m.M13, v.X), Ps2Mul(m.M23, v.Y)), Ps2Mul(m.M33, v.Z)));
+
+    // 2026-12-13
+    public static Vector3 Transform3(in Matrix4x4 m, in Vector3 v) =>
+        new(Ps2Add(Ps2Add(Ps2Add(Ps2Mul(m.M11, v.X), Ps2Mul(m.M21, v.Y)), Ps2Mul(m.M31, v.Z)), m.M41),
+            Ps2Add(Ps2Add(Ps2Add(Ps2Mul(m.M12, v.X), Ps2Mul(m.M22, v.Y)), Ps2Mul(m.M32, v.Z)), m.M42),
+            Ps2Add(Ps2Add(Ps2Add(Ps2Mul(m.M13, v.X), Ps2Mul(m.M23, v.Y)), Ps2Mul(m.M33, v.Z)), m.M43));
+
     // 2026-12-06
     public static Vector4 TransformByRows_18E530(Matrix4x4 rows, Vector4 p) =>
         new(Ps2Add(Ps2Add(Ps2Add(Ps2Mul(rows.M11, p.X), Ps2Mul(rows.M21, p.Y)), Ps2Mul(rows.M31, p.Z)), Ps2Mul(rows.M41, p.W)),

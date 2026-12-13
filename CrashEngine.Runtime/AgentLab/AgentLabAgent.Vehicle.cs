@@ -88,18 +88,18 @@ public sealed partial class AgentLabAgent
     {
         switch (arg0 & 3)
         {
-            case 1: Motion10 |= 0x10000; break;
-            case 2: Motion10 &= ~0x10000u; break;
+            case 1: PartBits_10 |= 0x10000; break; // 2026-12-10
+            case 2: PartBits_10 &= ~0x10000u; break; // 2026-12-10
         }
         switch ((arg0 >> 4) & 3)
         {
-            case 1: Motion10 |= 0x40000; break;
-            case 2: Motion10 &= ~0x40000u; break;
+            case 1: PartBits_10 |= 0x40000; break; // 2026-12-10
+            case 2: PartBits_10 &= ~0x40000u; break; // 2026-12-10
         }
         switch ((arg0 >> 10) & 3)
         {
-            case 1: Motion10 |= 0xE000; break;
-            case 2: Motion10 &= ~0xE000u; break;
+            case 1: PartBits_10 |= 0xE000; break; // 2026-12-10
+            case 2: PartBits_10 &= ~0xE000u; break; // 2026-12-10
         }
     }
 

@@ -29,7 +29,7 @@ public sealed partial class AgentLabAgent
                         var (pmin, pmax) = h.Bounds(m);
                         if (!CollisionWorld.Overlap(omin, omax, pmin, pmax) || !ConvexHull.HullsTouch_200370(oh, om, h, m)) continue; // 2026-12-07
                         Trace($"hull hit {other.Entity.Name} part {i} (its part {j})");
-                        World.PostTouch_13E0A0(other, i == HullHitPart ? 6 : 3, this);
+                        World.PostTouch_13E0A0(other, i == HullHitPart ? 6 : 3, this, c.TouchClass_131ED0(other)); // 2026-12-10
                     }
                 }
             }

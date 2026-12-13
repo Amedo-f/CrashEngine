@@ -79,6 +79,10 @@ public sealed partial class CharacterCollision
         high = VuMax(VuMax(most.X, most.Y), VuMax(most.Z, most.W));
     }
 
+    // 2026-12-13
+    public static void SixteenGroupsRange_292DCC(ReadOnlySpan<Vector4> groups, in Vector4 axis, out float low, out float high) =>
+        GroupsRange_292D44(groups, 16, axis, out low, out high);
+
     // 2026-12-08
     public static void AddAxisPlanes_283880(PlaneSet space, Vector4[] planes, Span<Vector4> differences, int count, ReadOnlySpan<Vector4> axes, int axisCount)
     {

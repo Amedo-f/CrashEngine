@@ -1,5 +1,13 @@
 namespace CrashEngine.Runtime.Physics;
 
+// Amedo 2026-12-12
+public interface IRigidBodyCollider
+{
+    bool Collides(PhysicsController body);
+    void CollideWithInstances(PhysicsController body);
+    void CollideWithWorld(PhysicsController body);
+}
+
 // Amedo
 public sealed class ChunkRigidBodies
 {
@@ -15,7 +23,7 @@ public sealed class ChunkRigidBodies
     {
         if (FirstCount >= Capacity) return false;
         c.Lists_D8 ??= this;
-        c.First_DC = FirstCount;
+        c.First_DC = (ushort)FirstCount; // Amedo 2026-12-12
         First[FirstCount++] = c;
         return true;
     }
@@ -23,7 +31,7 @@ public sealed class ChunkRigidBodies
     // Amedo
     public bool TakeFirst_252488(PhysicsController c)
     {
-        int i = c.First_DC;
+        ushort i = c.First_DC; // Amedo 2026-12-12
         if (i == 0xFFFF) return false;
         var last = First[--FirstCount]!;
         First[i] = last;
@@ -37,7 +45,7 @@ public sealed class ChunkRigidBodies
     {
         if (SecondCount >= Capacity) return false;
         c.Lists_D8 ??= this;
-        c.Second_DE = SecondCount;
+        c.Second_DE = (byte)SecondCount; // Amedo 2026-12-12
         Second[SecondCount++] = c;
         return true;
     }
@@ -45,7 +53,7 @@ public sealed class ChunkRigidBodies
     // Amedo
     public bool TakeSecond_252610(PhysicsController c)
     {
-        int i = c.Second_DE;
+        byte i = c.Second_DE; // Amedo 2026-12-12
         if (i == 0xFF) return false;
         var last = Second[--SecondCount]!;
         Second[i] = last;
@@ -64,10 +72,24 @@ public sealed class ChunkRigidBodies
             c.Flags &= ~PhysicsController.InPairList;
         }
         for (int i = 0; i < SecondCount; i++) ForgetSecondIndex_253938(Second[i]!);
-        Array.Clear(First);
-        Array.Clear(Second);
+        SecondCount = 0; // Amedo 2026-12-12
         FirstCount = 0;
-        SecondCount = 0;
+    }
+
+    // 2026-12-12
+    public void Collide_242C58(IRigidBodyCollider collider)
+    {
+        for (int i = 0; i < FirstCount; i++)
+        {
+            var c = First[i];
+            if (c is null || !(c.PairType < 9) || !collider.Collides(c)) continue;
+            collider.CollideWithInstances(c);
+        }
+        for (int i = 0; i < SecondCount; i++)
+        {
+            var c = Second[i];
+            if (c is not null && collider.Collides(c)) collider.CollideWithWorld(c);
+        }
     }
 
     // Amedo

@@ -81,14 +81,14 @@ public sealed partial class AgentLabAgent
                 var (bmin, bmax) = other.Bounds(m);
                 if (!CollisionWorld.Overlap(amin, amax, bmin, bmax)) continue;
                 if (!ConvexHull.HullsContact_282778(hull, body.World, other, m, out var push, out var contact)) continue;
-                var normal = push * GameMath.InverseLength(push);
+                var normal = GameMath.Ps2Mul(push, GameMath.InverseLength(push)); // 2026-12-13
                 if (!ReferenceEquals(target, body.IgnoredContact))
                 {
                     body.Decelerate(body.Decel, 1f);
-                    var local = Vector3.Transform(contact, body.Inverse);
+                    var local = GameMath.Transform3(body.Inverse, contact); // 2026-12-13
                     var surface = target is AgentLabAgent t && world is not null && t.HullCount_1F04B8() > 0 ? world.SurfaceAt(t.HullSurfaceIndex_1F07D8(j)) : world?.SurfaceAt(0) ?? default;
                     bool respond = target is AgentLabAgent agent ? Response_28C738(body, agent, local, -normal, surface) : SceneryResponse(body, local, -normal, surface);
-                    if (respond) body.CorrectInstance_28D330(-push);
+                    if (respond) body.PushOut_28D330(-push, true); // 2026-12-13
                 }
                 body.Flags |= RigidBody.TouchB;
                 if (target is AgentLabAgent a2) body.InstanceContact?.Invoke(a2, j);
@@ -126,15 +126,18 @@ public sealed partial class AgentLabAgent
         for (int i = 0; i < ha.Count; i++)
             for (int j = 0; j < hb.Count; j++)
             {
+                ownerA.PlaceBody(a.World, (a.Flags2 & RigidBody.PositionOnly) != 0); // 2026-12-13
+                ownerB.PlaceBody(b.World, (b.Flags2 & RigidBody.PositionOnly) == 0); // 2026-12-13
                 var (amin, amax) = ha[i].Bounds(a.World);
                 var (bmin, bmax) = hb[j].Bounds(b.World);
                 if (!CollisionWorld.Overlap(amin, amax, bmin, bmax)) continue;
                 if (!ConvexHull.HullsContact_282778(ha[i], a.World, hb[j], b.World, out var push, out var contact)) continue;
-                var n = push * GameMath.InverseLength(push);
+                var n = GameMath.Ps2Mul(push, GameMath.InverseLength(push)); // 2026-12-13
+                push = -push; // 2026-12-13
                 a.Decelerate(a.Decel, 1f);
                 b.Decelerate(b.Decel, 1f);
-                a.CorrectCapped_28D450(-push);
-                b.CorrectCapped_28D450(push * 0.50005f);
+                a.CorrectCapped_28D450(push);
+                b.CorrectCapped_28D450(-GameMath.Ps2Mul(push, 0.50005f)); // 2026-12-13
                 BodyResponse_28BE10(a, ownerA, contact, n, b, ownerB);
                 a.Flags |= RigidBody.TouchB;
                 a.InstanceContact?.Invoke(ownerB, j);
@@ -182,7 +185,7 @@ public sealed partial class AgentLabAgent
             {
                 body.Decelerate(body.Decel, 1f);
                 var surface = target.HullCount_1F04B8() > 0 ? world.SurfaceAt(target.HullSurfaceIndex_1F07D8(i)) : world.SurfaceAt(0); // Amedo
-                if (Response_28C738(body, target, contact, normal, surface)) body.CorrectInstance_28D330(push);
+                if (Response_28C738(body, target, contact, normal, surface)) body.PushOut_28D330(push, true); // 2026-12-13
             }
             body.Flags |= RigidBody.TouchB;
             body.InstanceContact?.Invoke(target, i);
@@ -203,7 +206,7 @@ public sealed partial class AgentLabAgent
             if (!ReferenceEquals(target, body.IgnoredContact))
             {
                 body.Decelerate(body.Decel, 1f);
-                if (SceneryResponse_28C738(body, target, contact, normal)) body.CorrectInstance_28D330(push);
+                if (SceneryResponse_28C738(body, target, contact, normal)) body.PushOut_28D330(push, true); // 2026-12-13
             }
             body.Flags |= RigidBody.TouchB;
             body.InstanceContact?.Invoke(target, i);
@@ -217,12 +220,12 @@ public sealed partial class AgentLabAgent
     private bool SceneryResponse_28C738(RigidBody body, DynamicSceneryInstance target, Vector3 contact, Vector3 normal)
     {
         var (prev, cur, dt) = target.MotionFrames_192360();
-        var point = Vector3.Transform(contact, body.World);
+        var point = GameMath.Transform3(body.World, contact); // 2026-12-13
         var (surfaceVelocity, surfaceSpin) = SurfaceMotion_28B020(dt, prev, cur, point);
         var n = -normal;
-        var local = Vector3.Transform(point, body.Inverse);
+        var local = GameMath.Transform3(body.Inverse, point); // 2026-12-13
         float j = body.ImpulseMagnitude_28AE38(local, surfaceVelocity, n, body.Bounce, body.BounceK);
-        var impulse = n * -j;
+        var impulse = GameMath.Ps2Mul(n, -j); // 2026-12-13
         BodyOwnerHit_23CD00(target, body.Velocity, -impulse);
         if ((AgentFlags & 0x8000) != 0) BodyHit_23D1E0(null, point, impulse);
         body.Flags2 &= ~RigidBody.ContactThisStep;
@@ -234,10 +237,10 @@ public sealed partial class AgentLabAgent
     {
         if (target.HasMotionComponent) return MovingResponse_28C738(body, target, contact, normal); // Amedo 2026-10-01
         float j = body.ImpulseMagnitude(contact, normal, body.Bounce, body.BounceK);
-        var impulse = normal * j;
+        var impulse = GameMath.Ps2Mul(normal, j); // 2026-12-13
         var reaction = -impulse;
-        var point = Vector3.Transform(contact, body.World);
-        bool respond = target.BodyHit_23D1E0(this, point, reaction * body.ContactScale);
+        var point = GameMath.Transform3(body.World, contact); // 2026-12-13
+        bool respond = target.BodyHit_23D1E0(this, point, GameMath.Ps2Mul(reaction, body.ContactScale)); // 2026-12-13
         BodyOwnerHit_23CD00(target, body.Velocity, reaction);
         if ((AgentFlags & 0x8000) != 0) BodyHit_23D1E0(target, point, impulse);
         body.Flags2 &= ~RigidBody.ContactThisStep;
@@ -259,57 +262,58 @@ public sealed partial class AgentLabAgent
         if (!asleep && b.Order < a.Order) return;
         if (a.IsEllipsoid || b.IsEllipsoid)
         {
-            CollideEllipsoids_28E218(a, other, b); // Amedo
+            bool meet = CollideEllipsoids_28E218(a, this, b, other); // Amedo
+            if (Tracing) Trace($"ellipsoid pair with {other.Entity.Name}: {(meet ? "meet" : "apart")}");
             return;
         }
-        SphereSphere_28DF40(a, other, b);
+        SphereSphere_28DF40(a, this, b, other);
     }
 
     // Amedo
-    private bool CollideEllipsoids_28E218(RigidBody a, AgentLabAgent other, RigidBody b)
+    private static bool CollideEllipsoids_28E218(RigidBody a, AgentLabAgent ownerA, RigidBody b, AgentLabAgent ownerB) // 2026-12-13
     {
-        var ea = new Vector3(a.Radius * a.Ellipsoid.X, a.Radius * a.Ellipsoid.Y, a.Radius * a.Ellipsoid.Z);
-        var eb = new Vector3(b.Radius * b.Ellipsoid.X, b.Radius * b.Ellipsoid.Y, b.Radius * b.Ellipsoid.Z);
+        var ea = GameMath.Ps2Mul(a.Ellipsoid, a.Radius); // 2026-12-13
+        var eb = GameMath.Ps2Mul(b.Ellipsoid, b.Radius); // 2026-12-13
         bool meet = Ellipsoids.Meet_2906D0(a.World, ea, b.World, eb, out var offset, out _);
-        Trace($"ellipsoid pair with {other.Entity.Name}: {(meet ? $"meet, offset {offset}" : "apart")}");
         if (!meet) return false;
-        var touch = a.Position + offset;
-        var push = -(touch - b.Position);
-        var back = -(push * 0.50005f);
+        // 2026-12-13
+        var push = -GameMath.Ps2Sub(GameMath.Ps2Add(a.Position, offset), b.Position);
+        var back = -GameMath.Ps2Mul(push, 0.50005f);
         a.CorrectCapped_28D450(push);
         b.CorrectCapped_28D450(back);
-        var point = (a.Position + b.Position) * 0.5f;
-        var n = push * GameMath.InverseLength(push);
+        var point = GameMath.Ps2Mul(GameMath.Ps2Add(a.Position, b.Position), 0.5f);
+        var n = GameMath.Ps2Mul(push, GameMath.InverseLength(push));
         a.Decelerate(a.Decel, 1f);
         b.Decelerate(b.Decel, 1f);
-        BodyResponse_28BE10(a, this, point, -n, b, other);
+        BodyResponse_28BE10(a, ownerA, point, -n, b, ownerB);
         a.Flags |= RigidBody.TouchB;
-        a.InstanceContact?.Invoke(other, 0);
+        a.InstanceContact?.Invoke(ownerB, 0);
         b.Flags |= RigidBody.TouchB;
-        b.InstanceContact?.Invoke(this, 0);
+        b.InstanceContact?.Invoke(ownerA, 0);
         return true;
     }
 
     // Amedo 2026-10-01
-    private bool SphereSphere_28DF40(RigidBody a, AgentLabAgent other, RigidBody b)
+    private static bool SphereSphere_28DF40(RigidBody a, AgentLabAgent ownerA, RigidBody b, AgentLabAgent ownerB) // 2026-12-13
     {
+        // 2026-12-13
         var pa = a.Position;
         var pb = b.Position;
-        var d = pa - pb;
-        float depth = a.Radius + b.Radius - GameMath.Length(d);
+        var d = GameMath.Ps2Sub(pa, pb);
+        float depth = GameMath.Ps2Sub(GameMath.Ps2Add(a.Radius, b.Radius), GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(d)));
         if (!(0f < depth)) return false;
-        var point = pa + (pb - pa) * a.Radius;
-        var n = d * GameMath.InverseLength(d);
-        var push = n * depth;
+        var point = GameMath.Ps2Add(pa, GameMath.Ps2Mul(GameMath.Ps2Sub(pb, pa), a.Radius));
+        var n = GameMath.Ps2Mul(d, GameMath.InverseLength(d));
+        var push = GameMath.Ps2Mul(n, depth);
         a.CorrectCapped_28D450(push);
-        b.CorrectCapped_28D450(-(push * 0.50005f));
+        b.CorrectCapped_28D450(-GameMath.Ps2Mul(push, 0.50005f));
         a.Decelerate(a.Decel, 1f);
         b.Decelerate(b.Decel, 1f);
-        BodyResponse_28BE10(a, this, point, -n, b, other);
+        BodyResponse_28BE10(a, ownerA, point, -n, b, ownerB);
         a.Flags |= RigidBody.TouchB;
-        a.InstanceContact?.Invoke(other, 0);
+        a.InstanceContact?.Invoke(ownerB, 0);
         b.Flags |= RigidBody.TouchB;
-        b.InstanceContact?.Invoke(this, 0);
+        b.InstanceContact?.Invoke(ownerA, 0);
         return true;
     }
 
@@ -323,8 +327,8 @@ public sealed partial class AgentLabAgent
             a.Decelerate(a.Decel, 1f);
             b.Decelerate(b.Decel, 1f);
             a.CorrectCapped_28D450(push);
-            b.CorrectCapped_28D450(-(push * 0.50005f));
-            var point = Vector3.Transform(contact, a.World);
+            b.CorrectCapped_28D450(-GameMath.Ps2Mul(push, 0.50005f)); // 2026-12-13
+            var point = GameMath.Transform3(a.World, contact); // 2026-12-13
             BodyResponse_28BE10(a, ownerA, point, -normal, b, ownerB);
             a.Flags |= RigidBody.TouchB;
             a.InstanceContact?.Invoke(ownerB, i);
@@ -338,50 +342,43 @@ public sealed partial class AgentLabAgent
     // Amedo 2026-10-01
     private static void BodyResponse_28BE10(RigidBody a, AgentLabAgent ownerA, Vector3 point, Vector3 n, RigidBody b, AgentLabAgent ownerB)
     {
-        float e = a.Bounce * b.Bounce;
+        // 2026-12-13
+        float e = GameMath.Ps2Mul(a.Bounce, b.Bounce);
         float grip = MathF.Min(b.Grip, a.Grip);
-        var la = Vector3.Transform(point, a.Inverse);
-        var lb = Vector3.Transform(point, b.Inverse);
-        float j = PairImpulse_28AB68(e, a.BounceK, a, la, b, lb, n);
-        var impulse = n * -j;
+        var la = GameMath.Transform3(a.Inverse, point);
+        var lb = GameMath.Transform3(b.Inverse, point);
+        float j = a.PairImpulse_28AB68(e, a.BounceK, la, b, lb, n);
+        var impulse = GameMath.Ps2Mul(n, -j);
         a.ApplyImpulse_289CC0(impulse, la);
         if ((ownerA.AgentFlags & 0x8000) != 0) ownerA.BodyHit_23D1E0(ownerB, point, impulse);
         if ((ownerB.AgentFlags & 0x8000) != 0) ownerB.BodyHit_23D1E0(ownerA, point, -impulse);
-        float limit = j * grip;
         b.ApplyImpulse_289CC0(-impulse, lb);
-        var slide = a.PointVelocity(la) - b.PointVelocity(lb);
-        slide -= n * GameMath.Dot(slide, n);
-        var dir = slide * GameMath.InverseLength(slide);
-        var friction = dir * -PairImpulse_28AB68(0f, 0f, a, la, b, lb, dir);
-        if (limit < GameMath.Length(friction)) friction = friction * GameMath.InverseLength(friction) * limit;
+        float limit = GameMath.Ps2Mul(j, grip);
+        var slide = GameMath.Ps2Sub(a.PointVelocity(la), b.PointVelocity(lb));
+        slide = GameMath.Ps2Sub(slide, GameMath.Ps2Mul(n, GameMath.Ps2Dot(slide, n)));
+        slide = GameMath.Ps2Mul(slide, GameMath.InverseLength(slide));
+        var friction = GameMath.Ps2Mul(slide, -a.PairImpulse_28AB68(0f, 0f, la, b, lb, slide));
+        if (limit < GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(friction)))
+        {
+            float scale = GameMath.InverseLength(friction);
+            friction = new Vector3(GameMath.Ps2Mul(GameMath.Ps2Mul(friction.X, scale), limit), GameMath.Ps2Mul(GameMath.Ps2Mul(friction.Y, scale), limit), GameMath.Ps2Mul(GameMath.Ps2Mul(friction.Z, scale), limit));
+        }
         a.ApplyImpulse_289CC0(friction, la);
         b.ApplyImpulse_289CC0(-friction, lb);
-    }
-
-    // Amedo 2026-10-01
-    private static float PairImpulse_28AB68(float e, float k, RigidBody a, in Vector3 la, RigidBody b, in Vector3 lb, in Vector3 n)
-    {
-        a.UpdateDerived();
-        var va = a.PointVelocity(la);
-        var vb = b.PointVelocity(lb);
-        float vn = GameMath.Dot(vb - va, n);
-        if (0f < vn) return 0f;
-        if (k != 0f) e *= vn * vn / (vn * vn + k);
-        return -(e + 1f) * vn / (a.EffectiveMass(la, n) + b.EffectiveMass(lb, n));
     }
 
     // Amedo 2026-10-01
     private bool MovingResponse_28C738(RigidBody body, AgentLabAgent target, Vector3 contact, Vector3 normal)
     {
         var (prev, cur, dt) = target.MotionFrames_192360();
-        var point = Vector3.Transform(contact, body.World);
+        var point = GameMath.Transform3(body.World, contact); // 2026-12-13
         var (surfaceVelocity, surfaceSpin) = SurfaceMotion_28B020(dt, prev, cur, point);
         var n = -normal;
-        var local = Vector3.Transform(point, body.Inverse);
+        var local = GameMath.Transform3(body.Inverse, point); // 2026-12-13
         float j = body.ImpulseMagnitude_28AE38(local, surfaceVelocity, n, body.Bounce, body.BounceK);
-        var impulse = n * -j;
+        var impulse = GameMath.Ps2Mul(n, -j); // 2026-12-13
         var reaction = -impulse;
-        bool respond = target.BodyHit_23D1E0(this, point, reaction * body.ContactScale);
+        bool respond = target.BodyHit_23D1E0(this, point, GameMath.Ps2Mul(reaction, body.ContactScale)); // 2026-12-13
         BodyOwnerHit_23CD00(target, body.Velocity, reaction);
         if ((AgentFlags & 0x8000) != 0) BodyHit_23D1E0(target, point, impulse);
         body.Flags2 &= ~RigidBody.ContactThisStep;
@@ -393,11 +390,16 @@ public sealed partial class AgentLabAgent
     // Amedo 2026-10-01
     private static (Vector3 Velocity, Vector3 Spin) SurfaceMotion_28B020(float dt, Matrix4x4 prev, Matrix4x4 cur, Vector3 point)
     {
-        var onSurface = Vector3.Transform(point, GameMath.RigidInverse_18E808(cur));
-        var velocity = (point - Vector3.Transform(onSurface, prev)) * (1f / dt);
-        var q = GameMath.MatrixToQuat_186900(cur * GameMath.RigidInverse_18E808(prev));
+        // 2026-12-13
+        var onSurface = GameMath.Transform3(GameMath.RigidInverse_18E808(cur), point);
+        var moved = GameMath.Transform3(prev, onSurface);
+        float rate = GameMath.Ps2Div(1f, dt);
+        var velocity = new Vector3(GameMath.Ps2Mul(rate, GameMath.Ps2Sub(point.X, moved.X)), GameMath.Ps2Mul(rate, GameMath.Ps2Sub(point.Y, moved.Y)), GameMath.Ps2Mul(rate, GameMath.Ps2Sub(point.Z, moved.Z)));
+        var q = GameMath.MatrixToQuat_186900(GameMath.Mul_18E5A0(cur, GameMath.RigidInverse_18E808(prev)));
         int angle = GameMath.AxisAngle_186B50(ref q, out var axis);
-        return (velocity, axis * (angle * 9.58738e-05f * (1f / -dt)));
+        float radians = GameMath.Ps2Mul(angle, 9.58738e-05f);
+        float backRate = GameMath.Ps2Div(1f, -dt);
+        return (velocity, GameMath.Ps2Mul(GameMath.Ps2Mul(axis, radians), backRate));
     }
 
     internal bool BodyHit_23D1E0(AgentLabAgent? sender, Vector3 point, Vector3 force)

@@ -1,5 +1,6 @@
 using System.Numerics;
 using CrashEngine.Core;
+using static CrashEngine.Core.GameMath;
 
 namespace CrashEngine.Runtime.Physics;
 
@@ -67,7 +68,7 @@ public sealed class RigidBody
     public bool IsEllipsoid;
     public bool IsBox; // Amedo 2026-09-27
     public List<ConvexHull>? Hulls;
-    public RigidConstraint? Constraint; // Amedo 2026-09-29
+    public readonly RigidConstraint Constraint_220; // 2026-12-13
     public Func<List<ConvexHull>?>? BuildHulls;
     public Action<CollisionWorld.Triangle>? Contact; // Amedo 2026-09-29
     public Action<CollisionWorld.Surface>? SurfaceEvent; // Amedo 2026-09-30
@@ -89,112 +90,157 @@ public sealed class RigidBody
 
     public RigidBody()
     {
+        Constraint_220 = new RigidConstraint { Body_B0 = this }; // 2026-12-13
         SetBoxInertia(1f, 1.5f, 1.5f, 1.5f); // Amedo
+    }
+
+    // 2026-12-13
+    public void ApplyConstraint_288F58()
+    {
+        var c = Constraint_220;
+        var position = new Vector4(World.M41, World.M42, World.M43, World.M44);
+        c.ConstrainPosition_288430(ref position);
+        World.M41 = position.X; World.M42 = position.Y; World.M43 = position.Z; World.M44 = position.W;
+        var momentum = new Vector4(Momentum, 1f);
+        c.ConstrainVelocity_2885B0(ref momentum);
+        Momentum = new Vector3(momentum.X, momentum.Y, momentum.Z);
+        var velocity = new Vector4(Velocity, 1f);
+        c.ConstrainVelocity_2885B0(ref velocity);
+        Velocity = new Vector3(velocity.X, velocity.Y, velocity.Z);
+        c.ConstrainRotation_2886F8(ref Orientation);
+        if ((c.Flags_0 & RigidConstraint.Hinge) != 0)
+        {
+            var axis = c.Axis_20;
+            float along = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(AngularMomentum.X, axis.X), GameMath.Ps2Mul(AngularMomentum.Y, axis.Y)), GameMath.Ps2Mul(AngularMomentum.Z, axis.Z));
+            AngularMomentum = new Vector3(GameMath.Ps2Mul(axis.X, along), GameMath.Ps2Mul(axis.Y, along), GameMath.Ps2Mul(axis.Z, along));
+        }
+        if ((c.Flags_0 & RigidConstraint.Hinge) != 0)
+        {
+            var axis = c.Axis_20;
+            float along = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(Spin.X, axis.X), GameMath.Ps2Mul(Spin.Y, axis.Y)), GameMath.Ps2Mul(Spin.Z, axis.Z));
+            Spin = new Vector3(GameMath.Ps2Mul(axis.X, along), GameMath.Ps2Mul(axis.Y, along), GameMath.Ps2Mul(axis.Z, along));
+        }
     }
 
     public void SetBoxInertia(float mass, float ex, float ey, float ez)
     {
+        // 2026-12-13
         const float third = 0.33333334f;
-        float a = ey * third, b = ez * third, c = ex * third;
-        float hi = a < b ? b : a;
-        if (hi < ex) hi = ex;
-        float mid = c < b ? b : c;
-        if (mid < ey) mid = ey;
-        float lo = c < a ? a : c;
-        if (lo < ez) lo = ez;
-        lo *= lo; mid *= mid; hi *= hi;
+        float thirdY = Ps2Mul(ey, third), thirdZ = Ps2Mul(ez, third), thirdX = Ps2Mul(ex, third);
+        float sizeX = thirdY;
+        if (sizeX < thirdZ) sizeX = thirdZ;
+        if (sizeX < ex) sizeX = ex;
+        float sizeY = thirdX;
+        if (sizeY < thirdZ) sizeY = thirdZ;
+        if (sizeY < ey) sizeY = ey;
+        float sizeZ = thirdX;
+        if (sizeZ < thirdY) sizeZ = thirdY;
+        if (sizeZ < ez) sizeZ = ez;
+        float zz = Ps2Mul(sizeZ, sizeZ);
+        float yy = Ps2Mul(sizeY, sizeY);
         Mass = mass;
-        InvMass = 1f / mass;
-        float k = mass * 0.083333336f;
-        Inertia = new Vector3(k * (mid + lo), k * (hi + lo), k * (hi + mid));
-        InvInertia = new Vector3(1f / Inertia.X, 1f / Inertia.Y, 1f / Inertia.Z);
+        InvMass = Ps2Div(1f, mass);
+        float xx = Ps2Mul(sizeX, sizeX);
+        float share = Ps2Mul(mass, 0.083333336f);
+        Inertia = new Vector3(Ps2Mul(share, Ps2Add(yy, zz)), Ps2Mul(share, Ps2Add(xx, zz)), Ps2Mul(share, Ps2Add(xx, yy)));
+        InvInertia = new Vector3(Ps2Div(1f, Inertia.X), Ps2Div(1f, Inertia.Y), Ps2Div(1f, Inertia.Z));
         InvInertiaRest = InvInertia;
         UpdateDerived();
     }
 
-    public void InitFromTransform(Matrix4x4 scene)
+    public void MoveTo_28CE88(Matrix4x4 scene, (Matrix4x4 Prev, Matrix4x4 Cur, float Dt)? motion = null)
     {
-        var com = Vector3.TransformNormal(ComOffset, scene) + scene.Translation;
-        var rotation = Matrix4x4.Transpose(new Matrix4x4(scene.M11, scene.M12, scene.M13, 0f,
-                                                          scene.M21, scene.M22, scene.M23, 0f,
-                                                          scene.M31, scene.M32, scene.M33, 0f,
-                                                          0f, 0f, 0f, 1f));
-        Orientation = Quaternion.CreateFromRotationMatrix(rotation);
-        World.M41 = com.X; World.M42 = com.Y; World.M43 = com.Z;
+        // 2026-12-13
+        var center = Rotate3(scene, ComOffset);
+        World.M41 = Ps2Add(scene.M41, center.X); World.M42 = Ps2Add(scene.M42, center.Y); World.M43 = Ps2Add(scene.M43, center.Z); World.M44 = scene.M44;
+        Orientation = MatrixToQuat_186900(Transpose3(scene));
         Flags |= MomentumDirty | OrientationDirty;
+        if (motion is not { } m) return;
+        float rate = Ps2Div(1f, m.Dt);
+        Velocity = new Vector3(Ps2Mul(Ps2Sub(m.Cur.M41, m.Prev.M41), rate), Ps2Mul(Ps2Sub(m.Cur.M42, m.Prev.M42), rate), Ps2Mul(Ps2Sub(m.Cur.M43, m.Prev.M43), rate));
+        Flags &= ~MomentumDirty;
+        Momentum = Ps2Mul(Velocity, Mass);
+        UpdateDerived();
+        var q = MatrixToQuat_186900(Mul_18E5A0(RigidInverse_18E808(m.Prev), m.Cur));
+        int angle = AxisAngle_186B50(ref q, out var axis);
+        float radians = Ps2Mul(angle, 9.58738e-05f);
+        SetSpin_289528(Ps2Mul(Ps2Mul(axis, radians), Ps2Div(1f, -m.Dt)));
     }
 
     // 2026-12-04
     public void SetMatrix_291460(Matrix4x4 m)
     {
-        var rotation = Matrix4x4.Transpose(new Matrix4x4(m.M11, m.M12, m.M13, 0f,
-                                                          m.M21, m.M22, m.M23, 0f,
-                                                          m.M31, m.M32, m.M33, 0f,
-                                                          0f, 0f, 0f, 1f));
-        Orientation = Quaternion.CreateFromRotationMatrix(rotation);
-        World.M41 = m.M41; World.M42 = m.M42; World.M43 = m.M43;
+        World.M41 = m.M41; World.M42 = m.M42; World.M43 = m.M43; World.M44 = m.M44; // 2026-12-13
+        Orientation = MatrixToQuat_186900(Transpose3(m)); // 2026-12-13
         Flags |= MomentumDirty | OrientationDirty;
     }
 
     public void UpdateDerived()
     {
+        // 2026-12-13
         if ((Flags & MomentumDirty) != 0)
         {
-            Velocity = Momentum * InvMass;
-            if (MaxSpeed * MaxSpeed < GameMath.LengthSquared(Velocity))
+            Velocity = Ps2Mul(Momentum, InvMass);
+            if (Ps2Mul(MaxSpeed, MaxSpeed) < LengthSquared_18AE00(Velocity))
             {
-                Velocity = Velocity * GameMath.InverseLength(Velocity) * MaxSpeed;
-                Momentum = Velocity * Mass;
+                float inverse = InverseLength(Velocity);
+                Velocity = Ps2Mul(Velocity, inverse);
+                Velocity = Ps2Mul(Velocity, MaxSpeed);
+                Momentum = Ps2Mul(Velocity, Mass);
             }
             Flags &= ~MomentumDirty;
         }
         if ((Flags & OrientationDirty) == 0) return;
-        Constraint?.Apply_288F58(this); // Amedo 2026-09-29
-        var position = Position;
-        var r = Matrix4x4.Transpose(Matrix4x4.CreateFromQuaternion(Orientation));
-        World = r;
-        World.M41 = position.X; World.M42 = position.Y; World.M43 = position.Z;
-        Matrix4x4.Invert(World, out Inverse);
+        ApplyConstraint_288F58();
+        var turn = QuatToMatrix_18E620(Orientation);
+        turn.M41 = 0f; turn.M42 = 0f; turn.M43 = 0f; turn.M44 = 1f;
+        turn = RigidInverse_18E808(turn);
+        World.M11 = turn.M11; World.M12 = turn.M12; World.M13 = turn.M13; World.M14 = turn.M14;
+        World.M21 = turn.M21; World.M22 = turn.M22; World.M23 = turn.M23; World.M24 = turn.M24;
+        World.M31 = turn.M31; World.M32 = turn.M32; World.M33 = turn.M33; World.M34 = turn.M34;
+        Inverse = RigidInverse_18E808(World);
         var scaled = Inverse;
-        scaled.M11 *= InvInertia.X; scaled.M12 *= InvInertia.Y; scaled.M13 *= InvInertia.Z;
-        scaled.M21 *= InvInertia.X; scaled.M22 *= InvInertia.Y; scaled.M23 *= InvInertia.Z;
-        scaled.M31 *= InvInertia.X; scaled.M32 *= InvInertia.Y; scaled.M33 *= InvInertia.Z;
-        scaled.M41 = 0f; scaled.M42 = 0f; scaled.M43 = 0f;
-        var rot = World;
-        rot.M41 = 0f; rot.M42 = 0f; rot.M43 = 0f;
-        InvInertiaWorld = scaled * rot;
-        Spin = Vector3.TransformNormal(AngularMomentum, InvInertiaWorld);
-        if (MaxSpin * MaxSpin < GameMath.LengthSquared(Spin))
+        scaled.M11 = Ps2Mul(scaled.M11, InvInertia.X); scaled.M12 = Ps2Mul(scaled.M12, InvInertia.Y); scaled.M13 = Ps2Mul(scaled.M13, InvInertia.Z);
+        scaled.M21 = Ps2Mul(scaled.M21, InvInertia.X); scaled.M22 = Ps2Mul(scaled.M22, InvInertia.Y); scaled.M23 = Ps2Mul(scaled.M23, InvInertia.Z);
+        scaled.M31 = Ps2Mul(scaled.M31, InvInertia.X); scaled.M32 = Ps2Mul(scaled.M32, InvInertia.Y); scaled.M33 = Ps2Mul(scaled.M33, InvInertia.Z);
+        InvInertiaWorld = Mul_18E5A0(scaled, World);
+        Spin = Rotate3(InvInertiaWorld, AngularMomentum);
+        if (Ps2Mul(MaxSpin, MaxSpin) < LengthSquared_18AE00(Spin))
         {
-            Spin = Spin * GameMath.InverseLength(Spin) * MaxSpin;
-            AngularMomentum = Vector3.TransformNormal(Spin, Matrix4x4.Transpose(InvInertiaWorld));
+            float inverse = InverseLength(Spin);
+            Spin = Ps2Mul(Spin, inverse);
+            Spin = Ps2Mul(Spin, MaxSpin);
+            AngularMomentum = Rotate3(RigidInverse_18E808(InvInertiaWorld), Spin);
         }
         var q = Orientation;
         var w = Spin;
         OrientationRate = new Quaternion(
-            0.5f * (q.W * w.X - q.Z * w.Y + q.Y * w.Z),
-            0.5f * (q.Z * w.X + q.W * w.Y - q.X * w.Z),
-            0.5f * (-q.Y * w.X + q.X * w.Y + q.W * w.Z),
-            0.5f * (-q.X * w.X - q.Y * w.Y - q.Z * w.Z));
+            Ps2Mul(Ps2Add(Ps2Sub(Ps2Mul(q.W, w.X), Ps2Mul(q.Z, w.Y)), Ps2Mul(q.Y, w.Z)), 0.5f),
+            Ps2Mul(Ps2Sub(Ps2Add(Ps2Mul(q.Z, w.X), Ps2Mul(q.W, w.Y)), Ps2Mul(q.X, w.Z)), 0.5f),
+            Ps2Mul(Ps2Add(Ps2Add(Ps2Mul(-q.Y, w.X), Ps2Mul(q.X, w.Y)), Ps2Mul(q.W, w.Z)), 0.5f),
+            Ps2Mul(Ps2Sub(Ps2Sub(Ps2Mul(-q.X, w.X), Ps2Mul(q.Y, w.Y)), Ps2Mul(q.Z, w.Z)), 0.5f));
         Flags &= ~OrientationDirty;
     }
 
     public void Substep(float h)
     {
+        // 2026-12-13
         UpdateDerived();
-        var step = Velocity * h;
-        float len = GameMath.Length(step);
-        if (0.5f < len) step = step * GameMath.InverseLength(step) * 0.5f;
-        Position += step;
-        Momentum += Force * h;
-        AngularMomentum += Torque * h;
-        Momentum += Force2 * h;
-        AngularMomentum += Torque2 * h;
-        var q = new Quaternion(Orientation.X + OrientationRate.X * h, Orientation.Y + OrientationRate.Y * h,
-                               Orientation.Z + OrientationRate.Z * h, Orientation.W + OrientationRate.W * h);
-        float qLenSq = q.X * q.X + q.Y * q.Y + q.Z * q.Z + q.W * q.W;
-        float inv = qLenSq > 1e-10f ? 1f / MathF.Sqrt(qLenSq) : 0f;
-        Orientation = new Quaternion(q.X * inv, q.Y * inv, q.Z * inv, q.W * inv);
+        var move = Ps2Mul(Velocity, h);
+        if (0.5f < Ps2Sqrt(LengthSquared_18AE00(move)))
+        {
+            float inverse = InverseLength(move);
+            move = new Vector3(Ps2Mul(Ps2Mul(move.X, inverse), 0.5f), Ps2Mul(Ps2Mul(move.Y, inverse), 0.5f), Ps2Mul(Ps2Mul(move.Z, inverse), 0.5f));
+        }
+        World.M41 = Ps2Add(World.M41, move.X); World.M42 = Ps2Add(World.M42, move.Y); World.M43 = Ps2Add(World.M43, move.Z);
+        Momentum = Ps2Add(Momentum, Ps2Mul(Force, h));
+        AngularMomentum = Ps2Add(AngularMomentum, Ps2Mul(Torque, h));
+        Momentum = Ps2Add(Momentum, Ps2Mul(Force2, h));
+        AngularMomentum = Ps2Add(AngularMomentum, Ps2Mul(Torque2, h));
+        var q = new Quaternion(Ps2Add(Orientation.X, Ps2Mul(OrientationRate.X, h)), Ps2Add(Orientation.Y, Ps2Mul(OrientationRate.Y, h)),
+                               Ps2Add(Orientation.Z, Ps2Mul(OrientationRate.Z, h)), Ps2Add(Orientation.W, Ps2Mul(OrientationRate.W, h)));
+        float inv = QuatInvLength_11C0B8(q, 0f, 1e-10f);
+        Orientation = new Quaternion(Ps2Mul(q.X, inv), Ps2Mul(q.Y, inv), Ps2Mul(q.Z, inv), Ps2Mul(q.W, inv));
         Flags |= MomentumDirty | OrientationDirty;
         InvInertia = InvInertiaRest;
         UpdateDerived();
@@ -204,102 +250,150 @@ public sealed class RigidBody
 
     public void Decelerate(float a, float dt)
     {
-        float drop = a * dt;
-        float len = GameMath.Length(Momentum);
-        if (!(MathF.Abs(len) <= 5e-5f))
+        // 2026-12-13
+        float cut = Ps2Mul(a, dt);
+        float length = Ps2Sqrt(LengthSquared_18AE00(Momentum));
+        if (!(MathF.Abs(length) <= 5e-5f))
         {
-            float k = MathF.Max(0f, len - drop) / len;
-            if (k < 1f) Momentum *= k;
+            float left = Ps2Sub(length, cut);
+            if (left < 0f) left = 0f;
+            float scale = Ps2Div(left, length);
+            if (scale < 1f) Momentum = Ps2Mul(Momentum, scale);
         }
-        len = GameMath.Length(AngularMomentum);
-        if (MathF.Abs(len) <= 5e-5f) return;
-        float kk = MathF.Max(0f, len - drop) / len;
-        if (kk < 1f) AngularMomentum *= kk;
+        length = Ps2Sqrt(LengthSquared_18AE00(AngularMomentum));
+        if (MathF.Abs(length) <= 5e-5f) return;
+        float leftSpin = Ps2Sub(length, cut);
+        if (leftSpin < 0f) leftSpin = 0f;
+        float scaleSpin = Ps2Div(leftSpin, length);
+        if (scaleSpin < 1f) AngularMomentum = Ps2Mul(AngularMomentum, scaleSpin);
         Flags |= MomentumDirty;
     }
 
     public void Integrate(float dt, bool sphere)
     {
+        // 2026-12-13
         Decelerate(Decel, dt);
         float keep;
-        if (Buoyancy < 0f) keep = 1f - Damping * dt * 60f;
+        if (Buoyancy < 0f) keep = Ps2Sub(1f, Ps2Mul(Ps2Mul(Damping, dt), 60f));
         else
         {
-            if (!(0.01f < GameMath.LengthSquared(Force2))) return;
-            keep = 1f - Damping * (sphere ? 4f : 70f) * dt * 60f;
+            if (!(0.01f < LengthSquared_18AE00(Force2))) return;
+            keep = Ps2Sub(1f, Ps2Mul(Ps2Mul(Ps2Mul(Damping, sphere ? 4f : 70f), dt), 60f));
         }
         if (keep < 0f) keep = 0f;
-        Momentum *= keep;
-        AngularMomentum *= keep;
+        Momentum = Ps2Mul(Momentum, keep);
+        AngularMomentum = Ps2Mul(AngularMomentum, keep);
         Flags |= MomentumDirty;
     }
 
     public Vector3 PointVelocity(Vector3 local)
     {
         UpdateDerived();
-        var r = Vector3.TransformNormal(local, World);
-        return Velocity + Vector3.Cross(r, Spin);
+        return LocalPointVelocity(local); // 2026-12-13
+    }
+
+    // 2026-12-13
+    private Vector3 LocalPointVelocity(in Vector3 local)
+    {
+        var arm = Rotate3(World, local);
+        return Ps2Add(Velocity, Ps2Cross(arm, Spin));
     }
 
     // Amedo 2026-09-30
     public Vector3 PointVelocityAt_289408(Vector3 point)
     {
+        // 2026-12-13
         UpdateDerived();
-        return Velocity + Vector3.Cross(point - Position, Spin);
+        return Ps2Add(Velocity, Ps2Cross(Ps2Sub(point, Position), Spin));
     }
 
     public float EffectiveMass(Vector3 local, Vector3 n)
     {
-        var nb = Vector3.TransformNormal(n, Inverse);
-        var t = Vector3.TransformNormal(Vector3.Cross(nb, local), World);
-        var u = Vector3.TransformNormal(t, InvInertiaWorld);
-        var r = Vector3.TransformNormal(local, World);
-        return GameMath.Dot(n, Vector3.Cross(r, u)) + InvMass;
+        // 2026-12-13
+        var localNormal = Rotate3(Inverse, n);
+        var worldTurn = Rotate3(World, Ps2Cross(localNormal, local));
+        var spinChange = Rotate3(InvInertiaWorld, worldTurn);
+        var arm = Rotate3(World, local);
+        var c = Ps2Cross(arm, spinChange);
+        return Ps2Add(Ps2Add(Ps2Add(Ps2Mul(c.X, n.X), Ps2Mul(c.Y, n.Y)), Ps2Mul(c.Z, n.Z)), InvMass);
     }
+
+    // 2026-12-13
+    private static float SoftenedRestitution(float restitution, float softness, float closing)
+    {
+        if (softness != 0f)
+        {
+            float squared = Ps2Mul(closing, closing);
+            restitution = Ps2Mul(restitution, Ps2Div(squared, Ps2Add(squared, softness)));
+        }
+        return restitution;
+    }
+
+    // 2026-12-13
+    private static float ContactImpulse(float restitution, float closing, float response) =>
+        Ps2Div(Ps2Mul(-Ps2Add(restitution, 1f), closing), response);
 
     public float ImpulseMagnitude(Vector3 local, Vector3 n, float e, float k)
     {
+        // 2026-12-13
         UpdateDerived();
         UpdateDerived();
-        float vn = GameMath.Dot(PointVelocity(local), n);
-        if (0f < vn) return 0f;
-        if (k != 0f) e *= vn * vn / (vn * vn + k);
-        return -(e + 1f) * vn / EffectiveMass(local, n);
+        float closing = Ps2Dot(LocalPointVelocity(local), n);
+        if (0f < closing) return 0f;
+        e = SoftenedRestitution(e, k, closing);
+        return ContactImpulse(e, closing, EffectiveMass(local, n));
+    }
+
+    // 2026-12-13
+    public float PairImpulse_28AB68(float e, float k, in Vector3 local, RigidBody other, in Vector3 otherLocal, in Vector3 n)
+    {
+        UpdateDerived();
+        UpdateDerived();
+        var pointVelocity = LocalPointVelocity(local);
+        other.UpdateDerived();
+        var otherVelocity = other.LocalPointVelocity(otherLocal);
+        float closing = Ps2Dot(Ps2Sub(otherVelocity, pointVelocity), n);
+        if (0f < closing) return 0f;
+        e = SoftenedRestitution(e, k, closing);
+        float response = EffectiveMass(local, n);
+        response = Ps2Add(response, other.EffectiveMass(otherLocal, n));
+        return ContactImpulse(e, closing, response);
     }
 
     public void ApplyImpulse_289CC0(Vector3 j, Vector3 local) // Amedo
     {
+        // 2026-12-13
         UpdateDerived();
-        Momentum += j;
+        Momentum = Ps2Add(Momentum, j);
         Flags |= MomentumDirty;
-        var jb = Vector3.TransformNormal(j, Inverse);
-        var dl = Vector3.TransformNormal(Vector3.Cross(local, jb), World);
-        ImpulseTrail = ImpulseTrail * 0.7f + dl * 0.3f;
-        AngularMomentum -= dl;
+        var jb = Rotate3(Inverse, j);
+        var worldTurn = Rotate3(World, Ps2Cross(local, jb));
+        ImpulseTrail = Ps2Add(Ps2Mul(ImpulseTrail, 0.7f), Ps2Mul(worldTurn, 0.3f));
+        AngularMomentum = Ps2Sub(AngularMomentum, worldTurn);
         Flags |= OrientationDirty;
-        ImpulseSum += GameMath.Length(j);
+        ImpulseSum = Ps2Add(ImpulseSum, Ps2Sqrt(LengthSquared_18AE00(j)));
     }
 
     // Amedo
     public void SetInstancePosition_291B60(Vector3 position)
     {
-        Position = position + ComOffset;
-        Matrix4x4.Invert(World, out Inverse);
+        Position = Ps2Add(position, ComOffset); // 2026-12-13
+        Inverse = RigidInverse_18E808(World); // 2026-12-13
     }
 
     // Amedo
     public void SetPosition_2914B0(Vector3 position)
     {
         Position = position;
-        Matrix4x4.Invert(World, out Inverse);
+        Inverse = RigidInverse_18E808(World); // 2026-12-13
     }
 
     // Amedo
     public void SetCenterOfMass_28B6F0(Vector3 com)
     {
-        var d = Vector3.TransformNormal(com - ComOffset, World);
-        Position += d;
-        Matrix4x4.Invert(World, out Inverse);
+        var d = Rotate3(World, Ps2Sub(com, ComOffset)); // 2026-12-13
+        Position = Ps2Add(Position, d); // 2026-12-13
+        Inverse = RigidInverse_18E808(World); // 2026-12-13
         ComOffset = com;
         if (IsBox && BuildHulls is { } build) Hulls = build();
     }
@@ -307,95 +401,110 @@ public sealed class RigidBody
     // Amedo
     public void Spring_28A198(in Vector3 target, in Vector3 local, bool pullOnly, float length, float stiffness, float damping)
     {
-        var d = target - Vector3.Transform(local, World);
-        float stretch = MathF.Sqrt(d.X * d.X + d.Y * d.Y + d.Z * d.Z) - length;
+        // 2026-12-13
+        var direction = Ps2Sub(target, Transform3(World, local));
+        float stretch = Ps2Sub(Ps2Sqrt(LengthSquared_18AE00(direction)), length);
         if (pullOnly && stretch < 0f) return;
-        d *= GameMath.InverseLength(d);
+        direction = Ps2Mul(direction, InverseLength(direction));
         UpdateDerived();
-        var v = Velocity + Vector3.Cross(Vector3.TransformNormal(local, World), Spin);
-        float f = stretch * stiffness - (v.X * d.X + v.Y * d.Y + v.Z * d.Z) * damping;
-        AddForce_2918B0(d * f, local);
+        var v = LocalPointVelocity(local);
+        float pull = Ps2Sub(Ps2Mul(stretch, stiffness), Ps2Mul(Ps2Dot(v, direction), damping));
+        AddForce_2918B0(Ps2Mul(direction, pull), local);
     }
 
     // Amedo
     public void LevelSpring_28A4F0(in Vector3 target, in Vector3 local, float stiffness, float damping, float sideways)
     {
-        var p = Vector3.Transform(local, World);
-        var h = new Vector3(target.X - p.X, 0f, target.Z - p.Z);
-        float rise = target.Y - p.Y;
-        float across = MathF.Sqrt(h.X * h.X + h.Z * h.Z);
-        h *= GameMath.InverseLength(h);
+        // 2026-12-13
+        var p = Transform3(World, local);
+        var flat = new Vector3(Ps2Sub(target.X, p.X), 0f, Ps2Sub(target.Z, p.Z));
+        float height = Ps2Sub(target.Y, p.Y);
+        float distance = Ps2Sqrt(Ps2Add(Ps2Mul(flat.X, flat.X), Ps2Mul(flat.Z, flat.Z)));
+        flat = Ps2Mul(flat, InverseLength(flat));
         UpdateDerived();
-        var v = Velocity + Vector3.Cross(Vector3.TransformNormal(local, World), Spin);
-        float up = rise * stiffness - v.Y * damping;
-        float side = across * (stiffness * sideways) - (v.X * h.X + v.Y * h.Y + v.Z * h.Z) * damping * sideways;
-        AddForce_2918B0(new Vector3(h.X * side, up + h.Y * side, h.Z * side), local);
+        var v = LocalPointVelocity(local);
+        float lift = Ps2Sub(Ps2Mul(height, stiffness), Ps2Mul(v.Y, damping));
+        float pull = Ps2Sub(Ps2Mul(distance, Ps2Mul(stiffness, sideways)), Ps2Mul(Ps2Mul(Ps2Dot(v, flat), damping), sideways));
+        AddForce_2918B0(new Vector3(
+            Ps2Add(Ps2Mul(0f, lift), Ps2Mul(flat.X, pull)),
+            Ps2Add(Ps2Mul(1f, lift), Ps2Mul(flat.Y, pull)),
+            Ps2Add(Ps2Mul(0f, lift), Ps2Mul(flat.Z, pull))), local);
     }
 
     // Amedo 2026-09-29
     public void AddForce_2918B0(Vector3 force, Vector3 local)
     {
-        var fb = Vector3.TransformNormal(force, Inverse);
+        // 2026-12-13
+        var localPush = Rotate3(Inverse, force);
         UpdateDerived();
-        Force += Vector3.TransformNormal(fb, World);
-        Torque += Vector3.TransformNormal(Vector3.Cross(fb, local), World);
+        Force = Ps2Add(Force, Rotate3(World, localPush));
+        Torque = Ps2Add(Torque, Rotate3(World, Ps2Cross(localPush, local)));
+    }
+
+    // 2026-12-13
+    private void AddForceTo(in Vector3 push, in Vector3 point, ref Vector3 force, ref Vector3 torque)
+    {
+        var localPush = Rotate3(Inverse, push);
+        var localPoint = Transform3(Inverse, point);
+        UpdateDerived();
+        force = Ps2Add(force, Rotate3(World, localPush));
+        torque = Ps2Add(torque, Rotate3(World, Ps2Cross(localPush, localPoint)));
     }
 
     // Amedo 2026-09-29
-    public void AddForceAtPoint_289F08(Vector3 force, Vector3 point)
-    {
-        var fb = Vector3.TransformNormal(force, Inverse);
-        var pb = Vector3.Transform(point, Inverse);
-        UpdateDerived();
-        Force += Vector3.TransformNormal(fb, World);
-        Torque += Vector3.TransformNormal(Vector3.Cross(fb, pb), World);
-    }
+    public void AddForceAtPoint_289F08(Vector3 force, Vector3 point) => AddForceTo(force, point, ref Force, ref Torque); // 2026-12-13
 
-    public void ApplyForceAt(Vector3 force, Vector3 point)
-    {
-        var fb = Vector3.TransformNormal(force, Inverse);
-        var pb = Vector3.Transform(point, Inverse);
-        UpdateDerived();
-        Force2 += Vector3.TransformNormal(fb, World);
-        Torque2 += Vector3.TransformNormal(Vector3.Cross(fb, pb), World);
-    }
+    public void ApplyForceAt(Vector3 force, Vector3 point) => AddForceTo(force, point, ref Force2, ref Torque2); // 2026-12-13
 
     public Matrix4x4 WorldInertia()
     {
+        // 2026-12-13
         var m = Inverse;
-        m.M11 *= Inertia.X; m.M12 *= Inertia.X; m.M13 *= Inertia.X;
-        m.M21 *= Inertia.Y; m.M22 *= Inertia.Y; m.M23 *= Inertia.Y;
-        m.M31 *= Inertia.Z; m.M32 *= Inertia.Z; m.M33 *= Inertia.Z;
-        var rot = World;
-        rot.M41 = 0f; rot.M42 = 0f; rot.M43 = 0f;
-        m.M41 = 0f; m.M42 = 0f; m.M43 = 0f;
-        return m * rot;
+        m.M11 = Ps2Mul(m.M11, Inertia.X); m.M12 = Ps2Mul(m.M12, Inertia.X); m.M13 = Ps2Mul(m.M13, Inertia.X);
+        m.M21 = Ps2Mul(m.M21, Inertia.Y); m.M22 = Ps2Mul(m.M22, Inertia.Y); m.M23 = Ps2Mul(m.M23, Inertia.Y);
+        m.M31 = Ps2Mul(m.M31, Inertia.Z); m.M32 = Ps2Mul(m.M32, Inertia.Z); m.M33 = Ps2Mul(m.M33, Inertia.Z);
+        return Mul_18E5A0(m, World);
     }
 
     public void SpinFriction(Vector3 j, Vector3 targetSpin, float twist, float roll)
     {
+        // 2026-12-13
         var inertia = WorldInertia();
-        var dl = Vector3.TransformNormal(targetSpin - Spin, inertia);
-        var n = j * GameMath.InverseLength(j);
-        var along = n * GameMath.Dot(n, dl);
-        float magnitude = GameMath.Length(j);
-        float limit = magnitude * twist;
-        var a = along;
-        if (limit < GameMath.Length(a)) a = a * GameMath.InverseLength(a) * limit;
-        limit = magnitude * roll;
-        var b = dl - along;
-        if (limit < GameMath.Length(b)) b = b * GameMath.InverseLength(b) * limit;
-        AngularMomentum += a;
-        AngularMomentum += b;
+        var change = Rotate3(inertia, Ps2Sub(targetSpin, Spin));
+        var axis = Ps2Mul(j, InverseLength(j));
+        float aboutAxis = Ps2Dot(axis, change);
+        var a = Ps2Mul(axis, aboutAxis);
+        float most = Ps2Mul(Ps2Sqrt(LengthSquared_18AE00(j)), twist);
+        if (most < Ps2Sqrt(LengthSquared_18AE00(a)))
+        {
+            float scale = InverseLength(a);
+            a = new Vector3(Ps2Mul(Ps2Mul(a.X, scale), most), Ps2Mul(Ps2Mul(a.Y, scale), most), Ps2Mul(Ps2Mul(a.Z, scale), most));
+        }
+        aboutAxis = Ps2Dot(axis, change);
+        var b = Ps2Sub(change, Ps2Mul(axis, aboutAxis));
+        most = Ps2Mul(Ps2Sqrt(LengthSquared_18AE00(j)), roll);
+        if (most < Ps2Sqrt(LengthSquared_18AE00(b)))
+        {
+            float scale = InverseLength(b);
+            b = new Vector3(Ps2Mul(Ps2Mul(b.X, scale), most), Ps2Mul(Ps2Mul(b.Y, scale), most), Ps2Mul(Ps2Mul(b.Z, scale), most));
+        }
+        AngularMomentum = Ps2Add(AngularMomentum, a);
+        AngularMomentum = Ps2Add(AngularMomentum, b);
     }
 
-    public void Correct(Vector3 push)
+    // 2026-12-13
+    public void PushOut_28D330(Vector3 push, bool limited)
     {
-        var half = push * 0.5f;
-        Correction += half;
-        CorrectionSum += GameMath.Length(half);
-        Position += half;
-        Matrix4x4.Invert(World, out Inverse);
+        var half = Ps2Mul(push, 0.5f);
+        Correction = Ps2Add(Correction, half);
+        CorrectionSum = Ps2Add(CorrectionSum, Ps2Sqrt(LengthSquared_18AE00(half)));
+        if (limited)
+        {
+            CorrectCapped_28D450(half);
+            return;
+        }
+        Position = Ps2Add(Position, half);
+        Inverse = RigidInverse_18E808(World);
     }
 
     public bool TerrainContacts(CollisionWorld world, Action<CollisionWorld.Triangle, Vector3>? water, out bool wet)
@@ -407,33 +516,36 @@ public sealed class RigidBody
         UpdateDerived();
         var reach = new Vector3(Radius);
         var center = Position;
-        var min = center - reach;
-        var max = center + reach;
+        var min = Ps2Sub(center, reach); // 2026-12-13
+        var max = Ps2Add(center, reach); // 2026-12-13
         var margin = new Vector3(0.01f);
         Terrain.Refresh(world, min - margin, max + margin);
         float deepest = 0f;
-        var scale = Matrix4x4.CreateScale(1f / Ellipsoid.X, 1f / Ellipsoid.Y, 1f / Ellipsoid.Z);
+        var scale = Matrix4x4.CreateScale(Ps2Div(1f, Ellipsoid.X), Ps2Div(1f, Ellipsoid.Y), Ps2Div(1f, Ellipsoid.Z)); // 2026-12-13
         foreach (var tri in Terrain.Triangles)
         {
-            var local = ToLocal(tri, Inverse);
-            if (IsEllipsoid) local = ToLocal(local, scale);
+            var local = CollisionWorld.TransformCollisionHit_281E50(tri, Inverse); // 2026-12-13
+            if (IsEllipsoid) local = CollisionWorld.TransformCollisionHit_281E50(local, scale); // 2026-12-13
             if (!CollisionWorld.SphereTouchesTriangle_27F980(Radius, local, Vector3.Zero, out var pushed)) continue; // 2026-12-07
             var surface = world.SurfaceAt(tri.Surface);
             if (((surface.Mask >> 6) & 1) != 0)
             {
-                var contact = pushed * GameMath.InverseLength(pushed) * -Radius;
+                // 2026-12-13
+                float inverse = InverseLength(pushed);
+                float back = -Radius;
+                var contact = new Vector3(Ps2Mul(Ps2Mul(pushed.X, inverse), back), Ps2Mul(Ps2Mul(pushed.Y, inverse), back), Ps2Mul(Ps2Mul(pushed.Z, inverse), back));
                 var push = pushed;
+                if (IsEllipsoid) push = new Vector3(Ps2Mul(push.X, Ellipsoid.X), Ps2Mul(push.Y, Ellipsoid.Y), Ps2Mul(push.Z, Ellipsoid.Z));
+                var pushWorld = Rotate3(World, push);
+                PushOut_28D330(pushWorld, false);
+                var normal = Ps2Mul(push, InverseLength(push));
                 if (IsEllipsoid)
                 {
-                    contact *= Ellipsoid;
-                    push *= Ellipsoid;
+                    normal = new Vector3(Ps2Div(normal.X, Ellipsoid.X), Ps2Div(normal.Y, Ellipsoid.Y), Ps2Div(normal.Z, Ellipsoid.Z));
+                    contact = new Vector3(Ps2Mul(contact.X, Ellipsoid.X), Ps2Mul(contact.Y, Ellipsoid.Y), Ps2Mul(contact.Z, Ellipsoid.Z));
                 }
-                var pushWorld = Vector3.TransformNormal(push, World);
-                Correct(pushWorld);
-                var normal = push * GameMath.InverseLength(push); // 2026-12-03
-                if (IsEllipsoid) normal /= Ellipsoid;
-                normal = Vector3.TransformNormal(normal, World);
-                normal *= GameMath.InverseLength(normal);
+                normal = Rotate3(World, normal);
+                normal = Ps2Mul(normal, InverseLength(normal));
                 Decelerate(Decel, 1f);
                 Flags2 |= ContactThisStep;
                 SurfaceContact_28B7E8(contact, normal, surface);
@@ -445,15 +557,16 @@ public sealed class RigidBody
             water?.Invoke(tri, Position);
             if (0f < Buoyancy)
             {
-                var sunk = IsEllipsoid ? pushed * Ellipsoid : pushed;
-                float depth = Vector3.TransformNormal(sunk, World).Y;
+                // 2026-12-13
+                var sunk = IsEllipsoid ? new Vector3(Ps2Mul(pushed.X, Ellipsoid.X), Ps2Mul(pushed.Y, Ellipsoid.Y), Ps2Mul(pushed.Z, Ellipsoid.Z)) : pushed;
+                float depth = Rotate3(World, sunk).Y;
                 if (deepest < depth) deepest = depth;
             }
             Flags |= TouchA;
             Contact?.Invoke(tri); // Amedo 2026-09-29
         }
         if (wet && 0f < deepest)
-            ApplyForceAt(new Vector3(0f, deepest * Mass * Buoyancy - Velocity.Y * 0.3f, 0f), Position);
+            ApplyForceAt(new Vector3(0f, Ps2Sub(Ps2Mul(Ps2Mul(deepest, Mass), Buoyancy), Ps2Mul(Velocity.Y, 0.3f)), 0f), Position); // 2026-12-13
         return true;
     }
 
@@ -462,7 +575,7 @@ public sealed class RigidBody
         wet = false;
         Hulls ??= BuildHulls?.Invoke();
         if (Hulls is not { Count: > 0 } hulls) return true;
-        float ownerY = (Position - Vector3.TransformNormal(ComOffset, World)).Y;
+        float ownerY = Ps2Sub(Position, Rotate3(World, ComOffset)).Y; // 2026-12-13
         var (ownerMin, ownerMax) = OwnerBox?.Invoke() ?? (new Vector3(ownerY), new Vector3(ownerY)); // Amedo
         float deepest = 0f;
         foreach (var hull in hulls)
@@ -482,10 +595,10 @@ public sealed class RigidBody
                 var surface = world.SurfaceAt(tri.Surface);
                 if (((surface.Mask >> 6) & 1) != 0)
                 {
-                    var normal = push * GameMath.InverseLength(push);
-                    Correct(push);
+                    var normal = Ps2Mul(push, InverseLength(push)); // 2026-12-13
+                    PushOut_28D330(push, false); // 2026-12-13
                     Flags2 |= ContactThisStep;
-                    SurfaceContact_28B7E8(Vector3.Transform(contact, Inverse), normal, surface);
+                    SurfaceContact_28B7E8(Transform3(Inverse, contact), normal, surface); // 2026-12-13
                     Decelerate(Decel, 1f);
                     Flags |= TouchA;
                     Contact?.Invoke(tri); // Amedo 2026-11-30
@@ -493,10 +606,12 @@ public sealed class RigidBody
                 }
                 wet = true;
                 water?.Invoke(tri, contact);
-                if (0f < Buoyancy && deepest < contact.Y - ownerMin.Y) // Amedo
+                if (!(0f < Buoyancy)) continue; // 2026-12-13
+                float depth = Ps2Sub(contact.Y, ownerMin.Y); // 2026-12-13
+                if (deepest < depth)
                 {
                     WaterLevel = contact.Y;
-                    deepest = contact.Y - ownerMin.Y; // Amedo
+                    deepest = depth;
                 }
                 Flags |= TouchA;
                 Contact?.Invoke(tri); // Amedo 2026-11-30
@@ -513,116 +628,125 @@ public sealed class RigidBody
     public bool ContactHull_28E900(ConvexHull hull, Matrix4x4 m, out Vector3 push, out Vector3 contact, out Vector3 normal)
     {
         push = contact = normal = Vector3.Zero;
-        var p = Position;
-        var reach = new Vector3(Radius);
+        // 2026-12-13
+        Vector3 min = Position, max = Position;
+        CollisionWorld.GrowBox_1FF8F8(Radius, ref min, ref max);
         var (hmin, hmax) = hull.Bounds(m);
-        if (!CollisionWorld.Overlap(p - reach, p + reach, hmin, hmax)) return false;
+        if (!CollisionWorld.Overlap(min, max, hmin, hmax)) return false;
+        float back = -Radius;
         if (IsEllipsoid)
         {
-            if (!HullQueries.EllipsoidTouchesHull_1FD178(hull, World, new Vector4(Radius * Ellipsoid, 1f), m, out var push4, out var normal4)) return false; // 2026-12-07
+            var radii = new Vector4(Ps2Mul(Radius, Ellipsoid.X), Ps2Mul(Radius, Ellipsoid.Y), Ps2Mul(Radius, Ellipsoid.Z), 1f);
+            if (!HullQueries.EllipsoidTouchesHull_1FD178(hull, World, radii, m, out var push4, out var normal4)) return false; // 2026-12-07
             push = new Vector3(push4.X, push4.Y, push4.Z);
             normal = new Vector3(normal4.X, normal4.Y, normal4.Z);
-            var back = Vector3.TransformNormal(push, GameMath.RigidInverse_18E808(World)); // 2026-12-03
-            contact = back * GameMath.InverseLength(back) * -Radius; // 2026-12-03
+            var point = Rotate3(RigidInverse_18E808(World), push);
+            contact = Ps2Mul(Ps2Mul(point, InverseLength(point)), back);
             return true;
         }
-        var local = Vector3.Transform(p, GameMath.RigidInverse_18E808(m));
+        var local = Transform3(RigidInverse_18E808(m), Position);
         if (!HullQueries.SphereInHull_200890(Radius, hull, new Vector4(local, 1f), out var pushed4)) return false; // 2026-12-07
-        var pushed = new Vector3(pushed4.X, pushed4.Y, pushed4.Z);
-        push = Vector3.TransformNormal(pushed, m);
-        normal = push * GameMath.InverseLength(push);
-        contact = Vector3.TransformNormal(normal, GameMath.RigidInverse_18E808(World)) * -Radius;
+        push = Rotate3(m, new Vector3(pushed4.X, pushed4.Y, pushed4.Z));
+        normal = Ps2Mul(push, InverseLength(push));
+        contact = Ps2Mul(Rotate3(RigidInverse_18E808(World), normal), back);
         return true;
     }
 
     // Amedo 2026-10-01
     public float ImpulseMagnitude_28AE38(in Vector3 local, in Vector3 surfaceVelocity, in Vector3 n, float e, float k)
     {
+        // 2026-12-13
         UpdateDerived();
         UpdateDerived();
-        float vn = GameMath.Dot(surfaceVelocity - PointVelocity(local), n);
-        if (0f < vn) return 0f;
-        if (k != 0f) e *= vn * vn / (vn * vn + k);
-        return -(e + 1f) * vn / EffectiveMass(local, n);
+        float closing = Ps2Dot(Ps2Sub(surfaceVelocity, LocalPointVelocity(local)), n);
+        if (0f < closing) return 0f;
+        e = SoftenedRestitution(e, k, closing);
+        return ContactImpulse(e, closing, EffectiveMass(local, n));
     }
 
     // Amedo 2026-10-01
     public void RespondMoving_28C358(in Vector3 point, in Vector3 n, in Vector3 surfaceVelocity, in Vector3 surfaceSpin)
     {
         float grip = MathF.Min(1f, Grip), twist = MathF.Min(1f, Twist), roll = MathF.Min(1f, Roll);
-        var local = Vector3.Transform(point, Inverse);
+        // 2026-12-13
+        var local = Transform3(Inverse, point);
         float j = ImpulseMagnitude_28AE38(local, surfaceVelocity, n, Bounce, BounceK);
-        ApplyImpulse_289CC0(n * -j, local);
-        float limit = j * grip;
+        ApplyImpulse_289CC0(Ps2Mul(n, -j), local);
+        float limit = Ps2Mul(j, grip);
         UpdateDerived();
-        var slide = PointVelocity(local) - surfaceVelocity;
-        slide -= n * GameMath.Dot(slide, n);
-        var dir = slide * GameMath.InverseLength(slide);
-        var friction = dir * -ImpulseMagnitude_28AE38(local, surfaceVelocity, dir, 0f, 0f);
-        if (limit < GameMath.Length(friction)) friction = friction * GameMath.InverseLength(friction) * limit;
+        var slide = Ps2Sub(LocalPointVelocity(local), surfaceVelocity);
+        slide = Ps2Sub(slide, Ps2Mul(n, Ps2Dot(slide, n)));
+        var dir = Ps2Mul(slide, InverseLength(slide));
+        var friction = Ps2Mul(dir, -ImpulseMagnitude_28AE38(local, surfaceVelocity, dir, 0f, 0f));
+        if (limit < Ps2Sqrt(LengthSquared_18AE00(friction)))
+        {
+            float scale = InverseLength(friction);
+            friction = new Vector3(Ps2Mul(Ps2Mul(friction.X, scale), limit), Ps2Mul(Ps2Mul(friction.Y, scale), limit), Ps2Mul(Ps2Mul(friction.Z, scale), limit));
+        }
         ApplyImpulse_289CC0(friction, local);
         SpinFriction(friction, surfaceSpin, twist, roll);
-    }
-
-    public void CorrectInstance_28D330(Vector3 push)
-    {
-        var half = push * 0.5f;
-        Correction += half;
-        CorrectionSum += GameMath.Length(half);
-        CorrectCapped_28D450(half); // Amedo 2026-10-01
     }
 
     // Amedo 2026-10-01
     public void CorrectCapped_28D450(Vector3 v)
     {
-        InstanceCorrection += v;
-        float total = GameMath.Length(InstanceCorrection);
-        if (0.2f < total)
+        // 2026-12-13
+        float length = Ps2Sqrt(LengthSquared_18AE00(v));
+        InstanceCorrection = Ps2Add(InstanceCorrection, v);
+        float pushed = Ps2Sqrt(LengthSquared_18AE00(InstanceCorrection));
+        Vector3 move;
+        if (0.2f < pushed)
         {
-            float left = 0.2f - (total - GameMath.Length(v));
+            float left = Ps2Sub(0.2f, Ps2Sub(pushed, length));
             if (!(0f < left)) return;
-            Position += v * GameMath.InverseLength(v) * left * 0.5f;
+            float inverse = InverseLength(v);
+            move = new Vector3(Ps2Mul(Ps2Mul(v.X, inverse), left), Ps2Mul(Ps2Mul(v.Y, inverse), left), Ps2Mul(Ps2Mul(v.Z, inverse), left));
         }
-        else Position += v * 0.5f;
-        Matrix4x4.Invert(World, out Inverse);
+        else move = v;
+        Position = Ps2Add(Position, Ps2Mul(move, 0.5f));
+        Inverse = RigidInverse_18E808(World);
     }
 
     // Amedo
     public void SurfaceContact_28B7E8(Vector3 contact, Vector3 normal, CollisionWorld.Surface surface)
     {
+        // 2026-12-13
         float limitK = MathF.Min(surface.Grip, Grip);
-        float e = Bounce * surface.Bounce;
-        float twist = Twist * surface.Twist;
-        float roll = Roll * surface.Roll;
-        float j = ImpulseMagnitude(contact, normal, e, BounceK);
-        var impulse = normal * j;
+        float twist = Ps2Mul(Twist, surface.Twist);
+        float roll = Ps2Mul(Roll, surface.Roll);
+        float j = ImpulseMagnitude(contact, normal, Ps2Mul(Bounce, surface.Bounce), BounceK);
+        var impulse = Ps2Mul(normal, j);
         ApplyImpulse_289CC0(impulse, contact);
         if (((surface.Mask >> 8) & 1) != 0) SurfaceEvent?.Invoke(surface); // Amedo 2026-09-30
         var before = Velocity;
         if ((Flags2 & ContactThisStep) != 0)
         {
-            var change = impulse * InvMass;
-            if (1.8f < GameMath.LengthSquared(change))
+            var change = Ps2Mul(impulse, InvMass);
+            if (1.8f < LengthSquared_18AE00(change))
             {
-                bool played = OnLanded?.Invoke(surface, Vector3.Transform(contact, World), change) ?? false;
+                bool played = OnLanded?.Invoke(surface, Transform3(World, contact), change) ?? false;
                 Flags2 = played ? Flags2 | HardImpact : Flags2 & ~HardImpact;
             }
         }
         UpdateDerived();
-        var slide = -PointVelocity(contact);
-        slide -= normal * GameMath.Dot(slide, normal);
-        if (0.01f < GameMath.Length(slide))
+        var slide = -LocalPointVelocity(contact);
+        slide = Ps2Sub(slide, Ps2Mul(normal, Ps2Dot(slide, normal)));
+        if (0.01f < Ps2Sqrt(LengthSquared_18AE00(slide)))
         {
-            float limit = j * limitK;
-            var dir = slide * GameMath.InverseLength(slide);
-            var friction = dir * ImpulseMagnitude(contact, dir, 0f, 0f);
-            if (limit < GameMath.Length(friction)) friction = friction * GameMath.InverseLength(friction) * limit;
+            float limit = Ps2Mul(j, limitK);
+            slide = Ps2Mul(slide, InverseLength(slide));
+            var friction = Ps2Mul(slide, ImpulseMagnitude(contact, slide, 0f, 0f));
+            if (limit < Ps2Sqrt(LengthSquared_18AE00(friction)))
+            {
+                float scale = InverseLength(friction);
+                friction = new Vector3(Ps2Mul(Ps2Mul(friction.X, scale), limit), Ps2Mul(Ps2Mul(friction.Y, scale), limit), Ps2Mul(Ps2Mul(friction.Z, scale), limit));
+            }
             ApplyImpulse_289CC0(friction, contact);
         }
-        var at = Vector3.Transform(contact, World);
+        var at = Transform3(World, contact);
         if (!IsBox)
         {
-            bool played = OnScraped?.Invoke(surface, at, before * 0.3f) ?? false;
+            bool played = OnScraped?.Invoke(surface, at, Ps2Mul(before, 0.3f)) ?? false;
             Flags2 = played ? Flags2 | ScrapedStep : Flags2 & ~ScrapedStep;
         }
         else if ((Flags2 & HardImpact) == 0)
@@ -633,29 +757,43 @@ public sealed class RigidBody
         SpinFriction(impulse, Vector3.Zero, twist, roll);
     }
 
-    private static CollisionWorld.Triangle ToLocal(in CollisionWorld.Triangle tri, Matrix4x4 m) =>
-        tri with { A = Vector3.Transform(tri.A, m), B = Vector3.Transform(tri.B, m), C = Vector3.Transform(tri.C, m) };
-
     // Amedo 2026-09-29
-    public void Transfer_28D698(Matrix4x4 obj)
+    public bool CanChangeChunk_28D698(bool ready, Matrix4x4 obj, Vector4 kept)
     {
-        Momentum = Vector3.TransformNormal(Momentum, obj);
-        AngularMomentum = Vector3.TransformNormal(AngularMomentum, obj);
-        var m = World * obj;
-        Orientation = Quaternion.CreateFromRotationMatrix(Matrix4x4.Transpose(new Matrix4x4(m.M11, m.M12, m.M13, 0f,
-                                                                                            m.M21, m.M22, m.M23, 0f,
-                                                                                            m.M31, m.M32, m.M33, 0f,
-                                                                                            0f, 0f, 0f, 1f)));
-        Position = Vector3.Transform(Position, obj);
-        Matrix4x4.Invert(World, out Inverse);
+        // 2026-12-13
+        if (!ready)
+        {
+            World.M41 = kept.X; World.M42 = kept.Y; World.M43 = kept.Z; World.M44 = kept.W;
+            Inverse = RigidInverse_18E808(World);
+            Velocity = Ps2Mul(Velocity, 0.8f);
+            Flags &= ~MomentumDirty;
+            Momentum = Ps2Mul(Velocity, Mass);
+            UpdateDerived();
+            SetSpin_289528(Ps2Mul(Spin, 0.8f));
+            return false;
+        }
+        var momentum = TransformVectorThroughLink_1E9A60(new Vector4(Momentum, 1f), obj, false);
+        Momentum = new Vector3(momentum.X, momentum.Y, momentum.Z);
+        var angular = TransformVectorThroughLink_1E9A60(new Vector4(AngularMomentum, 1f), obj, false);
+        AngularMomentum = new Vector3(angular.X, angular.Y, angular.Z);
+        var turn = QuatToMatrix_18E620(Orientation);
+        turn.M41 = 0f; turn.M42 = 0f; turn.M43 = 0f; turn.M44 = 1f;
+        turn = RigidInverse_18E808(turn);
+        turn = Mul_18E5A0(turn, obj);
+        turn = RigidInverse_18E808(turn);
+        Orientation = MatrixToQuat_186900(turn);
+        var position = TransformVectorThroughLink_1E9A60(new Vector4(World.M41, World.M42, World.M43, World.M44), obj, true);
+        World.M41 = position.X; World.M42 = position.Y; World.M43 = position.Z; World.M44 = position.W;
+        Inverse = RigidInverse_18E808(World);
         Flags |= MomentumDirty | OrientationDirty;
+        return true;
     }
 
     // Amedo
     public void MoveBy_291500(Vector3 d)
     {
-        Position += d;
-        Matrix4x4.Invert(World, out Inverse);
+        Position = Ps2Add(Position, d); // 2026-12-13
+        Inverse = RigidInverse_18E808(World); // 2026-12-13
     }
 
     // Amedo
@@ -666,16 +804,17 @@ public sealed class RigidBody
         if (x < y) Radius = y;
         if (Radius < z) Radius = z;
         float r = Radius;
-        Ellipsoid = new Vector3(x / r, y / r, z / r);
+        Ellipsoid = new Vector3(Ps2Div(x, r), Ps2Div(y, r), Ps2Div(z, r)); // 2026-12-13
     }
 
     // Amedo
     public void Slow_291650(float amount, float dt)
     {
-        float keep = 1f - amount * dt * 60f;
+        // 2026-12-13
+        float keep = Ps2Sub(1f, Ps2Mul(Ps2Mul(amount, dt), 60f));
         if (keep < 0f) keep = 0f;
-        Momentum = new Vector3(Momentum.X * keep, Momentum.Y * keep, Momentum.Z * keep);
-        AngularMomentum = new Vector3(AngularMomentum.X * keep, AngularMomentum.Y * keep, AngularMomentum.Z * keep);
+        Momentum = Ps2Mul(Momentum, keep);
+        AngularMomentum = Ps2Mul(AngularMomentum, keep);
         Flags |= MomentumDirty;
     }
 
@@ -684,7 +823,7 @@ public sealed class RigidBody
     {
         Velocity = v;
         Flags &= ~MomentumDirty;
-        Momentum = v * Mass;
+        Momentum = Ps2Mul(v, Mass); // 2026-12-13
         UpdateDerived();
     }
 
@@ -692,7 +831,7 @@ public sealed class RigidBody
     public void SetSpin_289528(Vector3 spin)
     {
         Spin = spin;
-        AngularMomentum = Vector3.TransformNormal(spin, WorldInertia());
+        AngularMomentum = Rotate3(WorldInertia(), Spin); // 2026-12-13
     }
 
     // Amedo
@@ -705,23 +844,20 @@ public sealed class RigidBody
     // Amedo 2026-09-30
     public void SetOrientation_291588(Matrix4x4 m)
     {
-        Orientation = Quaternion.CreateFromRotationMatrix(Matrix4x4.Transpose(new Matrix4x4(m.M11, m.M12, m.M13, 0f,
-                                                                                            m.M21, m.M22, m.M23, 0f,
-                                                                                            m.M31, m.M32, m.M33, 0f,
-                                                                                            0f, 0f, 0f, 1f)));
+        Orientation = MatrixToQuat_186900(Transpose3(m)); // 2026-12-13
         Flags |= MomentumDirty | OrientationDirty;
     }
 
-    public void WriteBack(ref Matrix4x4 scene)
+    // 2026-12-13
+    private static Matrix4x4 Transpose3(in Matrix4x4 m) =>
+        new(m.M11, m.M21, m.M31, 0f, m.M12, m.M22, m.M32, 0f, m.M13, m.M23, m.M33, 0f, 0f, 0f, 0f, 1f);
+
+    // 2026-12-13
+    public Matrix4x4 InstanceMatrix_28CC38()
     {
-        var com = Vector3.TransformNormal(ComOffset, World);
-        var origin = Position - com;
-        if ((Flags2 & PositionOnly) != 0)
-        {
-            scene.M41 = origin.X; scene.M42 = origin.Y; scene.M43 = origin.Z;
-            return;
-        }
-        scene = World;
-        scene.M41 = origin.X; scene.M42 = origin.Y; scene.M43 = origin.Z;
+        var com = Rotate3(World, ComOffset);
+        var scene = World;
+        scene.M41 = Ps2Sub(World.M41, com.X); scene.M42 = Ps2Sub(World.M42, com.Y); scene.M43 = Ps2Sub(World.M43, com.Z);
+        return scene;
     }
 }

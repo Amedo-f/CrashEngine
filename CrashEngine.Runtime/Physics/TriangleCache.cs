@@ -15,18 +15,21 @@ public sealed class TriangleCache
     public float Margin { get; set; } = 1f;
     public uint Mask { get; }
     public List<CollisionWorld.Triangle> Triangles { get; } = new();
+    public CollisionWorld? World { get; private set; } // Amedo 2026-12-12
 
     public TriangleCache(uint mask = TerrainMask) => Mask = mask;
 
     // 2026-12-07
-    public bool Refresh(CollisionWorld world, Vector3 min, Vector3 max)
+    public bool Refresh(CollisionWorld? world, Vector3 min, Vector3 max)
     {
         if (CollisionWorld.BoxInside(min, max, Min, Max)) return false;
         CollisionWorld.GrowBox_1FF8F8(Margin, ref min, ref max);
         Min = min;
         Max = max;
-        world.BoxQuery(Min, Max, Mask, _indices, Limit);
         Triangles.Clear();
+        World = world; // Amedo 2026-12-12
+        if (world is null) { _indices.Clear(); return true; } // 2026-12-12
+        world.BoxQuery(Min, Max, Mask, _indices, Limit);
         foreach (int i in _indices) Triangles.Add(world.TriangleAt(i));
         return true;
     }

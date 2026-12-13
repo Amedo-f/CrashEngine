@@ -351,91 +351,92 @@ public sealed class ConvexHull
                 else { a0 = tri.A; a1 = tri.B; }
                 Vector4 p = default, q = default; // 2026-12-07
                 HullSupportEdge_200730(moved, new Vector4(-bestDir, 1f), ref p, ref q);
-                contact = ClosestOnSecond(a0, a1, Xyz(p), Xyz(q));
+                contact = NearestPointOfSegment_283640(a0, a1, Xyz(p), Xyz(q)); // 2026-12-13
                 break;
             }
         }
         return true;
     }
 
-    // Amedo
-    internal static List<Axis> HullHullAxes_282148(ConvexHull a, Matrix4x4 ma, ConvexHull b, Matrix4x4 mb)
-    {
-        var axes = new List<Axis>();
-        foreach (var n in a.Normals) axes.Add(new Axis(Vector3.TransformNormal(n, ma), 0));
-        foreach (var n in b.Normals) axes.Add(new Axis(Vector3.TransformNormal(n, mb), 1));
-        foreach (var ea in a.EdgeDirs)
-        {
-            var da = Vector3.TransformNormal(ea, ma);
-            foreach (var eb in b.EdgeDirs)
-            {
-                var db = Vector3.TransformNormal(eb, mb);
-                var c = new Vector3(da.Y * db.Z - da.Z * db.Y, da.Z * db.X - da.X * db.Z, da.X * db.Y - da.Y * db.X);
-                if (!(9.999999e-09f < c.X * c.X + c.Y * c.Y + c.Z * c.Z)) continue;
-                if (0x100 <= axes.Count) return axes;
-                axes.Add(new Axis(c * GameMath.InverseLength(c), 2));
-            }
-        }
-        return axes;
-    }
+    private const int PairMoved = 32, PairDifferences = 256, PairAxes = 256; // 2026-12-13
+    [ThreadStatic] private static Vector4[]? _pairScratch; // 2026-12-13
 
-    // Amedo
-    public static bool HullsContact_282778(ConvexHull a, Matrix4x4 ma, ConvexHull b, Matrix4x4 mb, out Vector3 push, out Vector3 contact)
+    // 2026-12-13
+    public static bool HullsContact_282778(ConvexHull a, in Matrix4x4 ma, ConvexHull b, in Matrix4x4 mb, out Vector3 push, out Vector3 contact)
     {
         push = default;
         contact = default;
-        var pa = new Vector3[a.Points.Length];
-        for (int i = 0; i < pa.Length; i++) pa[i] = Vector3.Transform(a.Points[i], ma);
-        var pb = new Vector3[b.Points.Length];
-        for (int i = 0; i < pb.Length; i++) pb[i] = Vector3.Transform(b.Points[i], mb);
-        var axes = HullHullAxes_282148(a, ma, b, mb);
+        var scratch = (_pairScratch ??= new Vector4[PairMoved + PairDifferences + PairAxes + 4]).AsSpan();
+        int pairs = a.Points.Length * b.Points.Length;
+        Character.CharacterCollision.MakeVertexDifferences_292C04(ma, a.Points, mb, b.Points, scratch, PairMoved);
+        var differences = scratch.Slice(PairMoved, PairDifferences);
+        var axes = scratch[(PairMoved + PairDifferences)..];
+        int count = Character.CharacterCollision.HullHullAxes_282148(a, ma, b, mb, axes);
+        if ((count & 3) != 0)
+            for (int at = count, left = 4 - (count & 3); left > 0; left--, at++) axes[at] = axes[count - 1];
+        int groups = pairs >> 2;
+        Character.CharacterCollision.GroupPoints_292CE8(differences, groups);
         float best = -Far;
-        int bestIndex = -1;
-        var bestDir = Vector3.Zero;
-        int usable = pa.Length * pb.Length >> 2 << 2; // Amedo
-        for (int k = 0; k < axes.Count; k++)
+        int chosen = -1;
+        var dir = Vector3.Zero;
+        for (int k = 0; k < count; k++)
         {
-            var dir = axes[k].Dir;
-            float lo = 3.689349e19f, hi = -3.689349e19f;
-            for (int i = 0, n = 0; i < pa.Length && n < usable; i++) // Amedo
-                for (int j = 0; j < pb.Length && n < usable; j++, n++)
-                {
-                    float v = GameMath.Dot(pa[i] - pb[j], dir);
-                    if (v < lo) lo = v;
-                    if (hi < v) hi = v;
-                }
-            if (0f < lo || hi < 0f) return false;
-            if (best < lo) { best = lo; bestIndex = k; push = dir * lo; bestDir = -dir; }
-            if (best < -hi) { best = -hi; bestIndex = k; push = dir * hi; bestDir = dir; }
+            var axis = axes[k];
+            float low, high;
+            if (pairs == 0x40) Character.CharacterCollision.SixteenGroupsRange_292DCC(differences, axis, out low, out high);
+            else Character.CharacterCollision.GroupsRange_292D44(differences, groups, axis, out low, out high);
+            if (0f < low) return false;
+            if (high < 0f) return false;
+            if (best < low)
+            {
+                chosen = k;
+                best = low;
+                dir = new Vector3(-axis.X, -axis.Y, -axis.Z);
+                push = new Vector3(GameMath.Ps2Mul(axis.X, low), GameMath.Ps2Mul(axis.Y, low), GameMath.Ps2Mul(axis.Z, low));
+            }
+            float under = -high;
+            if (best < under)
+            {
+                chosen = k;
+                best = under;
+                dir = new Vector3(axis.X, axis.Y, axis.Z);
+                push = new Vector3(GameMath.Ps2Mul(axis.X, high), GameMath.Ps2Mul(axis.Y, high), GameMath.Ps2Mul(axis.Z, high));
+            }
         }
-        if (bestIndex < 0) return true;
+        if (chosen < 0) return true; // Amedo 2026-12-13
         var moved = mb;
-        moved.Translation += push;
-        switch (axes[bestIndex].Type)
+        moved.M41 = GameMath.Ps2Add(mb.M41, push.X);
+        moved.M42 = GameMath.Ps2Add(mb.M42, push.Y);
+        moved.M43 = GameMath.Ps2Add(mb.M43, push.Z);
+        uint type = BitConverter.SingleToUInt32Bits(axes[chosen].W);
+        if (type == 0) contact = Xyz(b.HullSupportPoint_200648(moved, new Vector4(-dir.X, -dir.Y, -dir.Z, 1f)));
+        else if (type == 1) contact = Xyz(a.HullSupportPoint_200648(ma, new Vector4(dir, 1f)));
+        else if (type == 2)
         {
-            case 0: contact = Xyz(b.HullSupportPoint_200648(moved, new Vector4(-bestDir, 1f))); break; // 2026-12-07
-            case 1: contact = Xyz(a.HullSupportPoint_200648(ma, new Vector4(bestDir, 1f))); break;
-            case 2:
-                Vector4 a0 = default, a1 = default, b0 = default, b1 = default;
-                a.HullSupportEdge_200730(ma, new Vector4(bestDir, 1f), ref a0, ref a1);
-                b.HullSupportEdge_200730(moved, new Vector4(-bestDir, 1f), ref b0, ref b1);
-                contact = ClosestOnSecond(Xyz(a0), Xyz(a1), Xyz(b0), Xyz(b1));
-                break;
+            Vector4 a0 = default, a1 = default, b0 = default, b1 = default;
+            a.HullSupportEdge_200730(ma, new Vector4(dir, 1f), ref a0, ref a1);
+            b.HullSupportEdge_200730(moved, new Vector4(-dir.X, -dir.Y, -dir.Z, 1f), ref b0, ref b1);
+            contact = NearestPointOfSegment_283640(Xyz(a0), Xyz(a1), Xyz(b0), Xyz(b1));
         }
         return true;
     }
 
-    // Amedo
-    private static Vector3 ClosestOnSecond(in Vector3 a0, in Vector3 a1, in Vector3 b0, in Vector3 b1)
+    // 2026-12-13
+    private static Vector3 NearestPointOfSegment_283640(in Vector3 lineStart, in Vector3 lineEnd, in Vector3 start, in Vector3 end)
     {
-        var u = a1 - a0;
-        var v = b1 - b0;
-        var w = a0 - b0;
-        float uu = GameMath.Dot(u, u), uv = GameMath.Dot(u, v), vv = GameMath.Dot(v, v);
-        float det = uu * vv - uv * uv;
-        float t = MathF.Abs(det) < 1e-4f ? 0.5f : (GameMath.Dot(w, v) * uu - GameMath.Dot(w, u) * uv) / det;
-        if (t < 0f) t = 0f;
-        if (1f < t) t = 1f;
-        return b0 + v * t;
+        var line = GameMath.Ps2Sub(lineEnd, lineStart);
+        var segment = GameMath.Ps2Sub(end, start);
+        var apart = GameMath.Ps2Sub(lineStart, start);
+        float lineSquared = GameMath.Ps2Dot(line, line);
+        float both = GameMath.Ps2Dot(line, segment);
+        float determinant = GameMath.Ps2Sub(GameMath.Ps2Mul(lineSquared, GameMath.Ps2Dot(segment, segment)), GameMath.Ps2Mul(both, both));
+        float apartSegment = GameMath.Ps2Dot(apart, segment);
+        float apartLine = GameMath.Ps2Dot(apart, line);
+        float share = 0.5f;
+        if (!(MathF.Abs(determinant) < 0.0001f))
+            share = GameMath.Ps2Div(GameMath.Ps2Sub(GameMath.Ps2Mul(apartSegment, lineSquared), GameMath.Ps2Mul(apartLine, both)), determinant);
+        if (share < 0f) share = 0f;
+        if (1f < share) share = 1f;
+        return GameMath.Ps2Add(start, GameMath.Ps2Mul(segment, share));
     }
 }

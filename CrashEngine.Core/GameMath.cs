@@ -150,6 +150,20 @@ public static partial class GameMath
         return Chop(q, (BitConverter.DoubleToInt64Bits(q) & 0x1FFFFFFF) == 0 ? Math.FusedMultiplyAdd(-q, b, a) / b : 0.0); // Amedo 2026-12-07
     }
 
+    // Amedo 2026-12-13
+    public static float Ps2Max(float a, float b)
+    {
+        int x = BitConverter.SingleToInt32Bits(a), y = BitConverter.SingleToInt32Bits(b);
+        return BitConverter.Int32BitsToSingle(x < 0 && y < 0 ? Math.Min(x, y) : Math.Max(x, y));
+    }
+
+    // Amedo 2026-12-13
+    public static float Ps2Min(float a, float b)
+    {
+        int x = BitConverter.SingleToInt32Bits(a), y = BitConverter.SingleToInt32Bits(b);
+        return BitConverter.Int32BitsToSingle(x < 0 && y < 0 ? Math.Max(x, y) : Math.Min(x, y));
+    }
+
     // 2026-12-03
     public static int EeDiv(int a, int b) => b == 0 ? (a < 0 ? 1 : -1) : b == -1 ? unchecked(-a) : a / b;
 

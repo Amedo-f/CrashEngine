@@ -1,124 +1,220 @@
 using System.Numerics;
-using CrashEngine.Core;
+using static CrashEngine.Core.GameMath;
 
 namespace CrashEngine.Runtime.Physics;
 
 // Amedo 2026-09-29
 public sealed class RigidConstraint
 {
-    public uint Flags;
-    public Vector3 AxisWorld;
-    public float Limit;
-    public Quaternion A, B;
-    public Quaternion Rest;
-    public Vector3 Point;
-    public Vector3 LineOrigin, LineDir;
-    public Vector4 Plane;
+    public const uint Hinge = 0x1, Fixed = 0x10, OnLine = 0x20, OnPlane = 0x40, Limited = 0x100; // 2026-12-13
 
-    private static Quaternion Scale(Quaternion q, float k) => new(q.X * k, q.Y * k, q.Z * k, q.W * k);
+    // 2026-12-13
+    public uint Flags_0;
+    public Vector4 LocalAxis_10;
+    public Vector4 Axis_20;
+    public float Limit_30;
+    public Quaternion Hinge_40;
+    public Quaternion Hinge_50;
+    public Quaternion LimitCenter_60;
+    public Vector4 Fixed_70;
+    public Vector4 LinePoint_80;
+    public Vector4 LineDirection_90;
+    public Vector4 Plane_A0;
+    public RigidBody? Body_B0;
 
-    private static float Dot4(Quaternion a, Quaternion b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z + a.W * b.W;
-
-    public void Point_291128(Vector3 p)
+    // 2026-12-13
+    public void ConstrainPosition_288430(ref Vector4 position)
     {
-        Flags = (Flags & ~0x70u) | 0x10;
-        Point = p;
-    }
-
-    public void Line_291148(Vector3 origin, Vector3 dir)
-    {
-        Flags = (Flags & ~0x70u) | 0x20;
-        LineOrigin = origin;
-        LineDir = dir * GameMath.InverseLength(dir);
-    }
-
-    public void Plane_2911E0(Vector3 n, Vector3 p)
-    {
-        Flags = (Flags & ~0x70u) | 0x40;
-        Plane = new Vector4(n, -(n.X * p.X + n.Y * p.Y + n.Z * p.Z));
-    }
-
-    public void Limit_2910B8(float limit, Quaternion rest)
-    {
-        Limit = limit;
-        Flags |= 0x100;
-        Rest = rest;
-    }
-
-    public void Axis_2880F8(Vector3 l, Vector3 w)
-    {
-        Flags |= 1;
-        AxisWorld = w;
-        var cr = new Vector3(l.Y * w.Z - l.Z * w.Y, l.Z * w.X - l.X * w.Z, l.X * w.Y - l.Y * w.X);
-        float s = MathF.Sqrt(cr.X * cr.X + cr.Y * cr.Y + cr.Z * cr.Z);
-        float c = l.X * w.X + l.Y * w.Y + l.Z * w.Z;
-        GameMath.HalfAngleSinCos_18C488(ref s, ref c); // 2026-12-06
-        var axis = cr * GameMath.InverseLength(cr) * s;
-        var a = new Quaternion(axis, c);
-        var b = new Quaternion(
-            axis.Y * l.Z - axis.Z * l.Y + l.X * c,
-            axis.Z * l.X - axis.X * l.Z + l.Y * c,
-            axis.X * l.Y - axis.Y * l.X + l.Z * c,
-            -(l.X * axis.X + l.Y * axis.Y + l.Z * axis.Z));
-        a = Scale(a, GameMath.QuatInvLength_11C0B8(a, 0f, 0f));
-        b = Scale(b, GameMath.QuatInvLength_11C0B8(b, 0f, 0f));
-        A = new Quaternion(-a.X, -a.Y, -a.Z, a.W);
-        B = new Quaternion(-b.X, -b.Y, -b.Z, b.W);
-    }
-
-    public void Apply_288F58(RigidBody body)
-    {
-        body.Position = ProjectPoint_288430(body.Position);
-        body.Momentum = ProjectVector_2885B0(body.Momentum);
-        body.Velocity = ProjectVector_2885B0(body.Velocity);
-        body.Orientation = ProjectOrientation_2886F8(body.Orientation);
-        if ((Flags & 1) == 0) return;
-        body.AngularMomentum = AxisWorld * GameMath.Dot(body.AngularMomentum, AxisWorld);
-        body.Spin = AxisWorld * GameMath.Dot(body.Spin, AxisWorld);
-    }
-
-    private Vector3 ProjectPoint_288430(Vector3 p)
-    {
-        if ((Flags & 0x10) != 0) return Point;
-        if ((Flags & 0x20) != 0) return LineOrigin + LineDir * GameMath.Dot(LineDir, p - LineOrigin);
-        if ((Flags & 0x40) == 0) return p;
-        var n = new Vector3(Plane.X, Plane.Y, Plane.Z);
-        return p - n * (GameMath.Dot(n, p) + Plane.W);
-    }
-
-    private Vector3 ProjectVector_2885B0(Vector3 v)
-    {
-        if ((Flags & 0x10) != 0) return Vector3.Zero;
-        if ((Flags & 0x20) != 0) return LineDir * GameMath.Dot(LineDir, v);
-        if ((Flags & 0x40) == 0) return v;
-        var n = new Vector3(Plane.X, Plane.Y, Plane.Z);
-        return v - n * GameMath.Dot(n, v);
-    }
-
-    private Quaternion ProjectOrientation_2886F8(Quaternion q)
-    {
-        if ((Flags & 1) != 0)
+        uint flags = Flags_0;
+        if ((flags & Fixed) != 0)
         {
-            float ab = Dot4(A, B);
-            float kb = Dot4(q, new Quaternion(A.X * ab - B.X, A.Y * ab - B.Y, A.Z * ab - B.Z, A.W * ab - B.W)) / (ab * ab - 1f);
-            float ka = Dot4(q, A) - kb * ab;
-            var r = new Quaternion(A.X * ka + B.X * kb, A.Y * ka + B.Y * kb, A.Z * ka + B.Z * kb, A.W * ka + B.W * kb);
-            q = 9.999999e-09f < Dot4(r, r) ? Scale(r, GameMath.QuatInvLength_11C0B8(r, 0f, 1e-10f)) : A; // 2026-12-02
+            position = Fixed_70;
+            return;
         }
-        if ((Flags & 0x100) != 0) q = Limit_288938(q);
-        return q;
+        if ((flags & OnLine) != 0)
+        {
+            float x = Ps2Sub(position.X, LinePoint_80.X);
+            float y = Ps2Sub(position.Y, LinePoint_80.Y);
+            float z = Ps2Sub(position.Z, LinePoint_80.Z);
+            float along = Ps2Add(Ps2Add(Ps2Mul(LineDirection_90.X, x), Ps2Mul(LineDirection_90.Y, y)), Ps2Mul(LineDirection_90.Z, z));
+            position = new Vector4(
+                Ps2Add(LinePoint_80.X, Ps2Mul(LineDirection_90.X, along)),
+                Ps2Add(LinePoint_80.Y, Ps2Mul(LineDirection_90.Y, along)),
+                Ps2Add(LinePoint_80.Z, Ps2Mul(LineDirection_90.Z, along)),
+                1f);
+            return;
+        }
+        if ((flags & OnPlane) != 0)
+        {
+            float distance = Ps2Add(Ps2Add(Ps2Add(Ps2Mul(Plane_A0.X, position.X), Ps2Mul(Plane_A0.Y, position.Y)), Ps2Mul(Plane_A0.Z, position.Z)), Plane_A0.W);
+            position.X = Ps2Sub(position.X, Ps2Mul(Plane_A0.X, distance));
+            position.Y = Ps2Sub(position.Y, Ps2Mul(Plane_A0.Y, distance));
+            position.Z = Ps2Sub(position.Z, Ps2Mul(Plane_A0.Z, distance));
+        }
     }
 
-    private Quaternion Limit_288938(Quaternion q)
+    // 2026-12-13
+    public void ConstrainVelocity_2885B0(ref Vector4 velocity)
     {
-        float k = GameMath.QuatInvLength_11C0B8(Rest, 0f, 1e-10f); // 2026-12-03
-        var inverse = new Quaternion(-Rest.X * k, -Rest.Y * k, -Rest.Z * k, Rest.W * k);
-        var rel = GameMath.Mul_18D558(inverse, q);
-        int angle = GameMath.AxisAngle_186B50(ref rel, out var axis);
-        float a = angle * GameMath.UnitToRad;
-        if (!(a < -Limit) && !(Limit < a)) return q;
-        a = a < -Limit ? -Limit : Limit;
-        rel = GameMath.AxisAngle_18D798(axis, GameMath.Trunc(a * GameMath.RadToUnit));
-        return GameMath.Mul_18D558(Rest, rel);
+        uint flags = Flags_0;
+        if ((flags & Fixed) != 0)
+        {
+            velocity = new Vector4(0f, 0f, 0f, 1f);
+            return;
+        }
+        if ((flags & OnLine) != 0)
+        {
+            float along = Ps2Add(Ps2Add(Ps2Mul(LineDirection_90.X, velocity.X), Ps2Mul(LineDirection_90.Y, velocity.Y)), Ps2Mul(LineDirection_90.Z, velocity.Z));
+            velocity = new Vector4(Ps2Mul(LineDirection_90.X, along), Ps2Mul(LineDirection_90.Y, along), Ps2Mul(LineDirection_90.Z, along), 1f);
+            return;
+        }
+        if ((flags & OnPlane) != 0)
+        {
+            float distance = Ps2Add(Ps2Add(Ps2Mul(Plane_A0.X, velocity.X), Ps2Mul(Plane_A0.Y, velocity.Y)), Ps2Mul(Plane_A0.Z, velocity.Z));
+            velocity.X = Ps2Sub(velocity.X, Ps2Mul(Plane_A0.X, distance));
+            velocity.Y = Ps2Sub(velocity.Y, Ps2Mul(Plane_A0.Y, distance));
+            velocity.Z = Ps2Sub(velocity.Z, Ps2Mul(Plane_A0.Z, distance));
+        }
+    }
+
+    // 2026-12-13
+    public void ConstrainRotation_2886F8(ref Quaternion rotation)
+    {
+        if ((Flags_0 & Hinge) != 0)
+        {
+            var a = Hinge_40;
+            var b = Hinge_50;
+            float ab = Ps2Add(Ps2Add(Ps2Add(Ps2Mul(a.X, b.X), Ps2Mul(a.Y, b.Y)), Ps2Mul(a.Z, b.Z)), Ps2Mul(a.W, b.W));
+            float alongA = Ps2Add(Ps2Add(Ps2Add(Ps2Mul(rotation.X, a.X), Ps2Mul(rotation.Y, a.Y)), Ps2Mul(rotation.Z, a.Z)), Ps2Mul(rotation.W, a.W));
+            float t = Ps2Div(
+                Ps2Add(Ps2Add(Ps2Add(
+                    Ps2Mul(rotation.X, Ps2Sub(Ps2Mul(a.X, ab), b.X)),
+                    Ps2Mul(rotation.Y, Ps2Sub(Ps2Mul(a.Y, ab), b.Y))),
+                    Ps2Mul(rotation.Z, Ps2Sub(Ps2Mul(a.Z, ab), b.Z))),
+                    Ps2Mul(rotation.W, Ps2Sub(Ps2Mul(a.W, ab), b.W))),
+                Ps2Sub(Ps2Mul(ab, ab), 1f));
+            float s = Ps2Sub(alongA, Ps2Mul(t, ab));
+            var nearest = new Quaternion(
+                Ps2Add(Ps2Mul(a.X, s), Ps2Mul(b.X, t)),
+                Ps2Add(Ps2Mul(a.Y, s), Ps2Mul(b.Y, t)),
+                Ps2Add(Ps2Mul(a.Z, s), Ps2Mul(b.Z, t)),
+                Ps2Add(Ps2Mul(a.W, s), Ps2Mul(b.W, t)));
+            if (9.999999e-09f < Ps2Add(Ps2Add(Ps2Add(Ps2Mul(nearest.X, nearest.X), Ps2Mul(nearest.Y, nearest.Y)), Ps2Mul(nearest.Z, nearest.Z)), Ps2Mul(nearest.W, nearest.W)))
+            {
+                float inverse = QuatInvLength_11C0B8(nearest, 0f, 1e-10f);
+                nearest = new Quaternion(Ps2Mul(nearest.X, inverse), Ps2Mul(nearest.Y, inverse), Ps2Mul(nearest.Z, inverse), Ps2Mul(nearest.W, inverse));
+            }
+            else nearest = a;
+            rotation = nearest;
+        }
+        if ((Flags_0 & Limited) != 0) LimitRotation_288938(ref rotation);
+    }
+
+    // 2026-12-13
+    public void LimitRotation_288938(ref Quaternion rotation)
+    {
+        var given = rotation;
+        var center = LimitCenter_60;
+        float inverse = QuatInvLength_11C0B8(center, 0f, 1e-10f);
+        float negated = -inverse;
+        var turn = new Quaternion(Ps2Mul(center.X, negated), Ps2Mul(center.Y, negated), Ps2Mul(center.Z, negated), Ps2Mul(center.W, inverse));
+        turn = Mul_18D558(turn, given);
+        int angle = AxisAngle_186B50(ref turn, out var axis);
+        float radians = Ps2Mul(angle, UnitToRad);
+        float limit = Limit_30;
+        if (radians < -limit) radians = -limit;
+        else if (limit < radians) radians = limit;
+        else return;
+        int limited = FromValue_11BFA0(radians, 0);
+        turn = AxisAngle_18D798(axis, limited);
+        rotation = Mul_18D558(LimitCenter_60, turn);
+    }
+
+    // 2026-12-13
+    public void SetHinge_2880F8(in Vector4 localAxis, in Vector4 axis)
+    {
+        Flags_0 |= Hinge;
+        LocalAxis_10 = localAxis;
+        Axis_20 = axis;
+        var from = LocalAxis_10;
+        var to = Axis_20;
+        float nx = Ps2Sub(Ps2Mul(from.Y, to.Z), Ps2Mul(from.Z, to.Y));
+        float ny = Ps2Sub(Ps2Mul(from.Z, to.X), Ps2Mul(from.X, to.Z));
+        float nz = Ps2Sub(Ps2Mul(from.X, to.Y), Ps2Mul(from.Y, to.X));
+        float sine = Ps2Sqrt(Ps2Add(Ps2Add(Ps2Mul(nx, nx), Ps2Mul(ny, ny)), Ps2Mul(nz, nz)));
+        float cosine = Ps2Add(Ps2Add(Ps2Mul(from.X, to.X), Ps2Mul(from.Y, to.Y)), Ps2Mul(from.Z, to.Z));
+        HalfAngleSinCos_18C488(ref sine, ref cosine);
+        float inverse = InvLength_11C030(2.4999998e-09f, nx, ny, nz);
+        nx = Ps2Mul(Ps2Mul(nx, inverse), sine);
+        ny = Ps2Mul(Ps2Mul(ny, inverse), sine);
+        nz = Ps2Mul(Ps2Mul(nz, inverse), sine);
+        var turn = new Quaternion(nx, ny, nz, cosine);
+        var turned = new Quaternion(
+            Ps2Add(Ps2Sub(Ps2Mul(ny, from.Z), Ps2Mul(nz, from.Y)), Ps2Mul(from.X, cosine)),
+            Ps2Add(Ps2Sub(Ps2Mul(nz, from.X), Ps2Mul(nx, from.Z)), Ps2Mul(from.Y, cosine)),
+            Ps2Add(Ps2Sub(Ps2Mul(nx, from.Y), Ps2Mul(ny, from.X)), Ps2Mul(from.Z, cosine)),
+            -Ps2Add(Ps2Add(Ps2Mul(from.X, nx), Ps2Mul(from.Y, ny)), Ps2Mul(from.Z, nz)));
+        float scale = QuatInvLength_11C0B8(turn, 0f, 1e-10f);
+        turn = new Quaternion(Ps2Mul(turn.X, scale), Ps2Mul(turn.Y, scale), Ps2Mul(turn.Z, scale), Ps2Mul(turn.W, scale));
+        scale = QuatInvLength_11C0B8(turned, 0f, 1e-10f);
+        turned = new Quaternion(Ps2Mul(turned.X, scale), Ps2Mul(turned.Y, scale), Ps2Mul(turned.Z, scale), Ps2Mul(turned.W, scale));
+        Hinge_40 = new Quaternion(-turn.X, -turn.Y, -turn.Z, turn.W);
+        Hinge_50 = new Quaternion(-turned.X, -turned.Y, -turned.Z, turned.W);
+    }
+
+    // 2026-12-13
+    public void SetLocalHinge_291068(in Vector4 localAxis)
+    {
+        var axis = Rotate3_18E4B8(Body_B0!.World, localAxis);
+        SetHinge_2880F8(localAxis, axis);
+    }
+
+    // 2026-12-13
+    public void SetRotationLimit_2910B8(float limit)
+    {
+        Limit_30 = limit;
+        Flags_0 |= Limited;
+        LimitCenter_60 = Body_B0!.Orientation;
+    }
+
+    // 2026-12-13
+    public void FixHere_291108()
+    {
+        var m = Body_B0!.World;
+        FixAt_291128(new Vector4(m.M41, m.M42, m.M43, m.M44));
+    }
+
+    // 2026-12-13
+    public void FixAt_291128(in Vector4 position)
+    {
+        Flags_0 = (Flags_0 & ~(OnLine | OnPlane)) | Fixed;
+        Fixed_70 = position;
+    }
+
+    // 2026-12-13
+    public void KeepOnLine_291148(in Vector4 direction)
+    {
+        Flags_0 = (Flags_0 & ~(Fixed | OnPlane)) | OnLine;
+        var m = Body_B0!.World;
+        LinePoint_80 = new Vector4(m.M41, m.M42, m.M43, m.M44);
+        LineDirection_90 = direction;
+        float inverse = InvLength_11C030(2.4999998e-09f, LineDirection_90);
+        LineDirection_90.X = Ps2Mul(LineDirection_90.X, inverse);
+        LineDirection_90.Y = Ps2Mul(LineDirection_90.Y, inverse);
+        LineDirection_90.Z = Ps2Mul(LineDirection_90.Z, inverse);
+    }
+
+    // 2026-12-13
+    public void KeepOnPlaneThrough_2911E0(in Vector4 normal)
+    {
+        var m = Body_B0!.World;
+        KeepOnPlane_291220(PlaneFromNormal_18D178(normal, new Vector4(m.M41, m.M42, m.M43, m.M44)));
+    }
+
+    // 2026-12-13
+    public void KeepOnPlane_291220(in Vector4 plane)
+    {
+        Flags_0 = (Flags_0 & ~(Fixed | OnLine)) | OnPlane;
+        Plane_A0 = plane;
     }
 }

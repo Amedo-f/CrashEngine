@@ -116,8 +116,10 @@ public sealed partial class CharacterController
 
     public Func<object?, AgentLab.InstanceCell?>? CellOf; // Amedo 2026-12-08
     public Func<AgentLab.InstanceCell?[], int>? SolveLeftOut_139964; // Amedo 2026-12-08
+    public Func<PlaceTransform>? PlaceOf; // Amedo 2026-12-12
+    public Action? PlaceMoved; // Amedo 2026-12-12
     public Func<object, object, bool>? LinkedTo; // Amedo 2026-10-05
-    public Action<object, int>? Touch;
+    public Action<object, int, uint>? Touch; // 2026-12-10
     public Func<object, uint>? StateFlagsOf;
     public Func<object, int>? MotionStateOf; // Amedo
     public Func<Vector3?>? StrafeTarget_124; // Amedo
@@ -226,8 +228,6 @@ public sealed partial class CharacterController
     public static readonly ConvexHull SpinHull = BoxRange(0.99f, 0.05f, 0.9f); // Amedo 2026-09-27
     public static readonly ConvexHull CarrySpinHull = BoxRange(1.5f, 0.5f, 1.4f);
 
-    public Func<ConvexHull, Matrix4x4, uint, IReadOnlyList<object>>? OverlapQuery; // Amedo 2026-09-27
-
     // Amedo 2026-09-27
     public static ConvexHull BoxRange(float r, float y0, float y1) => new()
     {
@@ -244,53 +244,6 @@ public sealed partial class CharacterController
         EdgeDirs = [new(-1f, 0f, 0f), new(0f, 0f, -1f), new(0f, -1f, 0f)],
         Normals  = [new(0f, -1f, 0f), new(0f, 0f, -1f), new(1f, 0f, 0f)],
     };
-
-    // Amedo 2026-10-06
-    private static readonly ConvexHull SlamHull = ConvexHull.Box(new Vector3(-0.4f, -0.65f, -0.4f), new Vector3(0.4f, 0f, 0.8f));
-    private readonly List<object> _slamHits = new();
-
-    // Amedo 2026-10-06
-    private void SlamAttack_130B80()
-    {
-        if ((MotionFlagsHigh & (1u << 22)) == 0 || Link is not { } link || !link.SlamWindow_15FC00() || OverlapQuery is null || Touch is null) return;
-        if (Limbs.ExitMatrix(0, _getMatrix()) is not { } m) return;
-        _slamHits.Clear();
-        _slamHits.AddRange(OverlapQuery(SlamHull, m, 0x5F000));
-        foreach (var owner in _slamHits) SendTouch(owner, 0f);
-    }
-
-    // Amedo 2026-09-27
-    private void SpinAttack()
-    {
-        if (MotionState is not (6 or 10 or 13) || OverlapQuery is null || Touch is null) return;
-        var m = _getMatrix();
-        var hits = new List<object>();
-        if ((MotionFlagsHigh & (1u << 21)) == 0)
-        {
-            if ((MotionFlagsHigh & (1u << 22)) != 0) return;
-            hits.AddRange(OverlapQuery(SpinHull, m, 0x15F000));
-            hits.AddRange(OverlapQuery(StandHull, m, 0x15F000));
-        }
-        else hits.AddRange(OverlapQuery(CarrySpinHull, m, 0x15F000));
-        foreach (var owner in hits) SendTouch(owner, 0f);
-    }
-
-    public Func<Vector3, float, uint, IReadOnlyList<object>>? SphereQuery; // Amedo 2026-09-27
-    public Func<(Vector3 Min, Vector3 Max)>? InstanceBox;
-    public Action<object>? Collect;
-    public bool ActivePlayer { get; set; } = true;
-
-    // Amedo 2026-09-27
-    private void Pickups()
-    {
-        if (SphereQuery is null || InstanceBox is null) return;
-        var (min, max) = InstanceBox();
-        var center = (min + max) * 0.5f;
-        if (MotionState is not (6 or 10) && Touch is not null)
-            foreach (var owner in SphereQuery(center, 1f, 0x4000)) SendTouch(owner, 0f);
-        if (ActivePlayer && Collect is not null)
-            foreach (var owner in SphereQuery(center, 1.5f, 0x4000)) Collect(owner);
-    }
 
     public static ConvexHull Box(float height, float radius) => new()
     {
@@ -331,6 +284,14 @@ public sealed partial class CharacterController
     public int Phase => Locomotion.Phase;
 
     private Vector3 Position => _getMatrix().Translation;
+
+    // Amedo 2026-12-12: place->SyncPosition() then place->position; without a place (bare tests) the matrix's translation
+    private Vector3 SyncedPosition()
+    {
+        if (PlaceOf?.Invoke() is not { } place) return Position;
+        place.SyncPosition();
+        return new Vector3(place.Position.X, place.Position.Y, place.Position.Z);
+    }
     public Matrix4x4 GameMatrix => _getMatrix(); // Amedo 2026-09-28
 
     private void SetPosition(Vector3 p)
@@ -400,8 +361,8 @@ public sealed partial class CharacterController
         Bones.Joints_14B6D0(dt); // Amedo
         Bones.LookFrame_130958(dt); // Amedo
         SlamAttack_130B80(); // Amedo 2026-10-06
-        SpinAttack(); // Amedo 2026-09-27
-        Pickups();
+        SpinAttack_130D40(); // 2026-12-10
+        Pickups_130EE8(); // 2026-12-10
         Splash_1310D0(); // Amedo
         InvincibilityTimer(); // Amedo 2026-09-28
         if (Vehicle is null) // Amedo 2026-09-29
@@ -617,7 +578,7 @@ public sealed partial class CharacterController
             Limbs.Accumulated = new Vector3(GameMath.Ps2Add(Limbs.Accumulated.X, away.X), GameMath.Ps2Add(Limbs.Accumulated.Y, away.Y),
                                             GameMath.Ps2Add(Limbs.Accumulated.Z, away.Z));
         if (touchUp && kind == FitStanding)
-            for (int index = 0; index < touchedCount; index++) SendTouch(_fitTouched[index]!, 1f); // Amedo 2026-12-08
+            for (int index = 0; index < touchedCount; index++) SendTouch_1320A8(_fitTouched[index]!, 1f); // Amedo 2026-12-08
         return !overlaps;
     }
 
@@ -844,6 +805,13 @@ public sealed partial class CharacterController
     private void PlaceAt_1353B8(in Vector3 position)
     {
         var at = new Vector3(position.X, GameMath.Ps2Sub(position.Y, CenterOffset), position.Z);
+        if (PlaceOf?.Invoke() is { } place) // Amedo 2026-12-12
+        {
+            place.SyncPosition(); // 2026-12-12
+            if (!place.MoveTo(new Vector4(at, 1f))) return; // 2026-12-12
+            PlaceMoved?.Invoke(); // 2026-12-12
+            return;
+        }
         if (at != Position) SetPosition(at);
     }
 
@@ -953,7 +921,7 @@ public sealed partial class CharacterController
                 Locomotion.BouncePush_160548(BounceRestitution, bounce);
             }
         }
-        DispatchTouches(); // Amedo 2026-09-27
+        DispatchTouches_135960(); // 2026-12-10
         if (CollisionActive && !CutsceneMode) // 2026-12-08
         {
             SurfaceHazards();
@@ -1011,7 +979,7 @@ public sealed partial class CharacterController
             if (((ComponentMaskOf?.Invoke(owner) ?? 0u) & 0x1FF000u) == 0) continue;
             if (((StateFlagsOf?.Invoke(owner) ?? 0u) & 0x800) != 0) continue;
             crushed = false;
-            if (TouchClass_131ED0(owner) != 0) Touch?.Invoke(owner, 8); // Amedo 2026-11-19
+            Touch?.Invoke(owner, 8, TouchClass_131ED0(owner)); // 2026-12-10
         }
         return crushed;
     }
@@ -1029,7 +997,7 @@ public sealed partial class CharacterController
     {
         const float Moving = 0.2f, Short = 0.2f, Far = 0.4f;
         if (!(Moving < moved)) return;
-        var position = _getMatrix().Translation;
+        var position = SyncedPosition(); // 2026-12-12
         var went = new Vector3(GameMath.Ps2Sub(position.X, from.X), GameMath.Ps2Sub(GameMath.Ps2Add(position.Y, CenterOffset), from.Y),
                                GameMath.Ps2Sub(position.Z, from.Z));
         if (!(GameMath.LengthSquared_18AE00(went) < GameMath.Ps2Mul(moved, Short)) && !(Far < moved)) return;
@@ -1088,101 +1056,7 @@ public sealed partial class CharacterController
         }
     }
 
-    // Amedo 2026-09-27
-    private void DispatchTouches()
-    {
-        if (Touch is null) return;
-        var solid = Collision.Solid_20; // Amedo 2026-12-08
-        for (int index = 0; index < solid.Count_1200; index++) // Amedo 2026-12-08
-        {
-            var r = solid.Contacts_0[index]; // Amedo 2026-12-08
-            if ((r.Kind_10 & ContactKind.Hull) == 0 || r.Instance_8 is not { } owner) continue; // 2026-12-08
-            bool vertical = false;
-            if ((r.Kind_10 & ContactKind.StoodOn) != 0) // 2026-12-08
-            {
-                SendTouch(owner, 1f);
-                vertical = true;
-            }
-            if ((r.Kind_10 & ContactKind.Ground) != 0) // 2026-12-08
-            {
-                SendTouch(owner, -1f);
-                vertical = true;
-            }
-            if (vertical) continue;
-            if ((r.Kind_10 & ContactKind.Touched) != 0) SendTouch(owner, 0f); // 2026-12-08
-            if ((r.Kind_10 & ContactKind.PushRefused) != 0) SendTouch(owner, 0f); // 2026-12-08
-            if ((r.Kind_10 & ContactKind.PushedOut) != 0) SendTouch(owner, 0f); // 2026-12-08
-        }
-    }
-
-    // Amedo 2026-09-27
-    private void SendTouch(object owner, float dirY)
-    {
-        uint touchClass = TouchClass_131ED0(owner); // Amedo 2026-10-05
-        if (touchClass == 0) return;
-        int type = TouchType(dirY);
-        if (type == 0xF)
-        {
-            Touch!(owner, 4);
-            Touch(owner, 6);
-        }
-        else if (type == 0x10)
-        {
-            Touch!(owner, 5);
-            Touch(owner, 6);
-        }
-        else Touch!(owner, type);
-        if (touchClass == 0x1000) TouchBack?.Invoke(owner); // Amedo 2026-10-05
-        if (InstanceFlagsOf is { } flagsOf && (flagsOf(owner) & 0x8000) != 0) TouchHook?.Invoke(owner); // Amedo 2026-09-30
-    }
-
-    // Amedo
-    private void SendAttack_1327D8(object owner, float dirY)
-    {
-        uint cls = 0;
-        if (!ReferenceEquals(owner, Self) && ComponentMaskOf is { } maskOf)
-        {
-            uint m = maskOf(owner);
-            if ((m & 0x1000) != 0) cls = 0x1000;
-            else if ((m & 0x2000) != 0) cls = 0x2000;
-            else if ((m & 0x4000) != 0) cls = 0x4000;
-            else if ((m & 0x100000) != 0) cls = 0x100000;
-            else if ((m & 0x8000) != 0) cls = 0x8000;
-            else if ((m & 0x10000) != 0) cls = 0x10000;
-            else if ((m & 0x20000) != 0) cls = 0x20000;
-            else if ((m & 0x40000) != 0) cls = 0x40000;
-        }
-        if (cls != 0) Touch!(owner, dirY == -1f ? 4 : dirY == 1f ? 5 : 3);
-        if (InstanceFlagsOf is { } flagsOf && (flagsOf(owner) & 0x8000) != 0) TouchHook?.Invoke(owner);
-    }
-
     public Action? HullHits; // Amedo
-    public Action<object>? TouchHook; // Amedo 2026-09-30
-    public Action<object>? TouchBack; // Amedo 2026-10-05
-    public Func<object, uint>? ComponentMaskOf;
-
-    // Amedo 2026-10-05
-    private uint TouchClass_131ED0(object owner)
-    {
-        if (ReferenceEquals(owner, Self)) return 0;
-        if (ComponentMaskOf is not { } maskOf) return 0x10;
-        uint m = maskOf(owner);
-        if ((m & 0x1000) != 0)
-            return Link?.Follower_15FE98() is { } follower && ReferenceEquals(follower.Self, owner) ? 0u : 0x1000u;
-        if ((m & 0x2000) != 0) return 0x2000;
-        if ((m & 0x4000) != 0) return 0x4000;
-        if ((m & 0x100000) != 0) return 0x100000;
-        if ((m & 0x8000) != 0) return 0x8000;
-        if ((m & 0x10000) != 0) return 0x10000;
-        if ((m & 0x20000) != 0) return 0x20000;
-        if ((m & 0x40000) != 0) return 0x40000;
-        return (m & 0x10) != 0 ? 0x10u : 0u;
-    }
-
-    internal void TouchSide(object owner) // Amedo 2026-09-27
-    {
-        if (Touch is not null) SendTouch(owner, 0f);
-    }
 
     // Amedo
     internal void SweepRay_14E590(Vector3 dir, float push)
@@ -1197,7 +1071,7 @@ public sealed partial class CharacterController
         var cast = new CollisionWorld.CastOut { WantPoint = true }; // 2026-12-07
         if (!CollisionWorld.SegmentHitsInstances_281F18(ChunkCells?.Invoke(), new Vector4(from, 1f), new Vector4(to, 1f), query, 0x5A010, ref cast)) return; // 2026-12-07
         if (query.Instance_20 is not { } cell || cell.Owner is not { } owner) return; // 2026-12-07
-        TouchSide(owner);
+        TouchSide_13FDE0(owner); // 2026-12-10
         if (((ComponentMaskOf?.Invoke(owner) ?? 0u) & 0x1FF000) != 0 && ((StateFlagsOf?.Invoke(owner) ?? 0u) & 0x1000) == 0) return;
         SweepPush_14E590(new Vector3(cast.Point.X, cast.Point.Y, cast.Point.Z), to, dir, push); // 2026-12-07
     }
@@ -1216,17 +1090,6 @@ public sealed partial class CharacterController
     {
         int c = ShapeClass();
         return c == 0 || StateFlagsOf is null || (StateFlagsOf(owner) & (1u << c)) != 0;
-    }
-
-    // Amedo 2026-09-27
-    public int TouchType(float dirY)
-    {
-        if ((MotionFlagsHigh & (1u << 22)) != 0) return 9;
-        int s = MotionState;
-        if (s is 7 or 8 or (>= 10 and < 15)) return s;
-        if (dirY == -1f && Velocity.Y < -1f) return s == 6 ? 0xF : 4;
-        if (dirY == 1f && 0f <= Velocity.Y) return s == 6 ? 0x10 : 5;
-        return s == 6 ? 6 : 3;
     }
 
     // 2026-12-10
@@ -1261,7 +1124,7 @@ public sealed partial class CharacterController
         if (StandingOn is not { } support || PartMatrix is null || !ReferenceEquals(ModelOf?.Invoke(support), SupportModel)) return false; // Amedo
         var matrix = PartMatrix(support, StandingPart);
         var point = GameMath.Transform_18E4F0(matrix, new Vector4(SupportLocal, 1f));
-        var position = Position;
+        var position = SyncedPosition(); // 2026-12-12
         position.Y = GameMath.Ps2Add(position.Y, CenterOffset);
         plat = new Vector3(GameMath.Ps2Sub(point.X, position.X), GameMath.Ps2Sub(point.Y, position.Y), GameMath.Ps2Sub(point.Z, position.Z));
         var turned = GameMath.Mul_18E5A0(SupportInverse, matrix);

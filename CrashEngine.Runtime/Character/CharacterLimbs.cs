@@ -113,7 +113,7 @@ public sealed class CharacterLimbs
                     {
                         var gap = bodyHit - pos;
                         push += bn * MathF.Sqrt(GameMath.Dot(gap, gap));
-                        owner.TouchSide(body);
+                        owner.TouchSide_13FDE0(body); // 2026-12-10
                         owner.LimbTouched = body; // Amedo 2026-09-30
                         owner.LimbTouchPush = Smooth_13CA60();
                     }

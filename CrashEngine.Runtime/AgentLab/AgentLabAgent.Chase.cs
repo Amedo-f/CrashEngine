@@ -92,49 +92,25 @@ public sealed partial class AgentLabAgent
         _velocity.Y += oldY;
     }
 
-    private void GroundTrack(PhysicsController ctrl, float dt) // Amedo 2026-09-27
-    {
-        if ((ctrl.Flags & (PhysicsController.TouchedAgent | PhysicsController.TouchedTerrain)) == 0 && 0.2f < ctrl.AirTime)
-        {
-            float t = (ctrl.Has(PhysicsController.TiltPowerSet) ? ctrl.ParamB4 * 1.5f : 21f) * dt;
-            var relaxed = ctrl.GroundNormal + (Vector3.UnitY - ctrl.GroundNormal) * t;
-            ctrl.GroundNormal = relaxed * GameMath.InverseLength(relaxed);
-        }
-        var n = ctrl.GroundNormal;
-        var m = LocalMatrix;
-        var right = new Vector3(m.M11, m.M12, m.M13);
-        var forward = Vector3.Cross(right, n);
-        var side = Vector3.Cross(n, forward);
-        var q = GameMath.MatrixToQuat_186900(new Matrix4x4(side.X, side.Y, side.Z, 0f,
-                                                          n.X, n.Y, n.Z, 0f,
-                                                          forward.X, forward.Y, forward.Z, 0f,
-                                                          0f, 0f, 0f, 1f)); // Amedo
-        if (q != LocalRotation) SetLocalRotation(q);
-        var press = n * -0.07f;
-        if (MathF.Abs(press.X) <= 5e-5f && MathF.Abs(press.Y) <= 5e-5f && MathF.Abs(press.Z) <= 5e-5f) return;
-        SetLocalPosition(LocalMatrix.Translation + press);
-    }
-
     // Amedo
     private void StepRiddenAirChase_2310B0(RigidBody body, float dt)
     {
         var m = LocalMatrix;
         var forward = new Vector3(m.M31, m.M32, m.M33);
         var bodyForward = new Vector3(body.World.M31, body.World.M32, body.World.M33);
-        float pull = -(_homePower * dt * (body.Mass * 60f));
-        var d = _moveTarget - m.Translation;
+        // 2026-12-13
+        float pull = -GameMath.Ps2Mul(GameMath.Ps2Mul(_homePower, dt), GameMath.Ps2Mul(body.Mass, 60f));
+        var d = GameMath.Ps2Sub(_moveTarget, PlacePosition());
         if (d.X == 0f && d.Z == 0f) d.X = 0.01f;
-        float inv = GameMath.InverseLength(d);
-        d = new Vector3(d.X * inv, d.Y * inv, d.Z * inv);
+        d = GameMath.Ps2Mul(d, GameMath.InverseLength(d));
         int yaw = GameMath.SignedAngleAboutY_18DDD0(new Vector4(bodyForward, 1f), new Vector4(d, 1f)); // 2026-12-06
-        body.Torque += new Vector3(0f, yaw * 9.58738e-5f * pull, 0f);
-        var w = Vector3.Cross(Vector3.Cross(Vector3.UnitY, d), d);
-        float iw = GameMath.InverseLength(w);
-        w = new Vector3(-(w.X * iw), -(w.Y * iw), -(w.Z * iw));
-        var level = Vector3.Cross(new Vector3(body.World.M21, body.World.M22, body.World.M23), w);
-        body.Torque += new Vector3(level.X * pull, level.Y * pull, level.Z * pull);
-        float push = _chaseCurrentSpeed + _chaseCurrentSpeed;
-        body.Force += new Vector3(forward.X * push * body.Mass, forward.Y * push * body.Mass, forward.Z * push * body.Mass);
+        body.Torque = GameMath.Ps2Add(body.Torque, new Vector3(0f, GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.CvtSW(yaw), 9.58738e-5f), pull), 0f));
+        var w = GameMath.Ps2Cross(GameMath.Ps2Cross(Vector3.UnitY, d), d);
+        w = -GameMath.Ps2Mul(w, GameMath.InverseLength(w));
+        var level = GameMath.Ps2Cross(new Vector3(body.World.M21, body.World.M22, body.World.M23), w);
+        body.Torque = GameMath.Ps2Add(body.Torque, GameMath.Ps2Mul(level, pull));
+        float push = GameMath.Ps2Add(_chaseCurrentSpeed, _chaseCurrentSpeed);
+        body.Force = GameMath.Ps2Add(body.Force, GameMath.Ps2Mul(GameMath.Ps2Mul(forward, push), body.Mass));
     }
 
     // Amedo

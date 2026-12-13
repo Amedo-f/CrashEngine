@@ -99,7 +99,7 @@ public sealed class Hoverboard : Vehicle
         Owner.Body5 = null;
         var body = new RigidBody { Radius = 0.5f };
         body.SetBoxInertia(1f, 1.3f, 1.3f, 1.3f);
-        body.InitFromTransform(Owner.GameMatrix);
+        body.MoveTo_28CE88(Owner.GameMatrix);
         body.CollisionMask = BodyMask;
         body.Flags2 &= ~RigidBody.SyncTransform;
         Owner.Body5 = body;

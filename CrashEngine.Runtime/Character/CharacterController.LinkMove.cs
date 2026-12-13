@@ -99,7 +99,7 @@ public sealed partial class CharacterController
             AfterSlide_138790(ground, move, groundNormal, end); // 2026-12-08
             var step = GameMath.Ps2Sub(end, from);
             if (Collision.StepUp_286F40(end, motion, ref step, onGround)) MoveInstanceBy(step);
-            DispatchTouches(); // Amedo
+            DispatchTouches_135960(); // 2026-12-10
             if (CollisionActive && !CutsceneMode) // 2026-12-08
             {
                 SurfaceHazards();
