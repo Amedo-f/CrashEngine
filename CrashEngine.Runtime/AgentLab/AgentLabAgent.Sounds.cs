@@ -9,11 +9,11 @@ public sealed partial class AgentLabAgent
 
     // Amedo 2026-09-30
     private Func<bool>? _soundAlive;
-    private Func<Vector3?>? _soundPosition;
+    private Func<RuntimeSounds.SoundPlace?>? _soundPosition; // 2026-12-11
     internal bool Released { get; set; }
     private Func<bool> SoundAlive => _soundAlive ??= () => !Destroyed && !Released && Entity.Active;
-    private Func<Vector3?> SoundPosition => _soundPosition ??= () => SoundAlive() ? RootPoint(GamePosition) : null;
-    private Vector3? MusicEmitterPosition() => ChunkA0 is { } c && c.DrawFrame == World.Frame ? RootPoint(GamePosition) : null; // Amedo
+    private Func<RuntimeSounds.SoundPlace?> SoundPosition => _soundPosition ??= () => SoundAlive() ? SoundPlaceAt(GamePosition) : null; // 2026-12-11
+    internal RuntimeSounds.SoundPlace SoundPlaceAt(Vector3 local) => new(ChunkA0, new Vector4(local, 1f)); // Amedo 2026-12-11
 
     private int RandomIndex(int n) => World.Rng.GetRandom_18C018(n); // Amedo
 
@@ -28,7 +28,7 @@ public sealed partial class AgentLabAgent
         if ((flags & 0x7000) == 0) volume = RuntimeMusic.ChannelZeroVolume(id);
         if (channel == 3)
         {
-            music.AddEmitter_1DDB10(() => Destroyed || Released, MusicEmitterPosition, id, volume, volume, BitConverter.UInt32BitsToSingle(Arg(4)), (flags & 0x8000) != 0, Entity.Name); // Amedo
+            music.AddEmitter_1DDB10(() => Destroyed || Released, () => SoundPlaceAt(GamePosition), id, volume, volume, BitConverter.UInt32BitsToSingle(Arg(4)), (flags & 0x8000) != 0, Entity.Name); // Amedo
             return;
         }
         if (channel > 3) return;
@@ -36,18 +36,18 @@ public sealed partial class AgentLabAgent
     }
 
     private void EndContextMusic(IReadOnlyList<uint> a) =>
-        World.Music?.End(1, BitConverter.UInt32BitsToSingle(a.Count > 0 ? a[0] : 0u));
+        World.Music?.End_1E5290(1, BitConverter.UInt32BitsToSingle(a.Count > 0 ? a[0] : 0u)); // 2026-12-11
 
     // Amedo 2026-09-29
     private void EndMusic_224A10(IReadOnlyList<uint> a) =>
-        World.Music?.End((int)((a.Count > 1 ? a[1] : 0u) & 7), BitConverter.UInt32BitsToSingle(a.Count > 0 ? a[0] : 0u));
+        World.Music?.End_1E5290((int)((a.Count > 1 ? a[1] : 0u) & 7), BitConverter.UInt32BitsToSingle(a.Count > 0 ? a[0] : 0u)); // 2026-12-11
 
     internal void PlaySoundSlot(ushort slot)
     {
         if (World.Sounds is not { } sounds) return;
         ushort id = SoundForSlot(slot);
         if (id == 0xFFFF) return;
-        sounds.PlayAt(id, RootPoint(GamePosition), -1f, -1f, $"{Entity.Name} slot {slot} (0x21E310)", SoundAlive); // Amedo 2026-09-30
+        sounds.PlayAt(id, SoundPlaceAt(GamePosition), -1f, -1f, $"{Entity.Name} slot {slot} (0x21E310)", SoundAlive); // Amedo 2026-12-11
     }
 
     internal ushort SoundForSlot(ushort slot)
@@ -101,45 +101,68 @@ public sealed partial class AgentLabAgent
             id = SoundForSlot(slot);
         }
         if (id == 0xFFFF) return;
-        float volume = 0f < variable ? variable : -1f, pitch = -1f;
-        if ((flags & 0x8000) != 0) volume = (0f < variable ? variable : 1f) + RandomSpread(F(9));
-        if ((flags & 0x10000) != 0) pitch = F(7);
-        if ((flags & 0x4000) != 0) pitch = ((flags & 0x10000) != 0 ? pitch : 1f) + RandomSpread(F(8));
-        bool store = (flags & 0x800000) != 0 && _storedSound160 < 0; // Amedo 2026-10-05
+        if (!(Metric < SoundSeenLimit || (flags & 0x801000) != 0)) return; // 2026-12-11
+        float level = 1f; // 2026-12-11
+        bool hasLevel = false;
+        if (0f < variable)
+        {
+            level = variable;
+            hasLevel = true;
+        }
+        if ((flags & 0x8000) != 0)
+        {
+            hasLevel = true;
+            level += RandomSpread(F(9));
+        }
+        float scale = 1f;
+        bool hasScale = false;
+        if ((flags & 0x10000) != 0)
+        {
+            scale = F(7);
+            hasScale = true;
+        }
+        if ((flags & 0x4000) != 0)
+        {
+            hasScale = true;
+            scale += RandomSpread(F(8));
+        }
         if (World.Sounds is not { } sounds) return; // Amedo 2026-09-30
+        int voiceKind = sounds.ReverbKey_22EA78?.Invoke() ?? 0;
+        int kept = -1;
+        if ((flags & 0x800000) != 0 && _storedSound160 == RuntimeSounds.NoInstanceSound) kept = 0;
+        float volume = hasLevel ? level : -1f, pitch = hasScale ? scale : -1f;
         string who = $"{Entity.Name} slot {slot} flags 0x{flags:X8} vol {volume:0.###} pitch {pitch:0.###}";
-        int category = (int)((flags >> 8) & 7); // Amedo 2026-10-06
+        int group = (int)((flags >> 8) & 7); // Amedo 2026-10-06
+        int channel = RuntimeSounds.NoInstanceSound;
         if ((flags & 0x800) != 0) // Amedo 2026-12-03
         {
-            if (store)
-            {
-                int h = sounds.PlayUnplacedSoundById_1E56E8(id, volume, pitch, who, SoundAlive, category);
-                if (h >= 0) _storedSound160 = h;
-            }
-            else sounds.PlaySoundById_1E5580(id, volume, pitch, who, SoundAlive, category);
+            if (kept == 0) channel = sounds.PlayUnplacedSoundById_1E56E8(volume, pitch, id, group, SoundAlive, voiceKind, who);
+            else sounds.PlaySoundById_1E5580(id, volume, pitch, who, SoundAlive, group);
         }
-        else if ((flags & 0x801000) != 0) // Amedo 2026-12-03
-        {
-            int h = sounds.PlayTracked(id, SoundPosition, volume, pitch, who, category, persistent: store); // Amedo 2026-10-06
-            if (store && (flags & 0x800) == 0 && h >= 0) _storedSound160 = h; // Amedo 2026-10-05
-        }
-        else sounds.PlayAt(id, RootPoint(GamePosition), volume, pitch, who, SoundAlive, category); // Amedo 2026-10-06
+        else if ((flags & 0x801000) != 0) channel = sounds.PlayInstanceSoundById_1E54D8(volume, pitch, id, group, SoundPosition, voiceKind, kept, who); // 2026-12-11
+        else sounds.PlayAt(id, SoundPlaceAt(GamePosition), volume, pitch, who, SoundAlive, group); // Amedo 2026-12-11
+        if (channel != RuntimeSounds.NoInstanceSound && (flags & 0x800000) != 0 && kept == 0) _storedSound160 = (byte)channel; // 2026-12-11
     }
 
-    // Amedo 2026-10-05
-    private int _storedSound160 = -1;
+    private const uint SoundSeenLimit = 0x1FA4; // Amedo 2026-12-11
 
+    // Amedo 2026-12-11
+    private byte _storedSound160 = RuntimeSounds.NoInstanceSound;
+
+    // Amedo 2026-12-11
     private void StopStoredSound_23DB30()
     {
-        if (_storedSound160 < 0) return;
-        World.Sounds?.Stop_1E50C8(_storedSound160);
-        _storedSound160 = -1;
+        if (_storedSound160 == RuntimeSounds.NoInstanceSound) return;
+        World.Sounds?.StopInstanceSound_1E50C8(_storedSound160);
+        _storedSound160 = RuntimeSounds.NoInstanceSound;
     }
 
-    private void ModifyStoredSound_224CE8(uint arg0, float pitch, float volume) // Amedo
+    // Amedo 2026-12-11
+    private void ModifyStoredSound_224CE8(uint arg0, float pitch, float volume)
     {
-        if (_storedSound160 < 0 || World.Sounds is not { } sounds) return;
-        sounds.SetTracked_1E51C0(_storedSound160, (arg0 & 2) != 0 ? volume : null, (arg0 & 1) != 0 ? pitch : null);
+        if (World.Sounds is not { } sounds) return;
+        if ((arg0 & 1) != 0) sounds.SetInstanceSoundPitch_1E51C0(pitch, _storedSound160);
+        if ((arg0 & 2) != 0) sounds.SetInstanceSoundVolume_1E5168(volume, _storedSound160);
     }
 
     // Amedo 2026-09-30
@@ -166,6 +189,6 @@ public sealed partial class AgentLabAgent
         if ((flags & (1ul << 36)) != 0) pitch += RandomSpread(F(19));
         if ((flags & 0x8000000) != 0) pitch *= F(9); // Amedo 2026-09-30
         if (World.Sounds is not { } sounds) return; // Amedo 2026-09-30
-        sounds.PlayAt(id, RootPoint(position), volume, pitch, $"{Entity.Name} trail", SoundAlive, ((flags >> 23) & 7) == 1 ? 1 : 0); // Amedo 2026-10-06
+        sounds.PlayAt(id, SoundPlaceAt(position), volume, pitch, $"{Entity.Name} trail", SoundAlive, ((flags >> 23) & 7) == 1 ? 1 : 0); // Amedo 2026-12-11
     }
 }

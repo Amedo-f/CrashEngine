@@ -59,19 +59,29 @@ public sealed class MusicBank
         if (t.Type == 0) result = (data.AsSpan(header ? 0x30 : 0).ToArray(), null);
         else
         {
-            var left = new List<byte>(t.Size / 2);
-            var right = new List<byte>(t.Size / 2);
+            int total = 0; // Amedo 2026-12-10
+            for (int p = 0; p < t.Size; p += 2 * Interleave) total += Valid(t, p, out _);
+            var left = new byte[total];
+            var right = new byte[total];
+            int at = 0;
             for (int p = 0; p < t.Size; p += 2 * Interleave)
             {
-                int n = Math.Min(Interleave, (t.Size - p) / 2);
-                bool last = t.Size <= p + 2 * Interleave;
-                int valid = last && 0 < t.LastChunk && t.LastChunk < n ? t.LastChunk : n;
-                left.AddRange(data.AsSpan(p, valid).ToArray());
-                right.AddRange(data.AsSpan(p + n, valid).ToArray());
+                int valid = Valid(t, p, out int n);
+                data.AsSpan(p, valid).CopyTo(left.AsSpan(at));
+                data.AsSpan(p + n, valid).CopyTo(right.AsSpan(at));
+                at += valid;
             }
-            result = (left.ToArray(), right.ToArray());
+            result = (left, right);
         }
         _cache[id] = result;
         return result;
+    }
+
+    // Amedo 2026-12-10
+    private int Valid(Track t, int p, out int n)
+    {
+        n = Math.Min(Interleave, (t.Size - p) / 2);
+        bool last = t.Size <= p + 2 * Interleave;
+        return last && 0 < t.LastChunk && t.LastChunk < n ? t.LastChunk : n;
     }
 }

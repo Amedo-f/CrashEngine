@@ -34,7 +34,7 @@ public sealed class VideoController
     }
 
     // 2026-12-03
-    public bool VideoReady_29E050() => (Flags_0 & Speech_100000000000) != 0 && _world.Music is { } music && music.IsReady(1);
+    public bool VideoReady_29E050() => (Flags_0 & Speech_100000000000) != 0 && _world.Music is { } music && music.IsReady_1E52D8(1); // 2026-12-11
 
     // 2026-12-03
     public bool StartQueuedMovie_29E088()
@@ -47,10 +47,10 @@ public sealed class VideoController
     // 2026-12-03
     private bool PlayPrepared_1E52D8()
     {
-        if (_world.Music is { } music && music.IsReady(1))
+        if (_world.Music is { } music && music.IsReady_1E52D8(1)) // 2026-12-11
         {
             Flags_0 &= ~Waiting_20000000000;
-            music.Play(1, 1f, 1f, 0f);
+            music.Play_1E5220(1, 1f, 1f, 0f); // 2026-12-11
             State_8 = 3;
             Flags_0 &= ~Accepted_200000000000;
             return true;
@@ -128,8 +128,11 @@ public sealed class VideoController
     // 2026-12-03
     private void StopCutscene_29A4A0()
     {
-        _world.Music?.StopCutsceneMusic_29E390(1);
+        StopCutsceneMusic_29E390(); // 2026-12-11
         Retries_10 = 0;
         _owner_64 = false;
     }
+
+    // 2026-12-11
+    private void StopCutsceneMusic_29E390() => _world.Music?.End_1E5290(1, 0f);
 }

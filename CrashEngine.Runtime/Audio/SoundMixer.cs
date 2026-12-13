@@ -59,7 +59,17 @@ public sealed class SoundMixer
         public bool Send; // Amedo 2026-11-11
         public SpuAdsr Env; // Amedo 2026-12-03
         public bool HasEnv; // Amedo 2026-12-03
+        public int Use; // Amedo 2026-12-11
+        public bool Signed15; // Amedo 2026-12-11
     }
+
+    // Amedo 2026-12-11
+    private static int Volume15(int volume, bool signed15) => signed15 ? volume & 0x7FFF : Math.Clamp(volume, 0, 0x3FFF);
+
+    // Amedo 2026-12-11
+    private static int Signed15(int volume) => 0x4000 <= volume ? volume - 0x8000 : volume;
+
+    public const int UseNone = 0, UseInstanceSound = 1, UseMusic = 2; // Amedo 2026-12-11
 
     public const int CoreVoices = 24; // Amedo 2026-11-11
     private readonly SpuReverb[] _reverb = [new(), new()]; // Amedo 2026-11-11
@@ -71,7 +81,6 @@ public sealed class SoundMixer
 
     public float MasterVolume { get; set; } = 1f;
     public bool Muted { get; set; }
-    public bool Mono { get; set; } // Amedo
 
     private readonly short[] _pcm = new short[SampleRate * 2 * 2]; // Amedo
     private int _pcmRead, _pcmCount;
@@ -114,9 +123,9 @@ public sealed class SoundMixer
         for (int i = 0; i < VoiceCount; i++) _voices[i] = new Voice();
     }
 
-    public int Start(byte[] adpcm, int pitch, int volL, int volR, bool repeat = true, int group = 0, int key = 0, int adsrWord = -1) // Amedo 2026-12-03
+    public int Start(byte[] adpcm, int pitch, int volL, int volR, bool repeat = true, int group = 0, int key = 0, int adsrWord = -1, int use = UseNone, bool signed15 = false) // Amedo 2026-12-11
     {
-        lock (_lock) return Claim(adpcm, pitch, volL, volR, false, repeat, group, key, adsrWord);
+        lock (_lock) return Claim(adpcm, pitch, volL, volR, false, repeat, group, key, adsrWord, use, signed15: signed15);
     }
 
     // Amedo 2026-11-11
@@ -130,7 +139,7 @@ public sealed class SoundMixer
             int best = 0, score = -1;
             for (int b = 0; b < _reverb.Length; b++)
             {
-                int s = _reverb[b].Mode == 0 ? 10000 : FreeVoices(b);
+                int s = _reverb[b].Mode == 0 ? 10000 : FreeVoices_1DF7A0(b, 0); // 2026-12-11
                 if (score < s)
                 {
                     score = s;
@@ -142,51 +151,119 @@ public sealed class SoundMixer
         }
     }
 
+    // Amedo 2026-12-11
+    public void ReverbOff_1E59A8(int core)
+    {
+        lock (_lock) _reverb[core].Off_1E59A8();
+    }
+
+    // Amedo 2026-12-11
+    public void ClearReverbs_1E6308()
+    {
+        lock (_lock)
+            foreach (var bank in _reverb) bank.Cleared_1E70F0 = true;
+    }
+
+    // Amedo 2026-12-11
+    public void RestoreReverbs_1E6330()
+    {
+        lock (_lock)
+            foreach (var bank in _reverb)
+            {
+                bank.Cleared_1E70F0 = false;
+                if (bank.Mode != 0) bank.Set_A414(bank.Mode, bank.EvolL, bank.EvolR);
+            }
+    }
+
+    // Amedo 2026-12-11
+    public bool UpdateBank_1DF020(int core)
+    {
+        lock (_lock)
+        {
+            var bank = _reverb[core];
+            bool sending = false;
+            for (int i = core * CoreVoices; i < (core + 1) * CoreVoices; i++)
+            {
+                var v = _voices[i];
+                if (v.On && !v.Stream && v.Send) sending = true;
+            }
+            if (sending || bank.Mode == 0)
+            {
+                bank.IdleFrames_18 = 0;
+                return false;
+            }
+            if (bank.IdleFrames_18 < 0x12D)
+            {
+                bank.IdleFrames_18++;
+                return false;
+            }
+            bank.Off_1E59A8();
+            bank.IdleFrames_18 = 0;
+            return true;
+        }
+    }
+
     // Amedo 2026-11-11
     public (int Mode, int Evol) Bank(int core)
     {
         lock (_lock) return (_reverb[core].Mode, _reverb[core].EvolL);
     }
 
-    private int FreeVoices(int core)
+    // Amedo 2026-12-11
+    private bool Takeable_1DF7A0(int i, int steal) => !_voices[i].On || (steal != 0 && _voices[i].Use == UseNone);
+
+    // Amedo 2026-12-11
+    private int FreeVoices_1DF7A0(int core, int steal)
     {
         int n = 0;
         for (int i = core * CoreVoices; i < (core + 1) * CoreVoices; i++)
-            if (!_voices[i].On) n++;
+            if (Takeable_1DF7A0(i, steal)) n++;
         return n;
     }
 
-    private int FreeVoice(int core)
+    // Amedo 2026-12-11
+    private int TakeVoice_1DF7A0(int core, int steal)
     {
         for (int i = core * CoreVoices; i < (core + 1) * CoreVoices; i++)
-            if (!_voices[i].On) return i;
+            if (Takeable_1DF7A0(i, steal)) return i;
         return -1;
     }
 
     // Amedo 2026-11-11
-    private int Alloc_1DF7A0(int key)
+    private int Alloc_1DF7A0(int key, int steal) // 2026-12-11
     {
         int i;
         if (key != 0)
-        {
             for (int b = 0; b < _reverb.Length; b++)
-                if (_reverb[b].Mode == key && (i = FreeVoice(b)) >= 0) return i;
-            for (int b = 0; b < _reverb.Length; b++)
-                if (_reverb[b].Mode == 0 && (i = FreeVoice(b)) >= 0) return i;
-        }
+                if (_reverb[b].Mode == key && (i = TakeVoice_1DF7A0(b, steal)) >= 0) return i;
+        for (int b = 0; b < _reverb.Length; b++) // 2026-12-11
+            if (_reverb[b].Mode == 0 && FreeVoices_1DF7A0(b, steal) != 0) return TakeVoice_1DF7A0(b, steal);
         for (int b = 0; b < _reverb.Length; b++)
-            if ((i = FreeVoice(b)) >= 0) return i;
+            if (FreeVoices_1DF7A0(b, steal) != 0 && (i = TakeVoice_1DF7A0(b, steal)) >= 0) return i;
         return -1;
+    }
+
+    // Amedo 2026-12-11
+    public bool HasFreeVoice_1DF7A0(int key)
+    {
+        lock (_lock) return Alloc_1DF7A0(key, 0) >= 0;
+    }
+
+    // Amedo 2026-12-11
+    private int ClaimMusic(byte[] adpcm, int pitch, int volL, int volR, bool loop, int group)
+    {
+        int h = Claim(adpcm, pitch, volL, volR, true, loop, group, use: UseMusic);
+        return h >= 0 ? h : Claim(adpcm, pitch, volL, volR, true, loop, group, use: UseMusic, steal: 1);
     }
 
     public (int Left, int Right) StartStream(byte[] left, byte[]? right, int pitch, int volL, int volR, bool loop = true, int group = 0) // Amedo 2026-10-06
     {
         lock (_lock)
         {
-            if (right is null) return (Claim(left, pitch, volL, volR, true, loop, group), -1);
-            int l = Claim(left, pitch, volL, 0, true, loop, group);
+            if (right is null) return (ClaimMusic(left, pitch, volL, volR, loop, group), -1); // 2026-12-11
+            int l = ClaimMusic(left, pitch, volL, 0, loop, group); // 2026-12-11
             if (l < 0) return (-1, -1);
-            int r = Claim(right, pitch, 0, volR, true, loop, group); // Amedo 2026-10-06
+            int r = ClaimMusic(right, pitch, 0, volR, loop, group); // Amedo 2026-12-11
             if (r < 0)
             {
                 _voices[l & 63].On = false;
@@ -196,12 +273,14 @@ public sealed class SoundMixer
         }
     }
 
-    private int Claim(byte[] adpcm, int pitch, int volL, int volR, bool stream, bool loop = true, int group = 0, int key = 0, int adsrWord = -1) // Amedo 2026-12-03
+    private int Claim(byte[] adpcm, int pitch, int volL, int volR, bool stream, bool loop = true, int group = 0, int key = 0, int adsrWord = -1, int use = UseNone, int steal = 0, bool signed15 = false) // Amedo 2026-12-11
     {
-        int i = Alloc_1DF7A0(key);
+        int i = Alloc_1DF7A0(key, steal); // 2026-12-11
         if (i >= 0)
         {
             var v = _voices[i];
+            v.Use = use; // 2026-12-11
+            v.Signed15 = signed15; // 2026-12-11
             v.Send = key != 0;
             v.Data = adpcm;
             v.Stream = stream;
@@ -212,8 +291,8 @@ public sealed class SoundMixer
             v.Counter = 0;
             v.Fade = -1;
             v.Pitch = Math.Clamp(pitch, 0, 0x3FFF);
-            v.VolL = Math.Clamp(volL, 0, 0x3FFF);
-            v.VolR = Math.Clamp(volR, 0, 0x3FFF);
+            v.VolL = Volume15(volL, signed15); // 2026-12-11
+            v.VolR = Volume15(volR, signed15);
             v.Group = group is >= 1 and <= 4 ? group : 0; // Amedo 2026-10-06
             v.Held = false; // Amedo
             v.HasEnv = adsrWord >= 0; // Amedo 2026-12-03
@@ -244,8 +323,8 @@ public sealed class SoundMixer
         {
             if (Find(handle) is not { } v) return;
             v.Pitch = Math.Clamp(pitch, 0, 0x3FFF);
-            v.VolL = Math.Clamp(volL, 0, 0x3FFF);
-            v.VolR = Math.Clamp(volR, 0, 0x3FFF);
+            v.VolL = Volume15(volL, v.Signed15); // 2026-12-11
+            v.VolR = Volume15(volR, v.Signed15);
         }
     }
 
@@ -270,8 +349,8 @@ public sealed class SoundMixer
         lock (_lock)
         {
             if (Find(handle) is not { } v) return;
-            v.VolL = Math.Clamp(volL, 0, 0x3FFF);
-            v.VolR = Math.Clamp(volR, 0, 0x3FFF);
+            v.VolL = Volume15(volL, v.Signed15); // 2026-12-11
+            v.VolR = Volume15(volR, v.Signed15);
         }
     }
 
@@ -284,14 +363,18 @@ public sealed class SoundMixer
     }
 
     // Amedo 2026-10-06
-    public void SetGroup_1E7CB8(int group, int left, int right)
+    public int SetGroup_1E7CB8(uint flag, uint left, uint right)
     {
-        if (group is < 1 or > 4 || left is < 0 or > 0x1000 || right is < 0 or > 0x1000) return;
+        uint group = flag >> 16; // 2026-12-11
+        if (group >= 5 || flag == 0) return -1; // 2026-12-11
+        if (left >= 0x1001) return -2; // 2026-12-11
+        if (right >= 0x1001) return -3; // 2026-12-11
         lock (_lock)
         {
-            _groupL[group - 1] = left;
-            _groupR[group - 1] = right;
+            _groupL[group - 1] = (short)left; // 2026-12-11
+            _groupR[group - 1] = (short)right; // 2026-12-11
         }
+        return 0; // 2026-12-11
     }
 
     // Amedo 2026-10-06
@@ -335,6 +418,11 @@ public sealed class SoundMixer
                 var g = _voices[i];
                 _effL[i] = g.Group == 0 ? g.VolL : Scale_1E7E90(_groupL[g.Group - 1], g.VolL);
                 _effR[i] = g.Group == 0 ? g.VolR : Scale_1E7E90(_groupR[g.Group - 1], g.VolR);
+                if (g.Signed15) // 2026-12-11
+                {
+                    _effL[i] = Signed15(_effL[i]);
+                    _effR[i] = Signed15(_effR[i]);
+                }
             }
             for (int f = 0; f < frames; f++)
             {
@@ -386,7 +474,6 @@ public sealed class SoundMixer
                     _pcmCount--;
                     _pcmPlayed++;
                 }
-                if (Mono) l = r = (l + r) >> 1; // Amedo
                 interleaved[2 * f]     = (short)Math.Clamp((l * master) >> 12, short.MinValue, short.MaxValue);
                 interleaved[2 * f + 1] = (short)Math.Clamp((r * master) >> 12, short.MinValue, short.MaxValue);
             }

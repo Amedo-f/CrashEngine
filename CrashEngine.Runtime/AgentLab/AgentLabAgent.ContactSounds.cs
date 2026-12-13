@@ -7,7 +7,7 @@ namespace CrashEngine.Runtime.AgentLab;
 // Amedo
 public sealed partial class AgentLabAgent
 {
-    private int _channel158 = -1;
+    private byte _channel158 = RuntimeSounds.NoInstanceSound; // 2026-12-11
     private byte _contactFirst168 = 0xFF, _contactLast169 = 0xFF;
     private float _contactThreshold16C = -1f;
     private bool _noSurfaceSound41;
@@ -31,9 +31,9 @@ public sealed partial class AgentLabAgent
     // Amedo
     internal void StopSound_23D4D8()
     {
-        if (_channel158 < 0) return;
-        World.Sounds?.Stop_1E50C8(_channel158);
-        _channel158 = -1;
+        if (_channel158 == RuntimeSounds.NoInstanceSound) return; // 2026-12-11
+        World.Sounds?.StopInstanceSound_1E50C8(_channel158);
+        _channel158 = RuntimeSounds.NoInstanceSound;
     }
 
     // Amedo
@@ -98,7 +98,7 @@ public sealed partial class AgentLabAgent
             float pitch = root * 0.3f + 0.4f;
             if (2f < pitch) pitch = 2f;
             else if (pitch < 0.2f) pitch = 0.2f;
-            World.Sounds?.PlayAt(id, RootPoint(point), volume, pitch, $"{Entity.Name} surface contact (0x22FED8)", SoundAlive);
+            World.Sounds?.PlayAt(id, SoundPlaceAt(point), volume, pitch, $"{Entity.Name} surface contact (0x22FED8)", SoundAlive); // 2026-12-11
             float shake = MathF.Sqrt(velocity.X * velocity.X + velocity.Y * velocity.Y + velocity.Z * velocity.Z) * 0.001f;
             if (0.3f < shake) shake = 0.3f;
             float ax = shake * RandomSpread(0.5f);
@@ -140,11 +140,12 @@ public sealed partial class AgentLabAgent
             if (1.5f < volume) volume = 1.5f;
             if (World.Sounds is { } sounds)
             {
-                if (_channel158 < 0) _channel158 = sounds.PlayTracked(id, SoundPosition, volume, pitch, $"{Entity.Name} surface contact {kind} (0x2303F0)", 0, persistent: true);
+                if (_channel158 == RuntimeSounds.NoInstanceSound) // 2026-12-11
+                    _channel158 = (byte)sounds.PlayInstanceSoundById_1E54D8(volume, pitch, id, 0, SoundPosition, sounds.ReverbKey_22EA78?.Invoke() ?? 0, 0, $"{Entity.Name} surface contact {kind} (0x2303F0)");
                 else
                 {
-                    sounds.SetTracked_1E51C0(_channel158, null, pitch);
-                    sounds.SetTracked_1E51C0(_channel158, volume, null);
+                    sounds.SetInstanceSoundPitch_1E51C0(pitch, _channel158);
+                    sounds.SetInstanceSoundVolume_1E5168(volume, _channel158);
                 }
             }
         }
@@ -168,7 +169,7 @@ public sealed partial class AgentLabAgent
         if (id == 0xFFFF || World.Sounds is not { } sounds) return;
         float volume = MathF.Sqrt(excess) * 0.06f + 0.2f;
         float pitch = RandomSpread(0.07f) + 1f;
-        sounds.PlayAt(id, RootPoint(GamePosition), volume, pitch, $"{Entity.Name} contact sound (0x230298)", SoundAlive);
+        sounds.PlayAt(id, SoundPlaceAt(GamePosition), volume, pitch, $"{Entity.Name} contact sound (0x230298)", SoundAlive); // 2026-12-11
     }
 
     // Amedo

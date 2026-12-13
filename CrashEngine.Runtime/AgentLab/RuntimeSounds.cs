@@ -9,7 +9,7 @@ using CrashEngine.Core;
 namespace CrashEngine.Runtime.AgentLab;
 
 // Amedo 2026-09-28
-public sealed class RuntimeSounds : Screen.Oleg.IMenuSoundPlayer
+public sealed partial class RuntimeSounds : Screen.Oleg.IMenuSoundPlayer
 {
     public const float DefaultRange = 60f;
     private const float Diagonal = 0.70710677f;
@@ -17,21 +17,8 @@ public sealed class RuntimeSounds : Screen.Oleg.IMenuSoundPlayer
     private sealed class Tracked
     {
         public int Handle;
-        public ushort Id;
-        public Func<Vector3?> Position = () => null;
-        public float Volume, Pitch;
-        public int BasePitch;
-        public Func<bool>? Alive; // Amedo 2026-09-30
-        public int Key = -1, State, Category; // Amedo 2026-10-06
-        public int Reverb; // Amedo 2026-11-11
-        public bool Persistent;
-        public bool Unplaced; // Amedo 2026-12-03
-        public PS2AnySound? Sound;
-        public string Who = "";
+        public Func<bool> Alive = () => false; // Amedo 2026-12-11
     }
-
-    private const int TrackReal = 1, TrackVirtual = 2; // Amedo 2026-10-06
-    private int _nextKey;
 
     private readonly Dictionary<PS2AnySound, bool> _loops = new(ReferenceEqualityComparer.Instance); // Amedo 2026-09-30
 
@@ -53,11 +40,6 @@ public sealed class RuntimeSounds : Screen.Oleg.IMenuSoundPlayer
     public Func<int>? ReverbKey_22EA78 { get; set; } // Amedo 2026-11-11
     public int Started { get; private set; }
     public int Rejected { get; private set; }
-
-    public Vector3 ListenerPosition { get; set; }
-    public Vector3 ListenerRight { get; set; } = Vector3.UnitX;
-    public Vector3 ListenerUp { get; set; } = Vector3.UnitY;
-    public Vector3 ListenerForward { get; set; } = Vector3.UnitZ;
 
     public RuntimeSounds(PS2AnyTwinsanityRM2? global, PS2AnyTwinsanityRM2 level, SoundMixer mixer)
     {
@@ -132,18 +114,14 @@ public sealed class RuntimeSounds : Screen.Oleg.IMenuSoundPlayer
 
     public static int BasePitchOf(PS2AnySound s) => (s.FreqFac << 8) | s.UnkFlag;
 
-    public int PlayAt(ushort id, Vector3 position, float volume, float pitch, string who, Func<bool>? alive = null, int category = 0) // Amedo 2026-10-06
+    public int PlayAt(ushort id, SoundPlace place, float volume, float pitch, string who, Func<bool>? alive = null, int category = 0) // Amedo 2026-12-11
     {
         if (Sound(id) is not { } s) return Miss(id, who);
-        if (!Spatial(position, volume, BasePitchOf(s), pitch, out int l, out int r, out int p))
-        {
-            Rejected++;
-            Log?.Invoke($"[sound {Clock?.Invoke() ?? 0:0.00}s] inaudible 0x{id:X} by {who} at {GameMath.Distance(position, ListenerPosition):0.0}u");
-            return -1;
-        }
+        int key = ReverbKey_22EA78?.Invoke() ?? 0; // 2026-12-11
+        var voice = new SoundVoice(); // 2026-12-11
         bool loops = Loops(s); // Amedo 2026-09-30
-        int h = Begin(s, id, p, l, r, $"3D at {GameMath.Distance(position, ListenerPosition):0.0}u{(loops ? ", looped sample played once" : "")}", who, repeat: false, category: category, key: ReverbKey_22EA78?.Invoke() ?? 0); // Amedo 2026-11-11
-        if (h >= 0 && loops && alive is not null) _tracked.Add(new Tracked { Handle = h, Id = id, Alive = alive });
+        int h = PlaySoundAtPosition_1DEC38(s, id, category, place, key, volume, pitch, ref voice, who, loops ? "looped sample played once, " : "", Audio.SoundMixer.UseNone, repeat: false, log: true); // 2026-12-11
+        if (h >= 0 && loops && alive is not null) _tracked.Add(new Tracked { Handle = h, Alive = alive });
         return h;
     }
 
@@ -166,71 +144,28 @@ public sealed class RuntimeSounds : Screen.Oleg.IMenuSoundPlayer
         return loops;
     }
 
-    // Amedo 2026-10-06
-    public int PlayTracked(ushort id, Func<Vector3?> position, float volume, float pitch, string who, int category = 0, bool persistent = false)
-    {
-        if (Sound(id) is not { } s) return Miss(id, who);
-        if (position() is not { } pos) return -1;
-        int reverb = ReverbKey_22EA78?.Invoke() ?? 0; // Amedo 2026-11-11
-        int h = Start3D(s, id, pos, volume, pitch, who, category, "tracked", reverb);
-        if (h < 0 && !persistent) return -1;
-        _nextKey = (_nextKey + 1) & 0x7FFFFFFF;
-        var t = new Tracked
-        {
-            Handle = h, Id = id, Sound = s, Position = position, Volume = volume, Pitch = pitch, BasePitch = BasePitchOf(s),
-            Key = _nextKey, State = h < 0 ? TrackVirtual : TrackReal, Category = category, Persistent = persistent, Who = who,
-            Reverb = reverb,
-        };
-        _tracked.Add(t);
-        if (h < 0) Log?.Invoke($"[sound {Clock?.Invoke() ?? 0:0.00}s] tracked 0x{id:X} by {who}: virtual at {GameMath.Distance(pos, ListenerPosition):0.0}u");
-        return t.Key;
-    }
-
-    // Amedo 2026-10-06
-    private int Start3D(PS2AnySound s, ushort id, Vector3 pos, float volume, float pitch, string who, int category, string kind, int reverb) // Amedo 2026-11-11
-    {
-        if (!Spatial(pos, volume, BasePitchOf(s), pitch, out int l, out int r, out int p)) return -1;
-        return Begin(s, id, p, l, r, $"{kind} 3D at {GameMath.Distance(pos, ListenerPosition):0.0}u", who, category: category, key: reverb);
-    }
-
     public int Play2D(ushort id, float volume, float pitch, string who, int category = 0) // Amedo 2026-10-06
     {
         if (Sound(id) is not { } s) return Miss(id, who);
-        Start2D(volume, BasePitchOf(s), pitch, out int l, out int r, out int p);
-        return Begin(s, id, p, l, r, "2D", who, category: category); // Amedo 2026-10-06
+        PlaySoundOnVoice_1DF2A8(volume, pitch, BasePitchOf(s), out int v, out int p); // 2026-12-11
+        return Begin(s, id, p, v, v, "2D", who, category: category, signed15: true); // Amedo 2026-12-11
     }
 
     // Amedo 2026-12-03
     public int PlaySoundById_1E5580(ushort id, float volume, float pitch, string who, Func<bool>? alive = null, int category = 0)
     {
         if (Sound(id) is not { } s) return Miss(id, who);
-        Start2D(volume, BasePitchOf(s), pitch, out int l, out int r, out int p);
+        PlaySoundOnVoice_1DF2A8(volume, pitch, BasePitchOf(s), out int v, out int p); // 2026-12-11
         bool loops = Loops(s);
-        int h = Begin(s, id, p, l, r, $"2D{(loops ? ", looped sample played once" : "")}", who, repeat: false, category: category, key: ReverbKey_22EA78?.Invoke() ?? 0);
-        if (h >= 0 && loops && alive is not null) _tracked.Add(new Tracked { Handle = h, Id = id, Alive = alive });
+        int h = Begin(s, id, p, v, v, $"2D{(loops ? ", looped sample played once" : "")}", who, repeat: false, category: category, key: ReverbKey_22EA78?.Invoke() ?? 0, signed15: true); // 2026-12-11
+        if (h >= 0 && loops && alive is not null) _tracked.Add(new Tracked { Handle = h, Alive = alive });
         return h;
-    }
-
-    // Amedo 2026-12-03
-    public int PlayUnplacedSoundById_1E56E8(ushort id, float volume, float pitch, string who, Func<bool> alive, int category = 0)
-    {
-        if (Sound(id) is not { } s) return Miss(id, who);
-        Start2D(volume, BasePitchOf(s), pitch, out int l, out int r, out int p);
-        int h = Begin(s, id, p, l, r, "2D tracked", who, category: category, key: ReverbKey_22EA78?.Invoke() ?? 0);
-        if (h < 0) return -1;
-        _nextKey = (_nextKey + 1) & 0x7FFFFFFF;
-        _tracked.Add(new Tracked { Handle = h, Id = id, Alive = alive, Key = _nextKey, Unplaced = true, Who = who });
-        return _nextKey;
     }
 
     public int OutputMode_309AC8 { get; private set; } = 1; // Amedo
 
-    // Amedo
-    public void SetOutputMode_1E6190(int mode)
-    {
-        OutputMode_309AC8 = mode;
-        Mixer.Mono = mode == 0;
-    }
+    // Amedo 2026-12-11
+    public void SetOutputMode_1E6190(int mode) => OutputMode_309AC8 = mode;
 
     // Amedo
     public void PauseAll_1E5E50() => Mixer.HoldVoices();
@@ -242,22 +177,18 @@ public sealed class RuntimeSounds : Screen.Oleg.IMenuSoundPlayer
     public void PlaySound_1E5608(object sound, int group)
     {
         if (sound is not PS2AnySound s) return;
-        Start2D(-1f, BasePitchOf(s), -1f, out int l, out int r, out int p);
-        Begin(s, (ushort)s.GetID(), p, l, r, "2D menu", "menu", category: group);
+        PlaySoundOnVoice_1DF2A8(-1f, -1f, BasePitchOf(s), out int v, out int p); // 2026-12-11
+        Begin(s, (ushort)s.GetID(), p, v, v, "2D menu", "menu", category: group, signed15: true); // 2026-12-11
     }
 
     public void Update()
     {
+        UpdateInstanceSounds_1DCFA0(); // 2026-12-11
         for (int i = _tracked.Count - 1; 0 <= i; i--)
         {
             var t = _tracked[i];
-            if (t.Alive is { } alive) // Amedo 2026-10-06
-            {
-                if (!Mixer.Playing(t.Handle)) _tracked.RemoveAt(i);
-                else if (!alive()) Mixer.Stop(t.Handle);
-                continue;
-            }
-            if (!UpdateTracked_1DCFA0(t)) _tracked.RemoveAt(i);
+            if (!Mixer.Playing(t.Handle)) _tracked.RemoveAt(i); // 2026-12-11
+            else if (!t.Alive()) Mixer.Stop(t.Handle);
         }
     }
 
@@ -267,70 +198,9 @@ public sealed class RuntimeSounds : Screen.Oleg.IMenuSoundPlayer
         Mixer.StopAll();
     }
 
-    // Amedo 2026-10-05
-    public void Stop_1E50C8(int key) // Amedo 2026-10-06
+    private int Begin(PS2AnySound s, ushort id, int pitch, int l, int r, string kind, string who, bool repeat = true, int category = 0, int key = 0, int use = Audio.SoundMixer.UseNone, bool signed15 = false) // Amedo 2026-12-11
     {
-        for (int i = _tracked.Count - 1; 0 <= i; i--)
-        {
-            var t = _tracked[i];
-            if (t.Key != key || (t.Alive is not null && !t.Unplaced)) continue; // Amedo 2026-12-03
-            if (0 <= t.Handle) Mixer.Stop(t.Handle);
-            _tracked.RemoveAt(i);
-        }
-    }
-
-    public void SetTracked_1E51C0(int key, float? volume, float? pitch) // Amedo 2026-10-06
-    {
-        foreach (var t in _tracked)
-        {
-            if (t.Key != key || t.Alive is not null) continue;
-            if (volume is { } v) t.Volume = v;
-            if (pitch is { } p) t.Pitch = p;
-            if (t.State == TrackReal && t.Position() is { } pos &&
-                Spatial(pos, t.Volume, t.BasePitch, t.Pitch, out int l, out int r, out int np)) Mixer.Set(t.Handle, np, l, r);
-        }
-    }
-
-    // Amedo 2026-10-06
-    private bool UpdateTracked_1DCFA0(Tracked t)
-    {
-        if (t.Position() is not { } pos)
-        {
-            if (0 <= t.Handle) Mixer.Stop(t.Handle);
-            return false;
-        }
-        if (t.State == TrackVirtual)
-        {
-            if (!t.Persistent || t.Sound is null) return false;
-            int h = Start3D(t.Sound, t.Id, pos, t.Volume, t.Pitch, t.Who, t.Category, "tracked restart", t.Reverb); // Amedo 2026-11-11
-            if (0 <= h)
-            {
-                t.Handle = h;
-                t.State = TrackReal;
-            }
-            return true;
-        }
-        if (!Mixer.Playing(t.Handle))
-        {
-            t.Handle = -1;
-            t.State = TrackVirtual;
-            return t.Persistent;
-        }
-        if (Spatial(pos, t.Volume, t.BasePitch, t.Pitch, out int l, out int r, out int p))
-        {
-            Mixer.Set(t.Handle, p, l, r);
-            return true;
-        }
-        Mixer.Stop(t.Handle);
-        t.Handle = -1;
-        t.State = TrackVirtual;
-        Log?.Invoke($"[sound {Clock?.Invoke() ?? 0:0.00}s] tracked 0x{t.Id:X} by {t.Who}: {(t.Persistent ? "virtual" : "removed")} (inaudible)");
-        return t.Persistent;
-    }
-
-    private int Begin(PS2AnySound s, ushort id, int pitch, int l, int r, string kind, string who, bool repeat = true, int category = 0, int key = 0) // Amedo 2026-11-11
-    {
-        int h = Mixer.Start(s.Sound, pitch, l, r, repeat, Audio.SoundGroups.GroupOf_1E5DF0(category), key, (s.Param1 + 0x0D00) & 0xFFFF); // Amedo 2026-12-03
+        int h = Mixer.Start(s.Sound, pitch, l, r, repeat, (int)(Audio.SoundGroups.GroupOf_1E5DF0(category) >> 16), key, (s.Param1 + 0x0D00) & 0xFFFF, use, signed15); // Amedo 2026-12-11
         if (h < 0)
         {
             Rejected++;
@@ -349,67 +219,100 @@ public sealed class RuntimeSounds : Screen.Oleg.IMenuSoundPlayer
         return -1;
     }
 
-    private static void Start2D(float volume, int basePitch, float pitch, out int l, out int r, out int p)
+    // 2026-12-11
+    public static void PlaySoundOnVoice_1DF2A8(float volume, float pitchScale, int basePitch, out int volumeWord, out int pitch)
     {
-        if (volume <= 0f) volume = 1f;
-        l = r = (int)(volume * 16383f);
-        p = 0f < pitch ? (int)(basePitch * pitch) : basePitch;
+        float level = 1f;
+        if (0f < volume) level = volume;
+        volumeWord = GameMath.Trunc(GameMath.Ps2Mul(level, VoiceVolumeScale));
+        pitch = ScaledPitch(basePitch, pitchScale);
     }
 
-    // Amedo
-    public float ListenerDistance(Vector3 position)
+    // Amedo 2026-12-11
+    public struct HeardSound
     {
-        var d = position - ListenerPosition;
-        return GameMath.Length(new Vector3(GameMath.Dot(d, ListenerRight), GameMath.Dot(d, ListenerUp), GameMath.Dot(d, ListenerForward)));
+        public float Left_00, Right_04, Pitch_08, Distance_0C, Angle_10;
     }
 
-    // Amedo
-    public bool Place_1E0290(Vector3 position, float volume, float radius, int freq, out float left, out float right, out float pitch, out float dist)
+    private const float HeardLevel = 0.005f, BehindPitch = 0.01f, ShareOfFront = 0.75f, Behind = 0.25f; // Amedo 2026-12-11
+    private const float Pi = 3.1415927f, HalfPi = 1.5707964f, TwoPi = 6.2831855f, ThreePi = 9.424778f, FourPi = 12.566371f; // Amedo 2026-12-11
+    private const float AngleToRadians = 9.58738e-05f, QuarterPi = 0.7853982f; // Amedo 2026-12-11
+
+    // Amedo 2026-12-11
+    public static int SoundAtPlace_1E0290(float volume, float range, float lastAngle, int pitch, in Vector3 position, int stereo, ref HeardSound heard)
     {
-        if (radius == 0f) radius = DefaultRange;
-        var d = position - ListenerPosition;
-        var rel = new Vector3(GameMath.Dot(d, ListenerRight), GameMath.Dot(d, ListenerUp), GameMath.Dot(d, ListenerForward));
-        dist = GameMath.Length(rel);
-        float v = volume - dist / radius;
-        left = right = pitch = 0f;
-        if (!(0.005f < v)) return false;
-        pitch = freq;
-        var flat = new Vector3(rel.X, 0f, rel.Z);
-        float sq = GameMath.LengthSquared(flat);
-        float k = 2.4999998e-09f < sq ? 1f / MathF.Sqrt(sq) : 0f;
-        flat *= k;
-        float a = flat.X * Diagonal + flat.Z * Diagonal;
-        float b = -flat.X * Diagonal + flat.Z * Diagonal;
-        right = ((a * 0.5f + 0.5f) * 0.75f + 0.25f) * v;
-        left = ((b * 0.5f + 0.5f) * 0.75f + 0.25f) * v;
-        if (1f < right)
+        if (range == 0f) range = DefaultRange;
+        float length = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(position.X, position.X), GameMath.Ps2Mul(position.Y, position.Y)),
+            GameMath.Ps2Mul(position.Z, position.Z)));
+        float level = GameMath.Ps2Sub(volume, GameMath.Ps2Div(length, range));
+        heard.Distance_0C = length;
+        if (!(HeardLevel < level)) return 0;
+        float scale = GameMath.CvtSW(pitch);
+        heard.Pitch_08 = scale;
+        switch (stereo)
         {
-            left += right - 1f;
-            right = 1f;
-            if (1f < left) left = 1f;
+            case 0:
+                heard.Right_04 = level;
+                if (1f < level) heard.Right_04 = 1f;
+                heard.Left_00 = heard.Right_04;
+                return 1;
+            case 1:
+                {
+                    float k = GameMath.InvLength_11C030(2.4999998e-09f, position.X, 0f, position.Z);
+                    float wx = GameMath.Ps2Mul(position.X, k), wy = GameMath.Ps2Mul(0f, k), wz = GameMath.Ps2Mul(position.Z, k);
+                    float alongRight = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(Diagonal, wx), GameMath.Ps2Mul(0f, wy)), GameMath.Ps2Mul(Diagonal, wz));
+                    float alongLeft = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(-Diagonal, wx), GameMath.Ps2Mul(0f, wy)), GameMath.Ps2Mul(Diagonal, wz));
+                    float right = GameMath.Ps2Mul(GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Add(GameMath.Ps2Mul(alongRight, 0.5f), 0.5f), ShareOfFront), Behind), level);
+                    float left = GameMath.Ps2Mul(GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Add(GameMath.Ps2Mul(alongLeft, 0.5f), 0.5f), ShareOfFront), Behind), level);
+                    heard.Right_04 = right;
+                    heard.Left_00 = left;
+                    if (1f < right)
+                    {
+                        heard.Right_04 = 1f;
+                        float spill = GameMath.Ps2Add(left, GameMath.Ps2Sub(right, 1f));
+                        heard.Left_00 = spill;
+                        if (1f < spill) heard.Left_00 = 1f;
+                    }
+                    else if (1f < left)
+                    {
+                        heard.Left_00 = 1f;
+                        float spill = GameMath.Ps2Add(right, GameMath.Ps2Sub(left, 1f));
+                        heard.Right_04 = spill;
+                        if (1f < spill) heard.Right_04 = 1f;
+                    }
+                    float ahead = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(0f, wx), GameMath.Ps2Mul(0f, wy)), GameMath.Ps2Mul(1f, wz));
+                    heard.Pitch_08 = scale;
+                    if (ahead < 0f) heard.Pitch_08 = GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Mul(ahead, BehindPitch), scale), scale);
+                    return 1;
+                }
+            case 2:
+                {
+                    float k = GameMath.InvLength_11C030(2.4999998e-09f, position.X, 0f, position.Z);
+                    float wx = GameMath.Ps2Mul(position.X, k), wy = GameMath.Ps2Mul(0f, k), wz = GameMath.Ps2Mul(position.Z, k);
+                    float across = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(1f, wx), GameMath.Ps2Mul(0f, wy)), GameMath.Ps2Mul(0f, wz));
+                    float ahead = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(0f, wx), GameMath.Ps2Mul(0f, wy)), GameMath.Ps2Mul(1f, wz));
+                    int turn = GameMath.Atan2_182918(across, ahead);
+                    float angle = GameMath.Ps2Mul(GameMath.CvtSW(turn), AngleToRadians);
+                    float wind = 0f;
+                    if (Pi <= lastAngle)
+                    {
+                        wind = TwoPi;
+                        lastAngle = GameMath.Ps2Sub(lastAngle, wind);
+                    }
+                    if (HalfPi < lastAngle && angle < -HalfPi) wind = GameMath.Ps2Add(wind, TwoPi);
+                    if (lastAngle < -HalfPi && HalfPi < angle) wind = GameMath.Ps2Sub(wind, TwoPi);
+                    angle = GameMath.Ps2Add(angle, wind);
+                    if (ThreePi < angle) angle = GameMath.Ps2Sub(angle, FourPi);
+                    else if (angle <= -Pi) angle = GameMath.Ps2Add(angle, FourPi);
+                    heard.Angle_10 = angle;
+                    var (sin, cos) = GameMath.SinCosVu0_2E4C30(GameMath.Ps2Add(GameMath.Ps2Mul(angle, 0.5f), QuarterPi));
+                    if (1f < level) level = 1f;
+                    heard.Left_00 = GameMath.Ps2Mul(cos, level);
+                    heard.Right_04 = GameMath.Ps2Mul(sin, level);
+                    return 1;
+                }
+            default:
+                return 1;
         }
-        else if (1f < left)
-        {
-            right += left - 1f;
-            left = 1f;
-            if (1f < right) right = 1f;
-        }
-        if (flat.Z < 0f) pitch = flat.Z * 0.01f * pitch + pitch;
-        return true;
-    }
-
-    private bool Spatial(Vector3 position, float volume, int basePitch, float pitch, out int l, out int r, out int p)
-    {
-        float vol = 1f;
-        if (1.5f < volume) vol = 1.5f;
-        else if (0f < volume) vol = volume;
-        int freq = 0f < pitch ? (int)(basePitch * pitch) : basePitch;
-        l = r = 0;
-        p = freq;
-        if (!Place_1E0290(position, vol, DefaultRange, freq, out float left, out float right, out float f, out _)) return false; // Amedo
-        l = (int)(left * 16383f);
-        r = (int)(right * 16383f);
-        p = (int)f;
-        return true;
     }
 }

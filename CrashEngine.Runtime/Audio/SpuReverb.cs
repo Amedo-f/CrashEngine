@@ -45,6 +45,7 @@ internal sealed class SpuReverb
     public int Mode { get; private set; }
     public int EvolL { get; private set; }
     public int EvolR { get; private set; }
+    public uint IdleFrames_18; // Amedo 2026-12-11
 
     private readonly int[] _r = new int[32];
     private short[] _area = [];
@@ -65,6 +66,7 @@ internal sealed class SpuReverb
         _ring = 0;
         _odd = false;
         _pos = 0;
+        IdleFrames_18 = 0; // Amedo 2026-12-11
         if (Mode == 0)
         {
             _area = [];
@@ -76,9 +78,18 @@ internal sealed class SpuReverb
         _area = new short[AreaSize_4A48[Mode] * 4];
     }
 
+    // Amedo 2026-12-11
+    public void Off_1E59A8()
+    {
+        Mode = 0;
+        _area = [];
+    }
+
+    public bool Cleared_1E70F0 { get; set; } // Amedo 2026-12-11
+
     public void Mix(int inL, int inR, ref int outL, ref int outR)
     {
-        if (Mode == 0) return;
+        if (Mode == 0 || Cleared_1E70F0) return; // 2026-12-11
         _inL[_ring] = inL;
         _inR[_ring] = inR;
         int yl = 0, yr = 0;
