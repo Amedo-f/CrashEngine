@@ -1,6 +1,7 @@
 using System.Numerics;
 using CrashEngine.Runtime.Physics;
 using CrashEngine.Core;
+using static CrashEngine.Core.GameMath;
 
 namespace CrashEngine.Runtime.Character.Vehicles;
 
@@ -17,44 +18,44 @@ public sealed class Humiliskate : Vehicle
 {
     private const float Eps = 2.4999998e-09f;
     private const int NoEvent = 0x6F;
+    private const float FlipTime = 0.51887906f, SpinTime = 0.36179939f; // 2026-12-14
+    private const float Pi = 3.1415927f, TwoPi = 6.2831855f, InvPi = 0.31830987f, InvTwoPi = 0.15915494f; // 2026-12-14
 
-    public float Height;
-    public override float Value_D0 => Height; // Amedo
-    public Vector3 Radii;
-    public float Reach;
-    public float Gravity;
-    public float Seat;
-    public Matrix4x4 Board = Matrix4x4.Identity;
-    public Vector3 Vel, PrevVel;
-    public Vector3 NormalSum;
-    public Vector3 TargetUp;
-    public bool Grounded, WasGrounded;
-    public int State;
-    public float StateTimer;
-    public bool Crouch, LeanLeft, LeanRight, Fakie;
-    public float Squash, SquashVel;
+    public float RadiusX_E0, RadiusY_E4, RadiusZ_E8; // 2026-12-14
+    public float Reach_EC; // 2026-12-14
+    public float Gravity_F0; // 2026-12-14
+    public float Seat_F4; // 2026-12-14
+    public Matrix4x4 Board_100 = Matrix4x4.Identity; // 2026-12-14
+    public int Unused_140; // 2026-12-14
+    public Vector4 Vel_150, PrevVel_160; // 2026-12-14
+    public Vector4 NormalSum_170; // 2026-12-14
+    public Vector4 TargetUp_180; // 2026-12-14
+    public bool Grounded_190, WasGrounded_191; // 2026-12-14
+    public int State_194; // 2026-12-14
+    public float StateTimer_198; // 2026-12-14
+    public bool Crouch_19C, LeanLeft_19D, LeanRight_19E, Fakie_19F; // 2026-12-14
+    public float Squash_1A0, SquashVel_1A4; // 2026-12-14
     public CollisionWorld.Surface GroundSurface;
     public int GroundSurfaceIndex = -1;
-    public int RailCount;
-    public int CachedTriangles => _cache.Triangles.Count;
-    public float AirTime;
-    public float Spin, Flip, SpinTarget, FlipTarget;
-    public bool Jumped;
-    public int LastEvent, LastPartnerEvent;
-    public bool Grinding;
-    public Vector3 RailStart, RailEnd;
-    public float RailCooldown;
-    public bool Contact;
-    public float CrouchSpeed, MaxSpeed;
-    public float JumpCooldown, JumpReleased;
-    public bool JumpedFromRail;
-    public Matrix4x4 CrashMatrix = Matrix4x4.Identity;
-    public Matrix4x4 PartnerMatrix = Matrix4x4.Identity;
+    public float AirTime_204; // 2026-12-14
+    public float Spin_208, Flip_20C, SpinTarget_210, FlipTarget_214; // 2026-12-14
+    public bool Jumped_218; // 2026-12-14
+    public int LastEvent_21C, LastPartnerEvent_220; // 2026-12-14
+    public float Unused_224; // 2026-12-14
+    public bool Grinding_228; // 2026-12-14
+    public Vector4 RailStart_230, RailEnd_240; // 2026-12-14
+    public int Unused_250, Unused_254; // 2026-12-14
+    public float RailCooldown_258; // 2026-12-14
+    public int Unused_25C; // 2026-12-14
+    public bool Contact_260; // 2026-12-14
+    public float CrouchSpeed_264, MaxSpeed_268; // 2026-12-14
+    public float JumpCooldown_26C, JumpReleased_270; // 2026-12-14
+    public bool JumpedFromRail_274; // 2026-12-14
 
     private readonly TriangleCache _cache = new(0x10);
-    private readonly List<Vector3> _railStarts = new(), _railEnds = new();
+    private readonly List<Vector4> _railStarts = new(), _railEnds = new(); // 2026-12-14
     private readonly List<int> _candidates = new();
-    private readonly List<(Vector3 Min, Vector3 Max)> _candidateBoxes = new();
+    private readonly List<MinMaxBox> _candidateBoxes = new(); // 2026-12-14
     private readonly HullBuilder _builder = new();
     private readonly ConvexHull _railHull = new();
     public readonly SkidMark Marks1 = new(), Marks2 = new();
@@ -67,423 +68,441 @@ public sealed class Humiliskate : Vehicle
     }
 
     public override int Kind => Humiliskate;
-    public override bool AllowsLook => true;
-    public override (Vector3 Min, Vector3 Max) Box => (new Vector3(-1f), new Vector3(1f));
-    public override Vector3? Velocity => Vel;
-    public Vector3 Position => Board.Translation;
+    public override bool HasBody => false; // 2026-12-14
+    public override Vector3? Velocity => new Vector3(Vel_150.X, Vel_150.Y, Vel_150.Z); // 2026-12-14
+    public float Reach => Reach_EC; // 2026-12-14
 
+    // 2026-12-14
     public override void SetVelocity(Vector3 velocity)
     {
-        PrevVel = velocity;
-        Vel = velocity;
+        PrevVel_160 = new Vector4(velocity, 1f);
+        Vel_150 = new Vector4(velocity, 1f);
     }
 
+    private Vector3 Row0 => new(Board_100.M11, Board_100.M12, Board_100.M13);
+    private Vector3 Row1 => new(Board_100.M21, Board_100.M22, Board_100.M23);
+    private Vector3 Row2 => new(Board_100.M31, Board_100.M32, Board_100.M33);
+    private Vector4 Row3 => new(Board_100.M41, Board_100.M42, Board_100.M43, Board_100.M44);
+
+    private void SetRow3(in Vector4 v)
+    {
+        Board_100.M41 = v.X;
+        Board_100.M42 = v.Y;
+        Board_100.M43 = v.Z;
+        Board_100.M44 = v.W;
+    }
+
+    // 2026-12-14
     private void Start_158C18()
     {
-        Radii = new Vector3(0.6f, 0.6f, 0.8f);
-        Seat = 0.4f;
-        Reach = 1f;
-        Gravity = 35f;
-        Board = Owner.GameMatrix;
-        Board.M42 += Radii.Y;
-        var node = Owner.GameMatrix;
-        var v = new Vector3(node.M31 * 10f, node.M32 * 10f, node.M33 * 10f);
-        PrevVel = v;
-        Vel = v;
-        TargetUp = new Vector3(0f, 1f, 0f);
-        Grounded = true;
-        WasGrounded = false;
-        State = 0;
-        StateTimer = 0f;
-        Squash = 0f;
-        SquashVel = 0f;
-        Crouch = LeanLeft = LeanRight = Fakie = false;
-        CrouchSpeed = 35f;
-        JumpReleased = 1f;
-        AirTime = 0f;
-        Spin = Flip = SpinTarget = FlipTarget = 0f;
-        Jumped = false;
-        Grinding = false;
-        RailCooldown = 0f;
-        Contact = false;
-        JumpCooldown = 0f;
-        JumpedFromRail = false;
-        LastPartnerEvent = NoEvent;
-        MaxSpeed = 25f;
-        LastEvent = NoEvent;
+        RadiusX_E0 = 0.6f;
+        Seat_F4 = 0.4f;
+        RadiusY_E4 = 0.6f;
+        RadiusZ_E8 = 0.8f;
+        Reach_EC = 1f;
+        Gravity_F0 = 35f;
+        var place = Owner.GameMatrix;
+        Board_100 = place;
+        Unused_140 = 0;
+        Board_100.M42 = Ps2Add(Board_100.M42, RadiusY_E4);
+        var start = new Vector4(Ps2Mul(place.M31, 10f), Ps2Mul(place.M32, 10f), Ps2Mul(place.M33, 10f), 1f);
+        PrevVel_160 = start;
+        Vel_150 = start;
+        TargetUp_180 = new Vector4(0f, 1f, 0f, 1f);
+        Grounded_190 = true;
+        WasGrounded_191 = false;
+        State_194 = 0;
+        StateTimer_198 = 0f;
+        Squash_1A0 = 0f;
+        SquashVel_1A4 = 0f;
+        Crouch_19C = false;
+        LeanLeft_19D = false;
+        CrouchSpeed_264 = 35f;
+        Unused_224 = 1f;
+        JumpReleased_270 = 1f;
+        LeanRight_19E = false;
+        Fakie_19F = false;
+        AirTime_204 = 0f;
+        Spin_208 = 0f;
+        Flip_20C = 0f;
+        SpinTarget_210 = 0f;
+        FlipTarget_214 = 0f;
+        Jumped_218 = false;
+        Unused_250 = 0;
+        Unused_254 = 0;
+        Grinding_228 = false;
+        RailCooldown_258 = 0f;
+        Unused_25C = 0;
+        Contact_260 = false;
+        JumpCooldown_26C = 0f;
+        JumpedFromRail_274 = false;
+        LastPartnerEvent_220 = NoEvent;
+        MaxSpeed_268 = 25f;
+        LastEvent_21C = NoEvent;
         Marks1.Clear_161C68(); // Amedo
         Marks2.Clear_161C68();
-        RailStart = Vector3.Zero;
-        RailEnd = Vector3.Zero;
+        RailStart_230 = new Vector4(0f, 0f, 0f, 1f);
+        RailEnd_240 = new Vector4(0f, 0f, 0f, 1f);
         GroundSurfaceIndex = -1;
         Start_14EF90();
-    }
-
-    private void Start_14EF90()
-    {
-        Frame = Matrix4x4.Identity;
-        CrashMatrix = Matrix4x4.Identity;
-        PartnerMatrix = Matrix4x4.Identity;
-        Height = 0f;
-        Owner.Body5 = null;
-        UpdateFrames();
     }
 
     public override bool UpdateFrames() => Place_159AB8();
 
     public override void Step(float dt) => Frame_1597C0(dt);
 
-    private void Frame_1597C0(float dt)
+    // 2026-12-14
+    private void Frame_1597C0(float seconds)
     {
         if (!Suspended)
         {
-            float q = dt * 0.25f;
+            float step = Ps2Mul(seconds, 0.25f);
             for (int i = 3; 0 <= i; i--)
             {
-                Steer_155690(q);
-                Contact = false;
-                Grounded = false;
-                Collide_155A08(q);
-                CollideInstances_157FC0(q);
-                if (!Contact)
+                Steer_155690(step);
+                Contact_260 = false;
+                Grounded_190 = false;
+                Collide_155A08(step);
+                CollideInstances_157FC0(step);
+                if (!Contact_260)
                 {
-                    TargetUp.Y += q * 2.5f;
-                    float k = GameMath.InvLength_11C030(Eps, new Vector4(TargetUp, 1f));
-                    TargetUp = new Vector3(TargetUp.X * k, TargetUp.Y * k, TargetUp.Z * k);
+                    TargetUp_180.Y = Ps2Add(TargetUp_180.Y, Ps2Mul(step, 2.5f));
+                    float k = InvLength_11C030(Eps, TargetUp_180);
+                    TargetUp_180 = new Vector4(Ps2Mul(TargetUp_180.X, k), Ps2Mul(TargetUp_180.Y, k), Ps2Mul(TargetUp_180.Z, k), TargetUp_180.W);
                 }
-                if (Grounded)
+                if (Grounded_190)
                 {
-                    if (!WasGrounded) Jumped = false;
-                    if (Grounded && !WasGrounded)
+                    if (!WasGrounded_191) Jumped_218 = false;
+                    if (Grounded_190 && !WasGrounded_191)
                     {
-                        Flip = FlipTarget;
-                        Spin = SpinTarget;
+                        Flip_20C = FlipTarget_214;
+                        Spin_208 = SpinTarget_210;
                     }
                 }
-                LimitSpeed_157068(q);
-                AlignUp_156DB0(TargetUp);
-                Suspension_158E48(q);
-                if (!Grinding)
+                LimitSpeed_157068(step);
+                AlignUp_156DB0(TargetUp_180);
+                Suspension_158E48(step);
+                if (!Grinding_228)
                 {
-                    float sx = Vel.X * q, sy = Vel.Y * q, sz = Vel.Z * q;
-                    Board.M41 += sx;
-                    Board.M42 += sy;
-                    Board.M43 += sz;
-                    Vel.Y += -Gravity * q;
+                    Board_100.M41 = Ps2Add(Board_100.M41, Ps2Mul(Vel_150.X, step));
+                    Board_100.M42 = Ps2Add(Board_100.M42, Ps2Mul(Vel_150.Y, step));
+                    Board_100.M43 = Ps2Add(Board_100.M43, Ps2Mul(Vel_150.Z, step));
+                    Vel_150.Y = Ps2Add(Vel_150.Y, Ps2Mul(-Gravity_F0, step));
                 }
-                WasGrounded = Grounded;
-                PrevVel = Vel;
-                if (!Grounded) AirTime += q;
-                else AirTime = 0f;
-                Tricks_159450(q);
-                Jump_155520(q);
+                WasGrounded_191 = Grounded_190;
+                PrevVel_160 = Vel_150;
+                if (!Grounded_190) AirTime_204 = Ps2Add(AirTime_204, step);
+                else AirTime_204 = 0f;
+                Tricks_159450(step);
+                Jump_155520(step);
             }
-            SendEvents_158F88(dt);
-            Owner.TrailLevel?.Invoke(Grounded ? 1f : 0f);
+            SendEvents_158F88(seconds);
+            Owner.TrailLevel?.Invoke(Grounded_190 ? 1f : 0f);
             LaySkidMarks_158850();
         }
-        if (!UpdateFrames()) return;
-        Owner.SetNode_18AF40(CrashMatrix);
-        Other?.SetNode_18AF40(PartnerMatrix);
+        PlaceRiders(); // 2026-12-14
     }
 
     private ISkateSounds? PartnerSounds() => Other?.SkateSounds?.Invoke();
 
-    private void Steer_155690(float dt)
+    // 2026-12-14
+    private void Steer_155690(float seconds)
     {
         var sounds = PartnerSounds();
-        var inX = Owner.MoveX;
-        var inZ = Owner.MoveZ;
-        float lean = inX * Board.M11 + inZ * Board.M13;
+        float lean = Ps2Add(Ps2Mul(Owner.MoveX, Board_100.M11), Ps2Mul(Owner.MoveZ, Board_100.M13));
         float sign = 0f < lean ? 1f : -1f;
-        float turn = sign * (MathF.Sqrt(MathF.Abs(lean)) * 1.2f);
+        float turn = Ps2Mul(sign, Ps2Mul(Ps2Sqrt(MathF.Abs(lean)), 1.2f));
         if (turn < -1f) turn = -1f;
         else if (1f < turn) turn = 1f;
         float rate;
-        if (Grounded)
+        if (Grounded_190)
         {
             float wobble = Owner.Rng.GetRandFloat__18C130(1.4f); // Amedo
-            float speed = MathF.Sqrt(Vel.X * Vel.X + Vel.Y * Vel.Y + Vel.Z * Vel.Z);
-            turn += wobble * speed * 0.03125f;
-            rate = turn * (Crouch ? 1.3f : 4f);
+            var v = Xyz(Vel_150);
+            turn = Ps2Add(turn, Ps2Mul(Ps2Mul(wobble, Ps2Sqrt(Ps2Dot(v, v))), 0.03125f));
+            rate = Ps2Mul(turn, Crouch_19C ? 1.3f : 4f);
         }
-        else rate = turn * 2f;
-        var r = GameMath.RotY_18BBC0(GameMath.FromValue_11BFA0(rate * dt, 0));
-        var t = Board.Translation;
-        Board = r * Board;
-        Board.Translation = t;
-        Crouch = Owner.Circle != 0f;
-        if (LeanLeft)
+        else rate = Ps2Mul(turn, 2f);
+        var spin = RotY_18BBC0(FromValue_11BFA0(Ps2Mul(rate, seconds), 0));
+        var kept = Row3;
+        Board_100 = Mul_18E5A0(spin, Board_100);
+        SetRow3(kept);
+        Crouch_19C = Owner.Circle != 0f;
+        if (LeanLeft_19D)
         {
-            if (!(lean < -0.3f)) LeanLeft = false;
+            if (!(lean < -0.3f)) LeanLeft_19D = false;
         }
         else if (lean < -0.6f)
         {
-            if (sounds is not null && Grounded) sounds.Lean_122148(lean);
-            LeanRight = false;
-            LeanLeft = true;
+            if (sounds is not null && Grounded_190) sounds.Lean_122148(lean);
+            LeanRight_19E = false;
+            LeanLeft_19D = true;
         }
-        if (LeanRight)
+        if (LeanRight_19E)
         {
-            if (!(0.3f < lean)) LeanRight = false;
+            if (!(0.3f < lean)) LeanRight_19E = false;
         }
         else if (0.6f < lean)
         {
-            if (sounds is not null && Grounded) sounds.Lean_122148(lean);
-            LeanLeft = false;
-            LeanRight = true;
+            if (sounds is not null && Grounded_190) sounds.Lean_122148(lean);
+            LeanLeft_19D = false;
+            LeanRight_19E = true;
         }
     }
 
-    private void Jump_155520(float dt)
+    // 2026-12-14
+    private void Jump_155520(float seconds)
     {
         float cross = Owner.Cross;
-        if (cross != 0f && (Grounded || Grinding) && JumpCooldown == 0f && JumpReleased != 0f)
+        if (cross != 0f && (Grounded_190 || Grinding_228) && JumpCooldown_26C == 0f && JumpReleased_270 != 0f)
         {
-            bool rail = Grinding;
-            Vel.Y += Board.M22 * 13f;
-            Grounded = false;
-            State = 0;
-            Grinding = false;
-            Jumped = true;
-            JumpedFromRail = rail;
-            JumpCooldown = 0.1f;
-            JumpReleased = 0f;
-            RailCooldown = 0.2f;
-            Owner.TriggerSelf(0x6D); // 2026-12-04
-            Other?.TriggerBy(0x6D, Owner); // 2026-12-04
+            bool rail = Grinding_228;
+            Vel_150.Y = Ps2Add(Vel_150.Y, Ps2Mul(Board_100.M22, 13f));
+            Grounded_190 = false;
+            State_194 = 0;
+            Grinding_228 = false;
+            Jumped_218 = true;
+            JumpedFromRail_274 = rail;
+            JumpCooldown_26C = 0.1f;
+            JumpReleased_270 = 0f;
+            RailCooldown_258 = 0.2f;
+            if (JumpTells_161598())
+            {
+                Owner.TriggerSelf(0x6D); // 2026-12-04
+                Other?.TriggerBy(0x6D, Owner); // 2026-12-04
+            }
         }
-        else if (cross == 0f) JumpReleased = 1f;
-        float left = JumpCooldown - dt;
-        JumpCooldown = left;
-        if (left < 0f) JumpCooldown = 0f;
+        else if (cross == 0f) JumpReleased_270 = 1f;
+        JumpCooldown_26C = Ps2Sub(JumpCooldown_26C, seconds);
+        if (JumpCooldown_26C < 0f) JumpCooldown_26C = 0f;
     }
 
-    private void Collide_155A08(float dt)
+    // 2026-12-14
+    private static bool JumpTells_161598() => true;
+
+    // 2026-12-14
+    private void TurnBoard(in Vector3 axis, int angle)
+    {
+        var turn = AxisAngle_18CEA8(axis, angle, true);
+        var kept = Row3;
+        Board_100 = Mul_18E5A0(Board_100, turn);
+        float k0 = InvLength_11C030(Eps, Board_100.M11, Board_100.M12, Board_100.M13);
+        Board_100.M11 = Ps2Mul(Board_100.M11, k0);
+        Board_100.M12 = Ps2Mul(Board_100.M12, k0);
+        Board_100.M13 = Ps2Mul(Board_100.M13, k0);
+        float k1 = InvLength_11C030(Eps, Board_100.M21, Board_100.M22, Board_100.M23);
+        Board_100.M21 = Ps2Mul(Board_100.M21, k1);
+        Board_100.M22 = Ps2Mul(Board_100.M22, k1);
+        Board_100.M23 = Ps2Mul(Board_100.M23, k1);
+        float k2 = InvLength_11C030(Eps, Board_100.M31, Board_100.M32, Board_100.M33);
+        Board_100.M31 = Ps2Mul(Board_100.M31, k2);
+        Board_100.M32 = Ps2Mul(Board_100.M32, k2);
+        Board_100.M33 = Ps2Mul(Board_100.M33, k2);
+        SetRow3(kept);
+    }
+
+    // 2026-12-14
+    private void Collide_155A08(float seconds)
     {
         var world = Owner.CollisionWorld;
-        var pos = Board.Translation;
-        var cur = pos;
-        float grow = Reach + 0.2f;
-        _cache.Refresh(world, new Vector3(pos.X - grow, pos.Y - grow, pos.Z - grow), new Vector3(pos.X + grow, pos.Y + grow, pos.Z + grow));
+        var start = Row3;
+        Vector3 min = Xyz(start), max = min;
+        CollisionWorld.GrowBox_1FF8F8(Ps2Add(Reach_EC, 0.2f), ref min, ref max);
+        _cache.Refresh(world, min, max);
         var tris = _cache.Triangles;
         int rails = FindRails_1581F0(tris);
-        RailCount = rails;
         bool ended = false;
-        if (Grinding)
+        if (Grinding_228)
         {
-            var d = RailEnd - RailStart;
-            float kd = GameMath.InvLength_11C030(Eps, new Vector4(d, 1f));
-            d = new Vector3(d.X * kd, d.Y * kd, d.Z * kd);
-            float t = d.X * pos.X + d.Y * pos.Y + d.Z * pos.Z - (d.X * RailStart.X + d.Y * RailStart.Y + d.Z * RailStart.Z);
-            var onRail = new Vector3(RailStart.X + d.X * t, RailStart.Y + d.Y * t, RailStart.Z + d.Z * t);
-            float limit = dt * 5f;
-            var pull = new Vector3(onRail.X - pos.X, onRail.Y + 0.4f - pos.Y, onRail.Z - pos.Z);
-            if (limit < MathF.Sqrt(pull.X * pull.X + pull.Y * pull.Y + pull.Z * pull.Z))
-            {
-                float kp = GameMath.InvLength_11C030(Eps, new Vector4(pull, 1f));
-                pull = new Vector3(pull.X * kp * limit, pull.Y * kp * limit, pull.Z * kp * limit);
-            }
-            Board.M41 += pull.X;
-            Board.M42 += pull.Y;
-            Board.M43 += pull.Z;
-            float along = d.X * Vel.X + d.Y * Vel.Y + d.Z * Vel.Z;
-            var slide = new Vector3(d.X * along * dt, d.Y * along * dt, d.Z * along * dt);
-            Board.M41 += slide.X;
-            Board.M42 += slide.Y;
-            Board.M43 += slide.Z;
-            var e = RailEnd - RailStart;
-            float ke = GameMath.InvLength_11C030(Eps, new Vector4(e, 1f));
-            float slope = e.Y * ke * 3.5f;
+            var d = Ps2Sub(Xyz(RailEnd_240), Xyz(RailStart_230));
+            d = Ps2Mul(d, InvLength_11C030(Eps, d.X, d.Y, d.Z));
+            float t = Ps2Sub(Ps2Dot(d, Xyz(Row3)), Ps2Dot(d, Xyz(RailStart_230)));
+            var onRail = Ps2Add(Xyz(RailStart_230), Ps2Mul(d, t));
+            float most = Ps2Mul(seconds, 5f);
+            var pull = new Vector3(Ps2Sub(onRail.X, Board_100.M41), Ps2Sub(Ps2Add(onRail.Y, 0.4f), Board_100.M42), Ps2Sub(onRail.Z, Board_100.M43));
+            if (most < Ps2Sqrt(Ps2Dot(pull, pull)))
+                pull = Ps2Mul(Ps2Mul(pull, InvLength_11C030(Eps, pull.X, pull.Y, pull.Z)), most);
+            Board_100.M41 = Ps2Add(Board_100.M41, pull.X);
+            Board_100.M42 = Ps2Add(Board_100.M42, pull.Y);
+            Board_100.M43 = Ps2Add(Board_100.M43, pull.Z);
+            float along = Ps2Dot(d, Xyz(Vel_150));
+            var slide = Ps2Mul(Ps2Mul(d, along), seconds);
+            Board_100.M41 = Ps2Add(Board_100.M41, slide.X);
+            Board_100.M42 = Ps2Add(Board_100.M42, slide.Y);
+            Board_100.M43 = Ps2Add(Board_100.M43, slide.Z);
+            var e = Ps2Sub(Xyz(RailEnd_240), Xyz(RailStart_230));
+            float slope = Ps2Mul(Ps2Mul(e.Y, InvLength_11C030(Eps, e.X, e.Y, e.Z)), 3.5f);
             if (1f < slope) slope = 1f;
             else if (slope < -1f) slope = -1f;
-            float speed = MathF.Sqrt(Vel.X * Vel.X + Vel.Y * Vel.Y + Vel.Z * Vel.Z);
-            float accel = dt * 12f;
-            float change = 25f - slope * 11f - speed;
-            if (accel < change) change = accel;
-            else if (change < -accel) change = -accel;
-            float s = speed + change;
-            Vel = new Vector3(d.X * s, d.Y * s, d.Z * s);
-            var p = Board.Translation;
-            if (d.X * RailEnd.X + d.Y * RailEnd.Y + d.Z * RailEnd.Z < d.X * p.X + d.Y * p.Y + d.Z * p.Z)
+            var v = Xyz(Vel_150);
+            float speed = Ps2Sqrt(Ps2Dot(v, v));
+            float most2 = Ps2Mul(seconds, 12f);
+            float change = Ps2Sub(Ps2Sub(25f, Ps2Mul(slope, 11f)), speed);
+            if (most2 < change) change = most2;
+            else if (change < -most2) change = -most2;
+            float s = Ps2Add(speed, change);
+            Vel_150 = new Vector4(Ps2Mul(d.X, s), Ps2Mul(d.Y, s), Ps2Mul(d.Z, s), 1f);
+            if (Ps2Dot(d, Xyz(RailEnd_240)) < Ps2Dot(d, Xyz(Row3)))
             {
-                State = 6;
+                State_194 = 6;
                 ended = true;
-                Grinding = false;
-                StateTimer = 0f;
+                Grinding_228 = false;
+                StateTimer_198 = 0f;
             }
-            var up = new Vector3(0f, 1f, 0f);
-            var right = new Vector3(d.Y * up.Z - d.Z * up.Y, d.Z * up.X - d.X * up.Z, d.X * up.Y - d.Y * up.X);
-            float kr = GameMath.InvLength_11C030(Eps, new Vector4(right, 1f));
-            right = new Vector3(right.X * kr, right.Y * kr, right.Z * kr);
-            var n = new Vector3(right.Y * d.Z - right.Z * d.Y, right.Z * d.X - right.X * d.Z, right.X * d.Y - right.Y * d.X);
-            float kn = GameMath.InvLength_11C030(Eps, new Vector4(n, 1f));
-            n = new Vector3(n.X * kn, n.Y * kn, n.Z * kn);
-            NormalSum = n;
-            TargetUp = n;
-            var e2 = RailEnd - RailStart;
-            float ke2 = GameMath.InvLength_11C030(Eps, new Vector4(e2, 1f));
-            e2 = new Vector3(e2.X * ke2, e2.Y * ke2, e2.Z * ke2);
-            var fwd = new Vector3(Board.M31, Board.M32, Board.M33);
-            var c = new Vector3(fwd.Y * e2.Z - fwd.Z * e2.Y, fwd.Z * e2.X - fwd.X * e2.Z, fwd.X * e2.Y - fwd.Y * e2.X);
-            float yawLimit = dt * 150f;
-            float yaw = MathF.Sqrt(c.X * c.X + c.Y * c.Y + c.Z * c.Z);
-            if (yawLimit < yaw) yaw = yawLimit;
-            else if (yaw < -yawLimit) yaw = -yawLimit;
-            float side = 0f <= c.X * Board.M21 + c.Y * Board.M22 + c.Z * Board.M23 ? 12f : -12f;
-            TurnAboutUp(yaw * dt * side);
-            if (Grinding)
+            var right = Ps2Cross(d, new Vector3(0f, 1f, 0f));
+            right = Ps2Mul(right, InvLength_11C030(Eps, right.X, right.Y, right.Z));
+            var n = Ps2Cross(right, d);
+            n = Ps2Mul(n, InvLength_11C030(Eps, n.X, n.Y, n.Z));
+            NormalSum_170 = new Vector4(n, 1f);
+            TargetUp_180 = new Vector4(n, 1f);
+            var e2 = Ps2Sub(Xyz(RailEnd_240), Xyz(RailStart_230));
+            e2 = Ps2Mul(e2, InvLength_11C030(Eps, e2.X, e2.Y, e2.Z));
+            var c = Ps2Cross(Row2, e2);
+            float most3 = Ps2Mul(seconds, 150f);
+            float yaw = Ps2Sqrt(Ps2Dot(c, c));
+            if (most3 < yaw) yaw = most3;
+            else if (yaw < -most3) yaw = -most3;
+            float side = 0f <= Ps2Dot(c, Row1) ? 12f : -12f;
+            TurnBoard(Row1, FromValue_11BFA0(Ps2Mul(Ps2Mul(yaw, seconds), side), 0));
+            if (Grinding_228)
             {
-                GroundContacts(dt, tris, cur);
+                Ground(seconds, tris, start);
                 return;
             }
         }
-        if (0f < RailCooldown)
+        if (0f < RailCooldown_258)
         {
-            float left = RailCooldown - dt;
-            RailCooldown = left;
-            if (left < 0f) RailCooldown = 0f;
+            RailCooldown_258 = Ps2Sub(RailCooldown_258, seconds);
+            if (RailCooldown_258 < 0f) RailCooldown_258 = 0f;
         }
-        else if (!(Vel.X * Board.M31 + Vel.Y * Board.M32 + Vel.Z * Board.M33 < 0f))
+        else if (!(Ps2Dot(Xyz(Vel_150), Row2) < 0f))
         {
             bool caught = false;
             if (ended)
             {
-                var fwd = new Vector3(Board.M31, Board.M32, Board.M33);
                 for (int i = 0; i < rails; i++)
                 {
                     var a = _railStarts[i];
                     var b = _railEnds[i];
-                    bool ahead = a.X * fwd.X + a.Y * fwd.Y + a.Z * fwd.Z < b.X * fwd.X + b.Y * fwd.Y + b.Z * fwd.Z;
+                    bool ahead = Ps2Dot(Xyz(a), Row2) < Ps2Dot(Xyz(b), Row2);
                     var first = ahead ? a : b;
                     var second = ahead ? b : a;
-                    if (!Near(first, RailEnd)) continue;
+                    if (!Near(first, RailEnd_240)) continue;
                     CatchRail(first, second);
                     caught = true;
                     break;
                 }
             }
-            if (!caught && !Grinding) CatchNewRail(rails);
+            if (!caught && !Grinding_228) CatchNewRail(rails);
         }
-        GroundContacts(dt, tris, cur);
+        Ground(seconds, tris, start);
     }
 
-    private void CatchRail(Vector3 start, Vector3 end)
+    // 2026-12-14
+    private void CatchRail(in Vector4 start, in Vector4 end)
     {
-        RailStart = start;
-        RailEnd = end;
-        Grinding = true;
-        State = 5;
-        Flip = FlipTarget;
-        Spin = SpinTarget;
+        RailStart_230 = start;
+        RailEnd_240 = end;
+        Grinding_228 = true;
+        State_194 = 5;
+        Flip_20C = FlipTarget_214;
+        Spin_208 = SpinTarget_210;
     }
 
+    // 2026-12-14
     private void CatchNewRail(int rails)
     {
         int best = -1;
         float bestReach = -1e10f;
-        Vector3 bestStart = default, bestEnd = default;
-        var fwd = new Vector3(Board.M31, Board.M32, Board.M33);
-        var radii = new Vector3(Radii.X * 1.2f, Radii.Y * 1.2f, Radii.Z * 1.2f);
+        Vector4 first = default, second = default;
+        var radii = new Vector4(Ps2Mul(RadiusX_E0, 1.2f), Ps2Mul(RadiusY_E4, 1.2f), Ps2Mul(RadiusZ_E8, 1.2f), 1f);
         for (int i = 0; i < rails; i++)
         {
             var a = _railStarts[i];
             var b = _railEnds[i];
-            if (Near(a, RailStart) && Near(b, RailEnd)) continue;
-            if (Near(a, RailEnd) && Near(b, RailStart)) continue;
-            var low = new Vector3(b.X, b.Y - 0.1f, b.Z);
-            if (!_builder.BuildTriangle_1FBB20(new Vector4(a, 1f), new Vector4(b, 1f), new Vector4(low, 1f), _railHull)) continue;
-            if (!HullQueries.EllipsoidTouchesHull_1FD178(_railHull, Board, new Vector4(radii, 1f), Matrix4x4.Identity, out _, out _)) continue; // 2026-12-07
-            float da = a.X * fwd.X + a.Y * fwd.Y + a.Z * fwd.Z;
-            float db = b.X * fwd.X + b.Y * fwd.Y + b.Z * fwd.Z;
+            if (Near(a, RailStart_230) && Near(b, RailEnd_240)) continue;
+            if (Near(a, RailEnd_240) && Near(b, RailStart_230)) continue;
+            var low = new Vector4(Ps2Sub(b.X, 0f), Ps2Sub(b.Y, 0.1f), Ps2Sub(b.Z, 0f), 1f);
+            if (!_builder.BuildTriangle_1FBB20(a, b, low, _railHull)) continue;
+            if (!HullQueries.EllipsoidTouchesHull_1FD178(_railHull, Board_100, radii, Matrix4x4.Identity, out _, out _)) continue; // 2026-12-07
+            float da = Ps2Dot(Xyz(a), Row2), db = Ps2Dot(Xyz(b), Row2);
             float reach = da < db ? db : da;
             if (!(bestReach < reach)) continue;
             bestReach = reach;
             best = i;
             if (da < db)
             {
-                bestStart = a;
-                bestEnd = b;
+                first = a;
+                second = b;
             }
             else
             {
-                bestStart = b;
-                bestEnd = a;
+                first = b;
+                second = a;
             }
         }
         if (best == -1) return;
-        CatchRail(bestStart, bestEnd);
+        CatchRail(first, second);
     }
 
-    private static bool Near(Vector3 a, Vector3 b)
-    {
-        var d = a - b;
-        return d.X * d.X + d.Y * d.Y + d.Z * d.Z < 0.01f;
-    }
+    private static bool Near(in Vector4 a, in Vector4 b) => Ps2DistanceSq(Xyz(a), Xyz(b)) < 0.01f; // 2026-12-14
 
-    private void TurnAboutUp(float radians)
-    {
-        var up = new Vector3(Board.M21, Board.M22, Board.M23);
-        var r = GameMath.AxisAngle_18CEA8(up, GameMath.FromValue_11BFA0(radians, 0), true); // Amedo 2026-11-21
-        var t = Board.Translation;
-        Board = Board * r;
-        NormalizeRows();
-        Board.Translation = t;
-    }
-
-    private void NormalizeRows()
-    {
-        float k0 = GameMath.InvLength_11C030(Eps, new Vector4(Board.M11, Board.M12, Board.M13, 1f));
-        Board.M11 *= k0; Board.M12 *= k0; Board.M13 *= k0;
-        float k1 = GameMath.InvLength_11C030(Eps, new Vector4(Board.M21, Board.M22, Board.M23, 1f));
-        Board.M21 *= k1; Board.M22 *= k1; Board.M23 *= k1;
-        float k2 = GameMath.InvLength_11C030(Eps, new Vector4(Board.M31, Board.M32, Board.M33, 1f));
-        Board.M31 *= k2; Board.M32 *= k2; Board.M33 *= k2;
-    }
-
-    private void GroundContacts(float dt, List<CollisionWorld.Triangle> tris, Vector3 cur)
+    // 2026-12-14
+    private void Ground(float seconds, List<CollisionWorld.Triangle> tris, Vector4 at)
     {
         var world = Owner.CollisionWorld;
-        NormalSum = Vector3.Zero;
-        float grip = 0f, topY = -1f;
+        NormalSum_170 = new Vector4(0f, 0f, 0f, 1f);
+        float grip = 0f, highest = -1f;
         int contacts = 0;
-        var scale = new Matrix4x4(1f / Radii.X, 0f, 0f, 0f, 0f, 1f / Radii.Y, 0f, 0f, 0f, 0f, 1f / Radii.Z, 0f, 0f, 0f, 0f, 1f);
+        float rx = RadiusX_E0, ry = RadiusY_E4, rz = RadiusZ_E8;
+        var toUnit = Matrix4x4.Identity;
+        toUnit.M11 = Ps2Div(1f, rx);
+        toUnit.M22 = Ps2Div(1f, ry);
+        toUnit.M33 = Ps2Div(1f, rz);
         GroundSurfaceIndex = -1;
         foreach (var tri in tris)
         {
             var surface = world.SurfaceAt(tri.Surface);
             bool solid = ((surface.Mask >> 20) & 1) != 0;
-            var plane = HullQueries.PlaneFrom3_18D0A0(tri.A, tri.B, tri.C);
-            var down = new Vector3(-plane.X, -plane.Y, -plane.Z);
-            var frame = Board;
-            frame.Translation = cur;
-            var local = CollisionWorld.TransformCollisionHit_281E50(CollisionWorld.TransformCollisionHit_281E50(tri, GameMath.RigidInverse_18E808(frame)), scale); // 2026-12-08
+            var n = CollisionWorld.TriangleNormal_13E588(tri);
+            var down = new Vector3(-n.X, -n.Y, -n.Z);
+            var frame = Board_100;
+            frame.M41 = at.X;
+            frame.M42 = at.Y;
+            frame.M43 = at.Z;
+            frame.M44 = at.W;
+            var local = CollisionWorld.TransformCollisionHit_281E50(CollisionWorld.TransformCollisionHit_281E50(tri, RigidInverse_18E808(frame)), toUnit); // 2026-12-08
             if (!CollisionWorld.SphereTouchesTriangle_27F980(1f, local, Vector3.Zero, out var pushed)) continue; // 2026-12-07
             if (solid)
             {
-                var push = new Vector3(pushed.X * Radii.X, pushed.Y * Radii.Y, pushed.Z * Radii.Z);
+                var push = new Vector4(Ps2Mul(pushed.X, rx), Ps2Mul(pushed.Y, ry), Ps2Mul(pushed.Z, rz), 1f);
                 contacts++;
-                var w = Vector3.TransformNormal(push, Board);
-                cur += new Vector3(w.X * 0.25f, w.Y * 0.25f, w.Z * 0.25f);
-                NormalSum += down;
-                grip += surface.Grip;
-                if (topY < down.Y)
+                var moved = Rotate3_18E4B8(Board_100, push);
+                at.X = Ps2Add(at.X, Ps2Mul(moved.X, 0.25f));
+                at.Y = Ps2Add(at.Y, Ps2Mul(moved.Y, 0.25f));
+                at.Z = Ps2Add(at.Z, Ps2Mul(moved.Z, 0.25f));
+                NormalSum_170.X = Ps2Add(NormalSum_170.X, down.X);
+                NormalSum_170.Y = Ps2Add(NormalSum_170.Y, down.Y);
+                NormalSum_170.Z = Ps2Add(NormalSum_170.Z, down.Z);
+                grip = Ps2Add(grip, surface.Grip);
+                if (highest < down.Y)
                 {
-                    topY = down.Y;
+                    highest = down.Y;
                     GroundSurfaceIndex = tri.Surface;
                     GroundSurface = surface;
                 }
             }
             Owner.SurfaceMessage_140958(surface);
         }
-        if (!Grinding)
+        if (!Grinding_228)
         {
-            Board.Translation = cur;
-            if (contacts != 0) GroundResponse_1572A0(NormalSum, grip / contacts, dt);
+            SetRow3(at);
+            if (contacts != 0) GroundResponse_1572A0(Ps2Div(grip, CvtSW(contacts)), seconds, NormalSum_170);
         }
-        PartnerSounds()?.Surface_1199D8(GroundSurfaceIndex, GroundSurface, Vel);
+        PartnerSounds()?.Surface_1199D8(GroundSurfaceIndex, GroundSurface, Xyz(Vel_150));
     }
 
+    // 2026-12-14
     private int FindRails_1581F0(List<CollisionWorld.Triangle> tris)
     {
         _railStarts.Clear();
@@ -491,375 +510,387 @@ public sealed class Humiliskate : Vehicle
         _candidates.Clear();
         _candidateBoxes.Clear();
         var world = Owner.CollisionWorld;
-        var inverse = GameMath.RigidInverse_18E808(Board);
-        var scale = new Matrix4x4(1f / Radii.X, 0f, 0f, 0f, 0f, 1f / Radii.Y, 0f, 0f, 0f, 0f, 1f / Radii.Z, 0f, 0f, 0f, 0f, 1f);
+        var toBoard = RigidInverse_18E808(Board_100);
+        var toUnit = Matrix4x4.Identity;
+        toUnit.M11 = Ps2Div(1f, RadiusX_E0);
+        toUnit.M22 = Ps2Div(1f, RadiusY_E4);
+        toUnit.M33 = Ps2Div(1f, RadiusZ_E8);
         for (int i = 0; i < tris.Count; i++)
         {
             var tri = tris[i];
-            if (((world.SurfaceAt(tri.Surface).Mask >> 20) & 1) == 0) continue;
-            var plane = HullQueries.PlaneFrom3_18D0A0(tri.A, tri.B, tri.C);
-            float ux = -plane.X, uy = -plane.Y, uz = -plane.Z;
-            if (0.5f < uy || uy < -0.5f) continue;
-            float facing = MathF.Abs(Board.M31 * ux + Board.M32 * uy + Board.M33 * uz);
-            if (0.707f < facing) continue;
-            var local = CollisionWorld.TransformCollisionHit_281E50(CollisionWorld.TransformCollisionHit_281E50(tri, inverse), scale); // 2026-12-08
+            bool solid = ((world.SurfaceAt(tri.Surface).Mask >> 20) & 1) != 0;
+            var n = CollisionWorld.TriangleNormal_13E588(tri);
+            var outward = new Vector3(-n.X, -n.Y, -n.Z);
+            if (!solid || 0.5f < outward.Y || outward.Y < -0.5f) continue;
+            float facing = MathF.Abs(Ps2Dot(Row2, outward));
+            if (0.707f < facing || facing < -0.707f) continue;
+            var local = CollisionWorld.TransformCollisionHit_281E50(CollisionWorld.TransformCollisionHit_281E50(tri, toBoard), toUnit); // 2026-12-08
             if (!CollisionWorld.SphereTouchesTriangle_27F980(1f, local, Vector3.Zero, out _)) continue; // 2026-12-07
-            var min = Vector3.Min(Vector3.Min(tri.A, tri.B), tri.C);
-            var max = Vector3.Max(Vector3.Max(tri.A, tri.B), tri.C);
-            var grow = new Vector3(0.01f);
-            _candidateBoxes.Add((min - grow, max + grow));
+            CollisionWorld.TriangleBounds_201400(out var min, out var max, tri.A, tri.B, tri.C);
+            CollisionWorld.GrowBox_1FF8F8(0.01f, ref min, ref max);
+            _candidateBoxes.Add(new MinMaxBox { Min = new Vector4(min, 1f), Max = new Vector4(max, 1f) });
             _candidates.Add(i);
         }
         Span<int> shared = stackalloc int[9];
         for (int a = 0; a < _candidates.Count; a++)
         {
             var ta = tris[_candidates[a]];
-            var na = HullQueries.PlaneFrom3_18D0A0(ta.A, ta.B, ta.C);
+            var na = CollisionWorld.TriangleNormal_13E588(ta);
             for (int b = a + 1; b < _candidates.Count; b++)
             {
-                var (amin, amax) = _candidateBoxes[a];
-                var (bmin, bmax) = _candidateBoxes[b];
-                if (!CollisionWorld.Overlap(amin, amax, bmin, bmax)) continue;
+                if (!CollisionWorld.BoxesOverlap_1F8620(_candidateBoxes[a], _candidateBoxes[b])) continue;
                 var tb = tris[_candidates[b]];
-                var nb = HullQueries.PlaneFrom3_18D0A0(tb.A, tb.B, tb.C);
-                float d = na.X * nb.X + na.Y * nb.Y + na.Z * nb.Z;
-                if (!(-0.99f < d) || !(d < -0.5f)) continue;
+                var nb = CollisionWorld.TriangleNormal_13E588(tb);
+                float facing = Ps2Dot(Xyz(na), Xyz(nb));
+                if (!(-0.99f < facing) || !(facing < -0.5f)) continue;
                 int count = 0;
                 for (int j = 0; j < 9; j++)
-                {
-                    var va = Vertex(ta, j % 3);
-                    var vb = Vertex(tb, j / 3);
-                    var g = va - vb;
-                    if (g.X * g.X + g.Y * g.Y + g.Z * g.Z < 0.01f) shared[count++] = j;
-                }
+                    if (Ps2DistanceSq(ta.Vertex(j % 3), tb.Vertex(j / 3)) < 0.01f) shared[count++] = j; // 2026-12-15
                 if (count != 2) continue;
-                _railStarts.Add(Vertex(ta, shared[0] % 3));
-                _railEnds.Add(Vertex(ta, shared[1] % 3));
+                _railStarts.Add(new Vector4(ta.Vertex(shared[0] % 3), 1f)); // 2026-12-15
+                _railEnds.Add(new Vector4(ta.Vertex(shared[1] % 3), 1f)); // 2026-12-15
             }
         }
         return _railStarts.Count;
     }
 
-    private static Vector3 Vertex(in CollisionWorld.Triangle t, int i) => i switch { 0 => t.A, 1 => t.B, _ => t.C };
-
-    private void CollideInstances_157FC0(float dt)
+    private void CollideInstances_157FC0(float seconds)
     {
         if (Owner.SkateBodies_157FC0 is not { } query) return;
-        var p = Board.Translation;
-        Vector3 min = p, max = p; // 2026-12-08
-        CollisionWorld.GrowBox_1FF8F8(GameMath.Ps2Add(Reach, 0.1f), ref min, ref max); // 2026-12-08
+        Vector3 min = new(Board_100.M41, Board_100.M42, Board_100.M43), max = min; // 2026-12-14
+        CollisionWorld.GrowBox_1FF8F8(Ps2Add(Reach_EC, 0.1f), ref min, ref max); // 2026-12-08
         var bodies = query(min, max, Other?.Self); // 2026-12-08
-        for (int i = 0; i < bodies.Count; i++) CollideHulls_157D28(bodies[i], dt);
+        for (int i = 0; i < bodies.Count; i++) CollideHulls_157D28(bodies[i], seconds);
     }
 
-    private void CollideHulls_157D28(CharacterBody target, float dt)
+    // 2026-12-14
+    private void CollideHulls_157D28(CharacterBody target, float seconds)
     {
-        var board = Radii;
-        var rider = new Vector3(0.45f, 0.6f, 0.45f);
+        var radii = new Vector4(RadiusX_E0, RadiusY_E4, RadiusZ_E8, 1f);
+        var riderRadii = new Vector4(0.45f, 0.6f, 0.45f, 1f);
+        Vector4 push = default, point = default, normal = default;
         for (int i = 0; i < target.Parts.Count; i++)
         {
             var (hull, m) = target.Parts[i];
-            if (TouchesHull_157950(Board, board, m, hull, out var push, out var contact, out var normal))
+            if (TouchesHull_157950(Board_100, radii, m, hull, ref push, ref point, ref normal))
             {
                 var surface = Owner.CollisionWorld.SurfaceAt(Owner.HullSurfaceOf?.Invoke(target.Owner, i) ?? 0);
-                if (((surface.Mask >> 20) & 1) != 0) TouchedHull_157B18(contact, push, normal, dt, target.Owner, true);
+                if (((surface.Mask >> 20) & 1) != 0) TouchedHull_157B18(seconds, point, push, normal, target.Owner, true);
                 Owner.SurfaceMessage_140958(surface);
             }
-            if (Crouch) continue;
-            var seat = Board;
-            seat.M41 += Board.M21 * 0.8f;
-            seat.M42 += Board.M22 * 0.8f;
-            seat.M43 += Board.M23 * 0.8f;
-            if (TouchesHull_157950(seat, rider, m, hull, out push, out contact, out normal))
-                TouchedHull_157B18(contact, push, normal, dt, target.Owner, false);
+            if (Crouch_19C) continue;
+            var rider = Board_100;
+            rider.M41 = Ps2Add(rider.M41, Ps2Mul(Board_100.M21, 0.8f));
+            rider.M42 = Ps2Add(rider.M42, Ps2Mul(Board_100.M22, 0.8f));
+            rider.M43 = Ps2Add(rider.M43, Ps2Mul(Board_100.M23, 0.8f));
+            if (TouchesHull_157950(rider, riderRadii, m, hull, ref push, ref point, ref normal))
+                TouchedHull_157B18(seconds, point, push, normal, target.Owner, false);
         }
     }
 
-    private bool TouchesHull_157950(Matrix4x4 frame, Vector3 radii, Matrix4x4 hullWorld, ConvexHull hull, out Vector3 push, out Vector3 contact, out Vector3 normal)
+    // 2026-12-14
+    private bool TouchesHull_157950(in Matrix4x4 place, in Vector4 radii, in Matrix4x4 hullMatrix, ConvexHull hull, ref Vector4 push, ref Vector4 point, ref Vector4 normal)
     {
-        contact = default;
-        float r = Reach + 0.1f;
-        var p = frame.Translation;
-        var (hmin, hmax) = hull.Bounds(hullWorld);
-        push = default;
-        normal = default;
-        if (!CollisionWorld.Overlap(new Vector3(p.X - r, p.Y - r, p.Z - r), new Vector3(p.X + r, p.Y + r, p.Z + r), hmin, hmax)) return false;
-        if (!HullQueries.EllipsoidTouchesHull_1FD178(hull, frame, new Vector4(radii, 1f), hullWorld, out var push4, out var normal4)) return false; // 2026-12-07
-        push = new Vector3(push4.X, push4.Y, push4.Z);
-        normal = new Vector3(normal4.X, normal4.Y, normal4.Z);
-        var local = Vector3.TransformNormal(push, GameMath.RigidInverse_18E808(frame));
-        local *= GameMath.InvLength_11C030(Eps, new Vector4(local, 1f));
-        local *= -radii.X;
-        local *= -radii.Y;
-        local *= -radii.Z;
-        contact = local;
+        Vector3 min = new(place.M41, place.M42, place.M43), max = min;
+        CollisionWorld.GrowBox_1FF8F8(Ps2Add(Reach_EC, 0.1f), ref min, ref max);
+        hull.GetHullBoundingBox_2001C0(hullMatrix, out var hullMin, out var hullMax);
+        var box = new MinMaxBox { Min = new Vector4(min, place.M44), Max = new Vector4(max, place.M44) };
+        if (!CollisionWorld.BoxesOverlap_1F8620(box, new MinMaxBox { Min = hullMin, Max = hullMax })) return false;
+        if (!HullQueries.EllipsoidTouchesHull_1FD178(hull, place, radii, hullMatrix, out var moved, out var facing)) return false; // 2026-12-07
+        push = moved;
+        normal = facing;
+        var local = Rotate3_18E4B8(RigidInverse_18E808(place), push);
+        float k = InvLength_11C030(Eps, local);
+        float x = Ps2Mul(local.X, k), y = Ps2Mul(local.Y, k), z = Ps2Mul(local.Z, k);
+        float r = -radii.X;
+        x = Ps2Mul(x, r);
+        y = Ps2Mul(y, r);
+        z = Ps2Mul(z, r);
+        r = -radii.Y;
+        x = Ps2Mul(x, r);
+        y = Ps2Mul(y, r);
+        z = Ps2Mul(z, r);
+        r = -radii.Z;
+        x = Ps2Mul(x, r);
+        y = Ps2Mul(y, r);
+        z = Ps2Mul(z, r);
+        point = new Vector4(x, y, z, local.W);
         return true;
     }
 
-    private void TouchedHull_157B18(in Vector3 contact, in Vector3 push, in Vector3 normal, float dt, object target, bool respond)
+    // 2026-12-14
+    private void TouchedHull_157B18(float seconds, in Vector4 point, in Vector4 push, in Vector4 normal, object target, bool solid)
     {
-        var point = GameMath.Transform_18E4F0(Board, new Vector4(contact, 1f));
-        var at = new Vector3(point.X, point.Y, point.Z);
-        bool hit = Owner.BodyHit_23D1E0?.Invoke(target, Owner.Self, at, Vel) ?? true;
+        var at = Xyz(Transform_18E4F0(Board_100, point));
+        var velocity = Xyz(Vel_150);
+        bool responds = Owner.BodyHit_23D1E0?.Invoke(target, Owner.Self, at, velocity) ?? true;
         if (Owner.Self is { } self)
         {
-            Owner.TouchFrom_137858(target, Vel, -Vel);
-            if (((Owner.InstanceFlagsOf?.Invoke(self) ?? 0u) & 0x8000) != 0) Owner.BodyHit_23D1E0?.Invoke(self, target, at, -Vel);
+            Owner.TouchFrom_137858(target, velocity, -velocity);
+            if (((Owner.InstanceFlagsOf?.Invoke(self) ?? 0u) & 0x8000) != 0) Owner.BodyHit_23D1E0?.Invoke(self, target, at, -velocity);
         }
-        if (((Owner.InstanceFlagsOf?.Invoke(target) ?? 0u) & 0x10) == 0) hit = false;
-        if (!respond || !hit) return;
-        Board.M41 += push.X;
-        Board.M42 += push.Y;
-        Board.M43 += push.Z;
-        GroundResponse_1572A0(normal, 1f, dt);
+        if (((Owner.InstanceFlagsOf?.Invoke(target) ?? 0u) & 0x10) == 0) responds = false;
+        if (!solid || !responds) return;
+        Board_100.M41 = Ps2Add(Board_100.M41, push.X);
+        Board_100.M42 = Ps2Add(Board_100.M42, push.Y);
+        Board_100.M43 = Ps2Add(Board_100.M43, push.Z);
+        GroundResponse_1572A0(1f, seconds, normal);
     }
 
-    private void GroundResponse_1572A0(Vector3 sum, float grip, float dt)
+    // 2026-12-14
+    private void GroundResponse_1572A0(float friction, float seconds, in Vector4 normal)
     {
-        float kn = GameMath.InvLength_11C030(Eps, new Vector4(sum, 1f));
-        var n = new Vector3(sum.X * kn, sum.Y * kn, sum.Z * kn);
-        TargetUp += new Vector3(n.X * 0.04f, n.Y * 0.04f, n.Z * 0.04f);
-        float ku = GameMath.InvLength_11C030(Eps, new Vector4(TargetUp, 1f));
-        TargetUp = new Vector3(TargetUp.X * ku, TargetUp.Y * ku, TargetUp.Z * ku);
-        Contact = true;
-        float into = n.X * Vel.X + n.Y * Vel.Y + n.Z * Vel.Z;
+        var unit = Xyz(normal);
+        unit = Ps2Mul(unit, InvLength_11C030(Eps, unit.X, unit.Y, unit.Z));
+        TargetUp_180.X = Ps2Add(TargetUp_180.X, Ps2Mul(unit.X, 0.04f));
+        TargetUp_180.Y = Ps2Add(TargetUp_180.Y, Ps2Mul(unit.Y, 0.04f));
+        TargetUp_180.Z = Ps2Add(TargetUp_180.Z, Ps2Mul(unit.Z, 0.04f));
+        float ku = InvLength_11C030(Eps, TargetUp_180);
+        TargetUp_180 = new Vector4(Ps2Mul(TargetUp_180.X, ku), Ps2Mul(TargetUp_180.Y, ku), Ps2Mul(TargetUp_180.Z, ku), TargetUp_180.W);
+        Contact_260 = true;
+        float into = Ps2Dot(unit, Xyz(Vel_150));
         if (into < -2f)
         {
-            var half = new Vector3(n.X * into * 0.5f, n.Y * into * 0.5f, n.Z * into * 0.5f);
-            float hard = MathF.Sqrt(half.X * half.X + half.Y * half.Y + half.Z * half.Z);
-            var flat = new Vector3(Vel.X, 0f, Vel.Z);
-            float kf = GameMath.InvLength_11C030(Eps, new Vector4(flat, 1f));
-            flat = new Vector3(flat.X * kf, flat.Y * kf, flat.Z * kf);
-            float facing = n.X * flat.X + n.Y * flat.Y + n.Z * flat.Z;
-            if (3f < hard && facing < -0.5f)
+            var taken = Ps2Mul(Ps2Mul(unit, into), 0.5f);
+            float impact = Ps2Sqrt(Ps2Dot(taken, taken));
+            var flat = new Vector3(Vel_150.X, 0f, Vel_150.Z);
+            flat = Ps2Mul(flat, InvLength_11C030(Eps, flat.X, flat.Y, flat.Z));
+            float facing = Ps2Dot(unit, flat);
+            if (3f < impact && facing < -0.5f)
             {
                 Owner.TriggerSelf(0x6E); // 2026-12-04
                 Other?.TriggerBy(0x6E, Owner); // 2026-12-04
-                Vel -= new Vector3(n.X * into * 1.3f, n.Y * into * 1.3f, n.Z * into * 1.3f);
+                taken = Ps2Mul(Ps2Mul(unit, into), 1.3f);
             }
-            else Vel -= half;
+            Vel_150 = new Vector4(Ps2Sub(Xyz(Vel_150), taken), Vel_150.W);
         }
-        float lateral = Board.M11 * Vel.X + Board.M12 * Vel.Y + Board.M13 * Vel.Z;
-        float kv = GameMath.InvLength_11C030(Eps, new Vector4(Vel, 1f));
-        var heading = new Vector3(Vel.X * kv, Vel.Y * kv, Vel.Z * kv);
-        float cos = Board.M31 * heading.X + Board.M32 * heading.Y + Board.M33 * heading.Z;
-        float soft = 4f - cos * 3.2f;
-        if (soft < 1f) soft = 1f;
-        else if (4f < soft) soft = 4f;
-        float limit = dt * (grip * 45f) / soft * 1.414f * TargetUp.Y;
-        if (limit < lateral) lateral = limit;
-        else if (lateral < -limit) lateral = -limit;
-        Vel -= new Vector3(Board.M11 * lateral, Board.M12 * lateral, Board.M13 * lateral);
-        float yawLimit = dt * 10f;
-        float yaw = lateral * 0.1f;
-        if (yawLimit < yaw) yaw = yawLimit;
-        else if (yaw < -yawLimit) yaw = -yawLimit;
-        TurnAboutUp(yaw);
-        if (0.2f < sum.Y) Grounded = true;
+        float slide = Ps2Dot(Row0, Xyz(Vel_150));
+        var dir = Xyz(Vel_150);
+        dir = Ps2Mul(dir, InvLength_11C030(Eps, dir.X, dir.Y, dir.Z));
+        float grip = Ps2Sub(4f, Ps2Mul(Ps2Dot(Row2, dir), 3.2f));
+        if (grip < 1f) grip = 1f;
+        else if (4f < grip) grip = 4f;
+        float most = Ps2Mul(Ps2Mul(Ps2Div(Ps2Mul(seconds, Ps2Mul(friction, 45f)), grip), 1.414f), TargetUp_180.Y);
+        if (most < slide) slide = most;
+        else if (slide < -most) slide = -most;
+        var rub = Ps2Mul(Row0, slide);
+        float turn = Ps2Mul(slide, 0.1f);
+        Vel_150 = new Vector4(Ps2Sub(Xyz(Vel_150), rub), Vel_150.W);
+        float mostTurn = Ps2Mul(seconds, 10f);
+        if (mostTurn < turn) turn = mostTurn;
+        else if (turn < -mostTurn) turn = -mostTurn;
+        TurnBoard(Row1, FromValue_11BFA0(turn, 0));
+        if (0.2f < normal.Y) Grounded_190 = true;
     }
 
-    private void LimitSpeed_157068(float dt)
+    // 2026-12-14
+    private void LimitSpeed_157068(float seconds)
     {
-        float speed = MathF.Sqrt(Vel.X * Vel.X + Vel.Y * Vel.Y + Vel.Z * Vel.Z);
-        float limit = Crouch ? CrouchSpeed : MaxSpeed;
-        if (limit < speed)
+        var v = Xyz(Vel_150);
+        float speed = Ps2Sqrt(Ps2Dot(v, v));
+        if (Crouch_19C)
         {
-            float k = GameMath.InvLength_11C030(Eps, new Vector4(Vel, 1f));
-            Vel = new Vector3(Vel.X * k, Vel.Y * k, Vel.Z * k);
-            Vel = new Vector3(Vel.X * limit, Vel.Y * limit, Vel.Z * limit);
+            if (CrouchSpeed_264 < speed) SetSpeed(CrouchSpeed_264);
         }
+        else if (MaxSpeed_268 < speed) SetSpeed(MaxSpeed_268);
         if (!(speed < 5f)) return;
-        if (!(0f < Vel.X * Board.M31 + Vel.Y * Board.M32 + Vel.Z * Board.M33)) return;
-        if (!(0.866f < TargetUp.Y)) return;
-        float push = speed + dt * 10f;
-        float kp = GameMath.InvLength_11C030(Eps, new Vector4(Vel, 1f));
-        Vel = new Vector3(Vel.X * kp, Vel.Y * kp, Vel.Z * kp);
-        Vel = new Vector3(Vel.X * push, Vel.Y * push, Vel.Z * push);
+        if (!(0f < Ps2Dot(Xyz(Vel_150), Row2))) return;
+        if (!(0.866f < TargetUp_180.Y)) return;
+        SetSpeed(Ps2Add(speed, Ps2Mul(seconds, 10f)));
     }
 
-    private void AlignUp_156DB0(Vector3 target)
+    // 2026-12-14
+    private void SetSpeed(float speed)
     {
-        var a = new Vector3(Board.M21, Board.M22, Board.M23);
-        float ka = GameMath.InvLength_11C030(Eps, new Vector4(a, 1f));
-        a = new Vector3(a.X * ka, a.Y * ka, a.Z * ka);
-        float kb = GameMath.InvLength_11C030(Eps, new Vector4(target, 1f));
-        var b = new Vector3(target.X * kb, target.Y * kb, target.Z * kb);
-        var c = new Vector3(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X);
-        if (!(1e-4f < MathF.Sqrt(c.X * c.X + c.Y * c.Y + c.Z * c.Z))) return;
-        float kc = GameMath.InvLength_11C030(Eps, new Vector4(c, 1f));
-        float dot = a.X * b.X + a.Y * b.Y + a.Z * b.Z;
-        c = new Vector3(c.X * kc, c.Y * kc, c.Z * kc);
-        var r = GameMath.AxisAngle_18CEA8(c, GameMath.Acos_18B738(dot), true); // Amedo 2026-11-21
-        var t = Board.Translation;
-        Board = Board * r;
-        NormalizeRows();
-        Board.Translation = t;
+        float k = InvLength_11C030(Eps, Vel_150);
+        Vel_150 = new Vector4(Ps2Mul(Vel_150.X, k), Ps2Mul(Vel_150.Y, k), Ps2Mul(Vel_150.Z, k), Vel_150.W);
+        Vel_150 = new Vector4(Ps2Mul(Vel_150.X, speed), Ps2Mul(Vel_150.Y, speed), Ps2Mul(Vel_150.Z, speed), Vel_150.W);
     }
 
-    private void Suspension_158E48(float dt)
+    // 2026-12-14
+    private void AlignUp_156DB0(in Vector4 target)
     {
-        if (Grounded && !WasGrounded)
+        var from = Row1;
+        from = Ps2Mul(from, InvLength_11C030(Eps, from.X, from.Y, from.Z));
+        var to = Xyz(target);
+        to = Ps2Mul(to, InvLength_11C030(Eps, to.X, to.Y, to.Z));
+        var axis = Ps2Cross(from, to);
+        if (!(1e-4f < Ps2Sqrt(Ps2Dot(axis, axis)))) return;
+        float k = InvLength_11C030(Eps, axis.X, axis.Y, axis.Z);
+        float cosine = Ps2Dot(from, to);
+        axis = Ps2Mul(axis, k);
+        TurnBoard(axis, Acos_18B738(cosine));
+    }
+
+    // 2026-12-14
+    private void Suspension_158E48(float seconds)
+    {
+        if (Grounded_190 && !WasGrounded_191)
         {
-            float impact = Vel.Y - PrevVel.Y;
-            float kick = impact * -1.6f;
-            if (kick < SquashVel) SquashVel = kick;
-            PartnerSounds()?.Land_119C70(impact);
+            float fall = Ps2Sub(Vel_150.Y, PrevVel_160.Y);
+            float kick = Ps2Mul(fall, -1.6f);
+            if (kick < SquashVel_1A4) SquashVel_1A4 = kick;
+            PartnerSounds()?.Land_119C70(fall);
         }
-        float v = SquashVel;
-        float x = Squash + v * dt;
-        Squash = x;
-        SquashVel = v + (x * -1.5f - v * 0.015f);
+        float v = SquashVel_1A4;
+        float x = Ps2Add(Squash_1A0, Ps2Mul(v, seconds));
+        Squash_1A0 = x;
+        SquashVel_1A4 = Ps2Add(v, Ps2Sub(Ps2Mul(x, -1.5f), Ps2Mul(v, 0.015f)));
         if (0.5f < x)
         {
-            Squash = 0.5f;
-            SquashVel = 0f;
+            Squash_1A0 = 0.5f;
+            SquashVel_1A4 = 0f;
         }
         else if (x < -0.5f)
         {
-            Squash = -0.5f;
-            SquashVel = 0f;
+            Squash_1A0 = -0.5f;
+            SquashVel_1A4 = 0f;
         }
     }
 
-    private void FallTime_159278(out float time, out float height)
+    // 2026-12-14
+    private void FallTime_159278(out float time, out float below)
     {
-        if (Grounded)
+        if (Grounded_190)
         {
             time = 0f;
-            height = 0f;
+            below = 0f;
             return;
         }
-        var start = Board.Translation;
-        var end = new Vector3(start.X, start.Y + -10f, start.Z) + new Vector3(Board.M31 * 4f, Board.M32 * 4f, Board.M33 * 4f);
-        if (Owner.CollisionWorld.SegmentCast(start, end, 0x10, out var hit))
-        {
-            var d = start - hit.Point;
-            height = MathF.Sqrt(d.X * d.X + d.Y * d.Y + d.Z * d.Z);
-        }
-        else height = 10f;
-        float g = Gravity;
-        time = (-Vel.Y - MathF.Sqrt(Vel.Y * Vel.Y + (g + g) * height)) / -g;
+        var start = Row3;
+        var end = new Vector4(Ps2Add(start.X, 0f), Ps2Add(start.Y, -10f), Ps2Add(start.Z, 0f), start.W);
+        end = new Vector4(Ps2Add(end.X, Ps2Mul(Board_100.M31, 4f)), Ps2Add(end.Y, Ps2Mul(Board_100.M32, 4f)), Ps2Add(end.Z, Ps2Mul(Board_100.M33, 4f)), end.W);
+        var ground = new CollisionWorld.CastOut { WantPoint = true };
+        if (CollisionWorld.GetCollisionCheck_281ED8(Owner.CollisionWorld, start, end, 0x10, ref ground))
+            below = Ps2Sqrt(Ps2DistanceSq(Xyz(start), Xyz(ground.Point)));
+        else below = 10f;
+        float g = Gravity_F0, vy = Vel_150.Y;
+        time = Ps2Div(Ps2Sub(-vy, Ps2Sqrt(Ps2Add(Ps2Mul(vy, vy), Ps2Mul(Ps2Add(g, g), below)))), -g);
     }
 
-    private void Tricks_159450(float dt)
+    // 2026-12-14
+    private void Tricks_159450(float seconds)
     {
-        FallTime_159278(out float time, out float height);
-        Height = height;
-        if (State == 0)
+        FallTime_159278(out float time, out float below);
+        Height_D0 = below;
+        if (State_194 == 0)
         {
-            if (0.03f < AirTime && 3f < height && !JumpedFromRail && !Jumped)
+            if (0.03f < AirTime_204 && 3f < below && !JumpedFromRail_274 && !Jumped_218)
             {
-                if (0.51887906f < time)
+                if (FlipTime < time)
                 {
-                    State = 2;
-                    FlipTarget = Flip + 6.2831855f;
+                    State_194 = 2;
+                    FlipTarget_214 = Ps2Add(Flip_20C, TwoPi);
                 }
-                else if (0.36179939f < time)
+                else if (SpinTime < time)
                 {
-                    State = 1;
-                    SpinTarget = Spin + 3.1415927f;
+                    State_194 = 1;
+                    SpinTarget_210 = Ps2Add(Spin_208, Pi);
                 }
             }
-            if (State == 2)
+            if (State_194 == 2)
             {
                 Owner.TriggerSelf(0x61); // 2026-12-04
                 Other?.TriggerSelf(0x61); // 2026-12-04
-                LastPartnerEvent = LastEvent = NoEvent;
+                LastPartnerEvent_220 = NoEvent;
+                LastEvent_21C = NoEvent;
             }
-            else if (State == 1)
+            else if (State_194 == 1)
             {
                 Owner.TriggerSelf(0x60); // 2026-12-04
                 Other?.TriggerSelf(0x60); // 2026-12-04
-                LastPartnerEvent = LastEvent = NoEvent;
+                LastPartnerEvent_220 = NoEvent;
+                LastEvent_21C = NoEvent;
             }
         }
-        if (State == 2)
+        if (State_194 == 2)
         {
-            float next = Flip + dt * ((FlipTarget - Flip) * 5.1f + 1.4f);
-            if (FlipTarget < next)
-            {
-                if (time < 0.51887906f) State = 3;
-                else FlipTarget += 6.2831855f;
-            }
-            else Flip = next;
+            float next = Ps2Add(Flip_20C, Ps2Mul(seconds, Ps2Add(Ps2Mul(Ps2Sub(FlipTarget_214, Flip_20C), 5.1f), 1.4f)));
+            if (!(FlipTarget_214 < next)) Flip_20C = next;
+            else if (time < FlipTime) State_194 = 3;
+            else FlipTarget_214 = Ps2Add(FlipTarget_214, TwoPi);
         }
-        else if (State == 1)
+        else if (State_194 == 1)
         {
-            float next = Spin + ((SpinTarget - Spin) * 7.5f * dt + dt);
-            if (SpinTarget < next)
+            float next = Ps2Add(Spin_208, Ps2Add(Ps2Mul(Ps2Mul(Ps2Sub(SpinTarget_210, Spin_208), 7.5f), seconds), seconds));
+            if (!(SpinTarget_210 < next)) Spin_208 = next;
+            else
             {
-                Fakie = !Fakie;
-                if (time < 0.36179939f) State = 3;
-                else SpinTarget += 3.1415927f;
+                Fakie_19F = !Fakie_19F;
+                if (time < SpinTime) State_194 = 3;
+                else SpinTarget_210 = Ps2Add(SpinTarget_210, Pi);
             }
-            else Spin = next;
         }
-        SpinTarget = GameMath.Trunc(SpinTarget * 0.31830987f + 0.5f) * 3.1415927f;
-        FlipTarget = GameMath.Trunc(FlipTarget * 0.15915494f + 0.5f) * 6.2831855f;
+        SpinTarget_210 = Ps2Mul(CvtSW(Trunc(Ps2Add(Ps2Mul(SpinTarget_210, InvPi), 0.5f))), Pi);
+        FlipTarget_214 = Ps2Mul(CvtSW(Trunc(Ps2Add(Ps2Mul(FlipTarget_214, InvTwoPi), 0.5f))), TwoPi);
     }
 
-    private void SendEvents_158F88(float dt)
+    // 2026-12-14
+    private void SendEvents_158F88(float seconds)
     {
         int crash = NoEvent, cortex = NoEvent;
-        switch (State)
+        switch (State_194)
         {
             case 0:
-                crash = Crouch ? LeanLeft ? 0x5E : LeanRight ? 0x5D : 0x5C : Pose();
+                crash = Crouch_19C ? LeanLeft_19D ? 0x5E : LeanRight_19E ? 0x5D : 0x5C : Pose();
                 cortex = Pose();
                 break;
             case 1:
             case 2:
                 break;
             case 3:
-                State = 4;
-                StateTimer = 0f;
+                State_194 = 4;
+                StateTimer_198 = 0f;
                 Owner.TriggerSelf(0x5F); // 2026-12-04
                 Other?.TriggerSelf(Pose()); // 2026-12-04
-                LastPartnerEvent = NoEvent;
-                LastEvent = NoEvent;
+                LastPartnerEvent_220 = NoEvent;
+                LastEvent_21C = NoEvent;
                 break;
             case 4:
-                StateTimer += dt;
-                if (0.5f < StateTimer) State = 0;
+                StateTimer_198 = Ps2Add(StateTimer_198, seconds);
+                if (0.5f < StateTimer_198) State_194 = 0;
                 break;
             case 5:
-                crash = cortex = Fakie ? 0x63 : 0x62;
+                crash = cortex = Fakie_19F ? 0x63 : 0x62;
                 break;
             case 6:
-                StateTimer += dt;
-                if (0.2f < StateTimer) State = 0;
+                StateTimer_198 = Ps2Add(StateTimer_198, seconds);
+                if (0.2f < StateTimer_198) State_194 = 0;
                 break;
         }
-        LastEvent = crash;
+        LastEvent_21C = crash;
         Owner.TriggerSelf(crash); // 2026-12-04
-        LastPartnerEvent = cortex;
+        LastPartnerEvent_220 = cortex;
         Other?.TriggerSelf(cortex); // 2026-12-04
     }
 
-    private int Pose() => LeanLeft ? Fakie ? 0x5A : 0x57 : LeanRight ? Fakie ? 0x5B : 0x58 : Fakie ? 0x59 : 0x56;
+    private int Pose() => LeanLeft_19D ? Fakie_19F ? 0x5A : 0x57 : LeanRight_19E ? Fakie_19F ? 0x5B : 0x58 : Fakie_19F ? 0x59 : 0x56;
 
     private float Signed(float x) => Owner.Rng.GetRandFloat__18C130(x); // Amedo
 
+    // 2026-12-14
     private void LaySkidMarks_158850()
     {
-        if (Grounded && !Grinding)
+        if (Grounded_190 && !Grinding_228)
         {
-            var p = new Vector4(Board.Translation, 1f);
-            p.Y -= Radii.Y * 0.866f;
-            if (0.1f < MathF.Sqrt(Vel.X * Vel.X + Vel.Z * Vel.Z))
+            var p = Row3;
+            float flatSpeed = Ps2Sqrt(Ps2Add(Ps2Mul(Vel_150.X, Vel_150.X), Ps2Mul(Vel_150.Z, Vel_150.Z)));
+            p.Y = Ps2Sub(p.Y, Ps2Mul(RadiusY_E4, 0.866f));
+            if (0.1f < flatSpeed)
             {
-                var flat = new Vector4(Vel.X, 0f, Vel.Z, 0f);
-                float k = GameMath.InvLength_11C030(Eps, flat);
-                var dir = new Vector4(flat.X * k, flat.Y * k, flat.Z * k, 0f);
-                var side = new Vector4(dir.Y * 0f - dir.Z * 1f, dir.Z * 0f - dir.X * 0f, dir.X * 1f - dir.Y * 0f, 1f);
-                float kv = GameMath.InvLength_11C030(Eps, new Vector4(Vel, 0f));
-                float along = Vel.X * kv * Board.M31 + Vel.Y * kv * Board.M32 + Vel.Z * kv * Board.M33;
-                p.X -= TargetUp.X * 0.5f;
-                p.Z -= TargetUp.Z * 0.5f;
-                float offset = MathF.Sqrt(1.001f - along * along) * 0.4f + 0.3f;
+                var flat = new Vector3(Vel_150.X, 0f, Vel_150.Z);
+                flat = Ps2Mul(flat, InvLength_11C030(Eps, flat.X, flat.Y, flat.Z));
+                var side = new Vector4(Ps2Cross(flat, new Vector3(0f, 1f, 0f)), 1f);
+                var dir = Xyz(Vel_150);
+                dir = Ps2Mul(dir, InvLength_11C030(Eps, dir.X, dir.Y, dir.Z));
+                float along = Ps2Dot(dir, Row2);
+                p.X = Ps2Sub(p.X, Ps2Mul(TargetUp_180.X, 0.5f));
+                p.Z = Ps2Sub(p.Z, Ps2Mul(TargetUp_180.Z, 0.5f));
+                var otherSide = new Vector4(-side.X, -side.Y, -side.Z, side.W);
+                float offset = Ps2Add(Ps2Mul(Ps2Sqrt(Ps2Sub(1.001f, Ps2Mul(along, along))), 0.4f), 0.3f);
                 var world = Owner.CollisionWorld;
-                Marks1.Lay_15BDB0(p, side, _cache.Triangles, world, offset, Signed(0.01f) + 0.16f, Signed);
-                Marks2.Lay_15BDB0(p, new Vector4(-side.X, -side.Y, -side.Z, side.W), _cache.Triangles, world, offset, Signed(0.01f) + 0.16f, Signed);
+                Marks1.Lay_15BDB0(p, side, _cache.Triangles, world, offset, Ps2Add(Signed(0.01f), 0.16f), Signed);
+                Marks2.Lay_15BDB0(p, otherSide, _cache.Triangles, world, offset, Ps2Add(Signed(0.01f), 0.16f), Signed);
                 return;
             }
         }
@@ -867,31 +898,33 @@ public sealed class Humiliskate : Vehicle
         Marks2.Idle_161C40();
     }
 
+    // 2026-12-14
     private bool Place_159AB8()
     {
-        var b = GameMath.RotXY_182AD0(GameMath.FromValue_11BFA0(-Flip, 0), 0) * Board;
-        var up = new Vector3(b.M21 * Seat, b.M22 * Seat, b.M23 * Seat);
-        b.M41 -= up.X;
-        b.M42 -= up.Y;
-        b.M43 -= up.Z;
-        PartnerMatrix = b;
-        CrashMatrix = b;
-        float s = -Squash;
+        OtherMatrix_90 = Mul_18E5A0(RotXY_182AD0(FromValue_11BFA0(-Flip_20C, 0), 0), Board_100);
+        OtherMatrix_90.M41 = Ps2Sub(OtherMatrix_90.M41, Ps2Mul(OtherMatrix_90.M21, Seat_F4));
+        OtherMatrix_90.M42 = Ps2Sub(OtherMatrix_90.M42, Ps2Mul(OtherMatrix_90.M22, Seat_F4));
+        OtherMatrix_90.M43 = Ps2Sub(OtherMatrix_90.M43, Ps2Mul(OtherMatrix_90.M23, Seat_F4));
+        AgentMatrix_50 = OtherMatrix_90;
+        float s = -Squash_1A0;
         if (s < -0.5f) s = -0.5f;
         if (0.5f < s) s = 0.5f;
         var squash = Matrix4x4.Identity;
-        squash.M22 = 1f - s;
-        squash.M33 = s * 0.4f + 1f;
-        squash.M11 = s * 0.4f + 1f;
-        PartnerMatrix = squash * PartnerMatrix;
-        PartnerMatrix = GameMath.RotY_18BBC0(GameMath.FromValue_11BFA0(Spin, 0)) * PartnerMatrix;
-        CrashMatrix.M42 += Squash * 0.6f;
-        var fwd = new Vector3(Board.M31, Board.M32, Board.M33);
-        var u = new Vector3(0f, 1f, 0f);
-        var right = new Vector3(fwd.Z, u.Z * fwd.X - u.X * fwd.Z, u.X * fwd.Y - u.Y * fwd.X);
-        var ahead = new Vector3(right.Y * u.Z - right.Z * u.Y, right.Z * u.X - right.X * u.Z, right.X * u.Y - right.Y * u.X);
-        var p = Board.Translation;
-        Frame = new Matrix4x4(right.X, right.Y, right.Z, 0f, u.X, u.Y, u.Z, 0f, ahead.X, ahead.Y, ahead.Z, 0f, p.X, p.Y, p.Z, 1f);
+        squash.M22 = Ps2Sub(1f, s);
+        squash.M33 = Ps2Add(Ps2Mul(s, 0.4f), 1f);
+        squash.M11 = squash.M33;
+        OtherMatrix_90 = Mul_18E5A0(squash, OtherMatrix_90);
+        OtherMatrix_90 = Mul_18E5A0(RotY_18BBC0(FromValue_11BFA0(Spin_208, 0)), OtherMatrix_90);
+        AgentMatrix_50.M42 = Ps2Add(AgentMatrix_50.M42, Ps2Mul(Squash_1A0, 0.6f));
+        float zx = Board_100.M31, zy = Board_100.M32, zz = Board_100.M33;
+        const float ux = 0f, uy = 1f, uz = 0f;
+        float xx = zz;
+        float xy = Ps2Sub(Ps2Mul(uz, zx), Ps2Mul(ux, zz));
+        float xz = Ps2Sub(Ps2Mul(ux, zy), Ps2Mul(uy, zx));
+        zx = Ps2Sub(Ps2Mul(xy, uz), Ps2Mul(xz, uy));
+        zy = Ps2Sub(Ps2Mul(xz, ux), Ps2Mul(xx, uz));
+        zz = Ps2Sub(Ps2Mul(xx, uy), Ps2Mul(xy, ux));
+        Frame = new Matrix4x4(xx, xy, xz, 0f, ux, uy, uz, 0f, zx, zy, zz, 0f, Board_100.M41, Board_100.M42, Board_100.M43, Board_100.M44);
         return true;
     }
 
@@ -899,27 +932,28 @@ public sealed class Humiliskate : Vehicle
     public override void RefuseUnloadedCrossing()
     {
         var kept = KeptPosition_C0; // 2026-12-10
-        Board = Board with { M41 = kept.X, M42 = kept.Y, M43 = kept.Z, M44 = kept.W }; // 2026-12-10
-        Vel = Vector3.Zero;
+        SetRow3(kept); // 2026-12-14
+        Vel_150 = new Vector4(0f, 0f, 0f, 1f); // 2026-12-14
     }
 
     public override void Transfer(Matrix4x4 obj)
     {
-        Board *= obj;
-        Vel = Vector3.TransformNormal(Vel, obj);
-        PrevVel = Vector3.TransformNormal(PrevVel, obj);
-        NormalSum = Vector3.TransformNormal(NormalSum, obj);
-        TargetUp = Vector3.TransformNormal(TargetUp, obj);
-        RailStart = Vector3.Transform(RailStart, obj);
-        RailEnd = Vector3.Transform(RailEnd, obj);
+        Board_100 = TransformThroughLink_1E99A8(Board_100, obj, true); // 2026-12-14
+        Vel_150 = TransformVectorThroughLink_1E9A60(Vel_150, obj, false); // 2026-12-14
+        PrevVel_160 = TransformVectorThroughLink_1E9A60(PrevVel_160, obj, false); // 2026-12-14
+        NormalSum_170 = TransformVectorThroughLink_1E9A60(NormalSum_170, obj, false); // 2026-12-14
+        TargetUp_180 = TransformVectorThroughLink_1E9A60(TargetUp_180, obj, false); // 2026-12-14
+        RailStart_230 = TransformVectorThroughLink_1E9A60(RailStart_230, obj, true); // 2026-12-14
+        RailEnd_240 = TransformVectorThroughLink_1E9A60(RailEnd_240, obj, true); // 2026-12-14
     }
 
     public override void Push_160168(Vector3 velocity, Matrix4x4? sourceNode) => Push_1615A8(velocity, sourceNode); // Amedo
 
+    // 2026-12-14
     public void Push_1615A8(Vector3 v, Matrix4x4? frame)
     {
-        var d = frame is { } m ? Vector3.TransformNormal(v, m) : v;
-        Vel = new Vector3(Vel.X + d.X, Vel.Y + d.Y, Vel.Z + d.Z);
+        var d = frame is { } m ? Rotate3_18E4B8(m, new Vector4(v, 1f)) : new Vector4(v, 1f);
+        Vel_150 = new Vector4(Ps2Add(Vel_150.X, d.X), Ps2Add(Vel_150.Y, d.Y), Ps2Add(Vel_150.Z, d.Z), Vel_150.W);
     }
 
     public override void Destroy()
@@ -928,6 +962,6 @@ public sealed class Humiliskate : Vehicle
         Marks1.Destroy_161B98();
         Owner.SkidMarks?.Invoke(Marks2.Ring, false);
         Owner.SkidMarks?.Invoke(Marks1.Ring, false);
-        Owner.Body5 = null;
+        base.Destroy(); // 2026-12-14
     }
 }

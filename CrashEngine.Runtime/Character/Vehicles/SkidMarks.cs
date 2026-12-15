@@ -113,28 +113,29 @@ public sealed class SkidMark
         if (Index == SkidMarkRing.Count) Index = 0;
     }
 
-    private static Vector3 Vertex(in CollisionWorld.Triangle t, int i) => i switch { 0 => t.A, 1 => t.B, _ => t.C };
-
     private static bool Clip_15C660(in CollisionWorld.Triangle tri, Vector4 last, Vector4 p, out Vector4 q0, out Vector4 q1)
     {
         q0 = last;
         q1 = p;
         Span<Vector4> planes = stackalloc Vector4[3];
         for (int i = 0; i < 3; i++)
-            if (!GameMath.PlaneThroughEdge_186050(out planes[i], new Vector4(Vertex(tri, (i + 1) % 3), 1f), new Vector4(Vertex(tri, i), 1f), Up)) return false;
+            if (!GameMath.PlaneThroughEdge_186050(out planes[i], new Vector4(tri.Vertex((i + 1) % 3), 1f), new Vector4(tri.Vertex(i), 1f), Up)) return false; // 2026-12-15
         for (int k = 0; k < 3; k++)
         {
             var pl = planes[k];
-            float d0 = pl.X * q0.X + pl.Y * q0.Y + pl.Z * q0.Z + pl.W;
-            float d1 = pl.X * q1.X + pl.Y * q1.Y + pl.Z * q1.Z + pl.W;
+            var n = new Vector3(pl.X, pl.Y, pl.Z); // 2026-12-14
+            float d0 = GameMath.Ps2Add(GameMath.Ps2Dot(n, new Vector3(q0.X, q0.Y, q0.Z)), pl.W); // 2026-12-14
+            float d1 = GameMath.Ps2Add(GameMath.Ps2Dot(n, new Vector3(q1.X, q1.Y, q1.Z)), pl.W); // 2026-12-14
             if (d0 < 0.001f && d1 < 0.001f) continue;
             if (-0.001f < d0 && -0.001f <= d1) return false;
-            float ex = p.X - last.X, ey = p.Y - last.Y, ez = p.Z - last.Z;
-            float lp = last.X * pl.X + last.Y * pl.Y + last.Z * pl.Z;
-            float ep = ex * pl.X + ey * pl.Y + ez * pl.Z;
-            float t = -(pl.W + lp) / ep;
-            float u = 1f - t;
-            var x = new Vector4(last.X * u + p.X * t, last.Y * u + p.Y * t, last.Z * u + p.Z * t, 1f);
+            var e = new Vector3(GameMath.Ps2Sub(p.X, last.X), GameMath.Ps2Sub(p.Y, last.Y), GameMath.Ps2Sub(p.Z, last.Z)); // 2026-12-14
+            float lp = GameMath.Ps2Dot(new Vector3(last.X, last.Y, last.Z), n); // 2026-12-14
+            float ep = GameMath.Ps2Dot(e, n); // 2026-12-14
+            float t = GameMath.Ps2Div(-GameMath.Ps2Add(pl.W, lp), ep); // 2026-12-14
+            float u = GameMath.Ps2Sub(1f, t); // 2026-12-14
+            var x = new Vector4(GameMath.Ps2Add(GameMath.Ps2Mul(last.X, u), GameMath.Ps2Mul(p.X, t)), // 2026-12-14
+                                GameMath.Ps2Add(GameMath.Ps2Mul(last.Y, u), GameMath.Ps2Mul(p.Y, t)),
+                                GameMath.Ps2Add(GameMath.Ps2Mul(last.Z, u), GameMath.Ps2Mul(p.Z, t)), 1f);
             if (0f <= d0) q0 = x;
             else q1 = x;
         }
@@ -144,6 +145,6 @@ public sealed class SkidMark
     private static Vector4 Drop_15C5E0(Vector4 q, in CollisionWorld.Triangle tri)
     {
         var pl = HullQueries.PlaneFrom3_18D0A0(tri.A, tri.B, tri.C);
-        return new Vector4(q.X, -(pl.W + pl.X * q.X + pl.Z * q.Z) / pl.Y, q.Z, 1f);
+        return new Vector4(q.X, GameMath.Ps2Div(-GameMath.Ps2Add(GameMath.Ps2Add(pl.W, GameMath.Ps2Mul(pl.X, q.X)), GameMath.Ps2Mul(pl.Z, q.Z)), pl.Y), q.Z, 1f); // 2026-12-14
     }
 }

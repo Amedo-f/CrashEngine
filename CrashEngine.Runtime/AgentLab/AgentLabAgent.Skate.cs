@@ -52,7 +52,7 @@ public sealed partial class AgentLabAgent
         k.InCutscene = World.GameMode is AgentLabWorld.ModeCutscene or AgentLabWorld.ModeCutsceneAlt;
         k.WasGrinding = k.Grinding;
         if (!k.InCutscene && World.PlayerCharacter?.Vehicle is Humiliskate board)
-            k.Grinding = k.SurfaceIndex >= 0 && board.Grinding;
+            k.Grinding = k.SurfaceIndex >= 0 && board.Grinding_228; // 2026-12-14
         if (k.SurfaceIndex >= 0 || _channel158 == RuntimeSounds.NoInstanceSound) return; // 2026-12-11
         StopSound_23D4D8();
         k.Grinding = false;
@@ -171,12 +171,12 @@ public sealed partial class AgentLabAgent
         p = (p & 0xFFFFF0FFu) | ((uint)(c1.Bones.Kind & 0xF) << 8);
         World.Progression = (p & 0xFFFF0FFFu) | ((uint)(c2.Bones.Kind & 0xF) << 12);
         if (c1.Vehicle is not Humiliskate board) return;
-        board.CrouchSpeed = crouchSpeed;
-        board.MaxSpeed = maxSpeed;
+        board.CrouchSpeed_264 = crouchSpeed; // 2026-12-14
+        board.MaxSpeed_268 = maxSpeed; // 2026-12-14
     }
 
     private float SkateCrouch_12D0B0() =>
-        World.Player?.OwnCharacter?.Vehicle is Humiliskate board && board.Crouch ? 1f : 0f;
+        World.Player?.OwnCharacter?.Vehicle is Humiliskate board && board.Crouch_19C ? 1f : 0f; // 2026-12-14
 
     // Amedo
     private void PushPlayerSkate_11B830(float speed)

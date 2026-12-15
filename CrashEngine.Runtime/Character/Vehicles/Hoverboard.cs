@@ -1,89 +1,95 @@
 using System.Numerics;
 using CrashEngine.Runtime.Physics;
 using CrashEngine.Core;
+using static CrashEngine.Core.GameMath;
 
 namespace CrashEngine.Runtime.Character.Vehicles;
 
 // Amedo
 public sealed class Hoverboard : Vehicle
 {
-    public const uint BodyMask = 0x1A030;
-
     public object? Board { get; }
-    public float Knock;
+    public float Knocked_E0; // 2026-12-14
     public object? Towed;
-    public bool TowLatch;
-    public bool Armed;
-    public float HoverHeight;
-    public float CameraValue;
-    public bool AutoForward, CanTow, CanRise;
-    public Vector3 Size;
-    public float HoverError;
-    public Matrix4x4 CrashMatrix = Matrix4x4.Identity;
-    public Matrix4x4 PartnerMatrix = Matrix4x4.Identity;
+    public bool TowReady_E8; // 2026-12-14
+    public bool Armed_E9; // 2026-12-14
+    public float HoverHeight_EC; // 2026-12-14
+    public float CameraRate_F0; // 2026-12-14
+    public bool KeepsHeading_F4, Tows_F5, CanRise_F6; // 2026-12-14
+    public float RadiusX_F8, RadiusY_FC, RadiusZ_100; // 2026-12-14
 
     public Hoverboard(CharacterController owner, object? board, bool armed) : base(owner, null, true)
     {
         Board = board;
         Towed = null;
-        Armed = armed;
-        HoverHeight = 3.5f;
+        Armed_E9 = armed;
+        HoverHeight_EC = 3.5f;
         Start_15B3C0();
-        CameraValue = 5f;
+        CameraRate_F0 = 5f;
     }
 
     public override int Kind => Vehicle.Hoverboard;
-    public override bool HasBody => true;
-    public override bool AllowsLook => true;
-    public override bool KeepsGun => Armed;
+    public override bool KeepsGun => Armed_E9;
     public override (Vector3 Min, Vector3 Max) Box => (new Vector3(-2f), new Vector3(2f));
     public RigidBody? Body => Owner.Body5;
-    public override Vector3? Velocity => Body?.Velocity;
 
     private bool TowedAlive => Towed is { } t && Owner.AliveOf?.Invoke(t) == true;
 
-    public override void SetPosition(Vector3 position)
+    // 2026-12-14
+    private void LetGo()
     {
-        if (Body is { } body) body.SetPosition_2914B0(position);
+        if (TowedAlive) Towed = null;
+    }
+
+    // 2026-12-14
+    private static float RootedStick(float stick)
+    {
+        float rooted = Ps2Mul(Ps2Sqrt(MathF.Abs(stick)), 0.7f);
+        return stick <= 0f ? -rooted : rooted;
     }
 
     private void SetArmedHandling_161AD8()
     {
-        CanRise = true;
-        Size = new Vector3(1f, 0.7f, 1.6f);
-        AutoForward = true;
-        CanTow = false;
+        CanRise_F6 = true; // 2026-12-14
+        RadiusZ_100 = 1.6f; // 2026-12-14
+        RadiusX_F8 = 1f; // 2026-12-14
+        RadiusY_FC = 0.7f; // 2026-12-14
+        KeepsHeading_F4 = true; // 2026-12-14
+        Tows_F5 = false; // 2026-12-14
     }
 
     private void SetUnarmedHandling_161B18()
     {
-        Size = new Vector3(1.4f, 0.5f, 1.4f);
-        CanTow = true;
-        AutoForward = false;
-        CanRise = false;
+        RadiusZ_100 = 1.4f; // 2026-12-14
+        Tows_F5 = true; // 2026-12-14
+        RadiusY_FC = 0.5f; // 2026-12-14
+        KeepsHeading_F4 = false; // 2026-12-14
+        CanRise_F6 = false; // 2026-12-14
+        RadiusX_F8 = 1.4f; // 2026-12-14
     }
 
+    // 2026-12-14
     private void Start_15B3C0()
     {
-        if (Armed) SetArmedHandling_161AD8();
+        if (Armed_E9) SetArmedHandling_161AD8();
         else SetUnarmedHandling_161B18();
-        Knock = 0f;
-        if (TowedAlive) Towed = null;
-        TowLatch = false;
+        Knocked_E0 = 0f;
+        LetGo();
+        TowReady_E8 = false;
         Start_14EF90();
         Owner.SetAttachedTo_28?.Invoke(Board);
         var body = Body!;
-        if (Armed)
+        if (Armed_E9)
         {
-            body.SetBoxInertia(5f, Size.X + Size.X, Size.Y, Size.Z);
-            body.SetEllipsoid_292348(Size.X, Size.Y, Size.Z);
-            body.BounceK = 40f * 40f;
+            body.SetBoxInertia_289630(5f, Ps2Add(RadiusX_F8, RadiusX_F8), RadiusY_FC, RadiusZ_100);
+            body.SetEllipsoid_292348(RadiusX_F8, RadiusY_FC, RadiusZ_100);
+            body.BounceK = 1600f;
         }
         else
         {
-            body.SetBoxInertia(5f, Size.X, Size.Y, Size.Z);
-            body.SetEllipsoid_292348(Size.X, Size.Y, Size.Z);
-            body.BounceK = 0.5f * 0.5f;
+            body.SetBoxInertia_289630(5f, RadiusX_F8, RadiusY_FC, RadiusZ_100);
+            body.SetEllipsoid_292348(RadiusX_F8, RadiusY_FC, RadiusZ_100);
+            body.BounceK = 0.25f;
         }
         body.Grip = 0f;
         body.Twist = 0.002f;
@@ -91,255 +97,309 @@ public sealed class Hoverboard : Vehicle
         body.Flags2 &= ~RigidBody.SyncTransform;
     }
 
-    private void Start_14EF90()
-    {
-        Frame = Matrix4x4.Identity;
-        CrashMatrix = Matrix4x4.Identity;
-        PartnerMatrix = Matrix4x4.Identity;
-        Owner.Body5 = null;
-        var body = new RigidBody { Radius = 0.5f };
-        body.SetBoxInertia(1f, 1.3f, 1.3f, 1.3f);
-        body.MoveTo_28CE88(Owner.GameMatrix);
-        body.CollisionMask = BodyMask;
-        body.Flags2 &= ~RigidBody.SyncTransform;
-        Owner.Body5 = body;
-        UpdateFrames();
-    }
-
     public override bool UpdateFrames() => Place_15B830();
 
+    // 2026-12-14
     private bool Place_15B830()
     {
-        if (Body is not { } body) return true;
-        PartnerMatrix = body.World;
-        var m = PartnerMatrix;
-        var t = m.Translation + new Vector3(m.M21, m.M22, m.M23) * -0.76f;
-        t += new Vector3(m.M31, m.M32, m.M33) * -0.15f;
-        m.M41 = t.X; m.M42 = t.Y; m.M43 = t.Z;
-        CrashMatrix = m;
-        var f = new Vector3(m.M31, m.M32, m.M33);
-        var u = Vector3.UnitY;
-        var r = new Vector3(-f.Z, f.Z * u.X - f.X * u.Z, f.X * u.Y - f.Y * u.X);
-        var fwd = new Vector3(r.Y * u.Z - r.Z * u.Y, r.Z * u.X - r.X * u.Z, r.X * u.Y - r.Y * u.X);
-        Frame = new Matrix4x4(r.X, r.Y, r.Z, 0f, u.X, u.Y, u.Z, 0f, fwd.X, fwd.Y, fwd.Z, 0f, t.X, t.Y, t.Z, 1f);
+        if (Body is not { } body) return true; // Amedo
+        OtherMatrix_90 = body.World;
+        AgentMatrix_50 = OtherMatrix_90;
+        ref var m = ref AgentMatrix_50;
+        m.M41 = Ps2Add(m.M41, Ps2Mul(m.M21, -0.76f));
+        m.M42 = Ps2Add(m.M42, Ps2Mul(m.M22, -0.76f));
+        m.M43 = Ps2Add(m.M43, Ps2Mul(m.M23, -0.76f));
+        m.M41 = Ps2Add(m.M41, Ps2Mul(m.M31, -0.15f));
+        m.M42 = Ps2Add(m.M42, Ps2Mul(m.M32, -0.15f));
+        m.M43 = Ps2Add(m.M43, Ps2Mul(m.M33, -0.15f));
+        float fx = m.M31, fy = m.M32, fz = m.M33;
+        const float ux = 0f, uy = 1f, uz = 0f;
+        float sx = -fz;
+        float sy = Ps2Sub(Ps2Mul(fz, ux), Ps2Mul(fx, uz));
+        float sz = Ps2Sub(Ps2Mul(fx, uy), Ps2Mul(fy, ux));
+        Frame = new Matrix4x4(sx, sy, sz, 1f,
+                              ux, uy, uz, 1f,
+                              Ps2Sub(Ps2Mul(sy, uz), Ps2Mul(sz, uy)), Ps2Sub(Ps2Mul(sz, ux), Ps2Mul(sx, uz)), Ps2Sub(Ps2Mul(sx, uy), Ps2Mul(sy, ux)), 1f,
+                              m.M41, m.M42, m.M43, m.M44);
         return true;
+    }
+
+    // 2026-12-14
+    protected override void PlaceOther(in Matrix4x4 m)
+    {
+        if (Board is { } board) Owner.SetNodeOf?.Invoke(board, m);
+    }
+
+    // 2026-12-14
+    public override void Knock_15DF70(Vector4 push, PlaceTransform? from) => Knock_15ACB0(push, from);
+
+    // 2026-12-14
+    private void Knock_15ACB0(Vector4 push, PlaceTransform? source)
+    {
+        float strength = push.W;
+        if (!(0.1f < strength) || source is null) return;
+        Knocked_E0 = 1f;
+        var body = Body!;
+        var toBody = body.World;
+        source.SyncPosition();
+        var from = source.Position;
+        float ax = Ps2Sub(toBody.M41, from.X), ay = Ps2Sub(toBody.M42, from.Y), az = Ps2Sub(toBody.M43, from.Z);
+        float impulse = Ps2Div(Ps2Mul(strength, 4f), Ps2Add(Ps2Add(Ps2Add(Ps2Mul(ax, ax), Ps2Mul(ay, ay)), Ps2Mul(az, az)), 4f));
+        float inverse = InverseLength(new Vector3(ax, ay, az));
+        var away = new Vector3(Ps2Mul(Ps2Mul(ax, inverse), impulse), Ps2Mul(Ps2Mul(ay, inverse), impulse), Ps2Mul(Ps2Mul(az, inverse), impulse));
+        toBody = RigidInverse_18E808(toBody);
+        var local = Transform_18E4F0(toBody, from);
+        body.ApplyImpulse_289CC0(away, new Vector3(local.X, local.Y, local.Z));
     }
 
     public override void Step(float dt) => Frame_15B558(dt);
 
-    private void Frame_15B558(float dt)
+    // 2026-12-14
+    private void Frame_15B558(float seconds)
     {
         var body = Body!;
-        float impulse = body.ImpulseSum;
+        float impulses = body.ImpulseSum;
         Drive_159DB8();
-        if (CanTow)
+        if (Tows_F5)
         {
-            if (Owner.Dead)
-            {
-                if (TowedAlive) Towed = null;
-            }
+            if (Owner.Dead) LetGo();
             else Tow_15AE88();
         }
-        Knock -= dt * 0.1f;
-        if (Knock < 0f) Knock = 0f;
-        if (150f < impulse)
+        Knocked_E0 = Ps2Sub(Knocked_E0, Ps2Mul(seconds, 0.1f));
+        if (Knocked_E0 < 0f) Knocked_E0 = 0f;
+        if (150f < impulses)
         {
-            if (Knock < 1f) Knock = 1f;
-            if (!Armed)
+            if (Knocked_E0 < 1f) Knocked_E0 = 1f;
+            if (!Armed_E9)
             {
                 var w = body.Spin;
-                body.SetSpin_289528(new Vector3(w.X * 0.5f, w.Y * 5f, w.Z * 0.5f));
+                body.SetSpin_289528(new Vector3(Ps2Mul(w.X, 0.5f), Ps2Mul(w.Y, 5f), Ps2Mul(w.Z, 0.5f)));
             }
         }
-        if (Armed)
+        if (Armed_E9 && 0.4f < Knocked_E0) Knocked_E0 = 0.4f;
+        if (Armed_E9)
         {
-            if (0.4f < Knock) Knock = 0.4f;
-            if (0f < Knock) CameraValue = 1e-4f;
-            else CameraValue = CameraValue * 0.999f + 0.0100000007f;
-            body.Bounce = 0.3f;
+            if (0f < Knocked_E0) CameraRate_F0 = 1e-4f;
+            else CameraRate_F0 = Ps2Add(Ps2Mul(CameraRate_F0, 0.999f), 0.0100000007f);
         }
-        else body.Bounce = 0.6f;
-        if (!UpdateFrames()) return;
-        Owner.SetNode_18AF40(CrashMatrix);
-        if (Board is { } board) Owner.SetNodeOf?.Invoke(board, PartnerMatrix);
+        body.Bounce = Armed_E9 ? 0.3f : 0.6f;
+        PlaceRiders();
     }
 
+    // 2026-12-14
     private void Drive_159DB8()
     {
         var body = Body!;
-        float mx = Owner.MoveX, mz = Owner.MoveZ;
-        float x = MathF.Sqrt(MathF.Abs(mx)) * 0.7f;
-        if (mx <= 0f) x = -x;
-        float z = MathF.Sqrt(MathF.Abs(mz)) * 0.7f;
-        if (mz <= 0f) z = -z;
-        var s = new Vector3(x, 0f, z);
-        if (AutoForward)
+        float dx = RootedStick(Owner.MoveX), dy = 0f, dz = RootedStick(Owner.MoveZ);
+        if (KeepsHeading_F4)
         {
-            var n = new Vector3(body.World.M31, 0f, body.World.M33);
-            n *= GameMath.InverseLength(n);
-            float d = n.X * s.X + n.Y * s.Y + n.Z * s.Z;
-            var g = n * (1f - Knock);
-            g *= 1f - d;
-            s += g;
-            s *= GameMath.InverseLength(s);
+            var heading = new Vector3(body.World.M31, 0f, body.World.M33);
+            float inverse = InverseLength(heading);
+            float hx = Ps2Mul(heading.X, inverse), hy = Ps2Mul(heading.Y, inverse), hz = Ps2Mul(heading.Z, inverse);
+            float calm = Ps2Sub(1f, Knocked_E0);
+            float apart = Ps2Sub(1f, Ps2Add(Ps2Add(Ps2Mul(hx, dx), Ps2Mul(hy, dy)), Ps2Mul(hz, dz)));
+            dx = Ps2Add(dx, Ps2Mul(Ps2Mul(hx, calm), apart));
+            dy = Ps2Add(dy, Ps2Mul(Ps2Mul(hy, calm), apart));
+            dz = Ps2Add(dz, Ps2Mul(Ps2Mul(hz, calm), apart));
+            inverse = InverseLength(new Vector3(dx, dy, dz));
+            dx = Ps2Mul(dx, inverse);
+            dy = Ps2Mul(dy, inverse);
+            dz = Ps2Mul(dz, inverse);
         }
-        float push = 32f;
-        if (Armed) push = (1f - (HoverHeight - 3.5f) * 0.048780486f * 0.5f) * 32f;
-        var force = s * push;
-        body.Force += force * body.Mass;
-        Hover_15A338();
-        Tilt_15A718(HoverError, s, body.World);
-        Turn_15AA80(s, body.World);
+        float thrust = 32f;
+        if (Armed_E9) thrust = Ps2Mul(Ps2Sub(1f, Ps2Mul(Ps2Mul(Ps2Sub(HoverHeight_EC, 3.5f), 0.048780486f), 0.5f)), 32f);
+        var drive = new Vector4(dx, dy, dz, 1f);
+        float mass = body.Mass;
+        body.Force.X = Ps2Add(body.Force.X, Ps2Mul(Ps2Mul(dx, thrust), mass));
+        body.Force.Y = Ps2Add(body.Force.Y, Ps2Mul(Ps2Mul(dy, thrust), mass));
+        body.Force.Z = Ps2Add(body.Force.Z, Ps2Mul(Ps2Mul(dz, thrust), mass));
+        float heightError = Hover_15A338();
+        Tilt_15A718(heightError, drive, body.World);
+        Turn_15AA80(drive, body.World);
         Drag_15A0C0();
         SpinDrag_15A208();
     }
 
-    private void Hover_15A338()
+    // 2026-12-14
+    private float Hover_15A338()
     {
-        var body = Body!;
+        float heightError = 0f;
         if (TowedAlive) Owner.ClearInstanceFlags?.Invoke(Towed!, 0x10);
-        for (int i = 0; i < 4; i++)
+        for (int corner = 0; corner < 4; corner++)
         {
-            var corner = new Vector3((i & 1) != 0 ? 0.5f : -0.5f, 0f, (i & 2) != 0 ? 0.5f : -0.5f);
-            var from = Vector3.Transform(corner, body.World);
-            var to = new Vector3(from.X, from.Y - 26f, from.Z);
-            float lift;
-            if (Owner.HoverRay_281408?.Invoke(from, to, Board) is { } hit)
+            var local = new Vector4((corner & 1) != 0 ? 0.5f : -0.5f, 0f, (corner & 2) != 0 ? 0.5f : -0.5f, 1f);
+            var body = Body!;
+            var start = Transform_18E4F0(body.World, local);
+            var end = start;
+            end.Y = Ps2Sub(end.Y, 26f);
+            float push;
+            if (Owner.HoverRay_281408?.Invoke(new Vector3(start.X, start.Y, start.Z), new Vector3(end.X, end.Y, end.Z), Board) is { } hit)
             {
-                float gap = from.Y - hit.Y;
-                if (gap < 0f) gap = 0f;
-                HoverHeight = 3.5f;
-                if (CanRise && (0.1f < Owner.RightMinusLeft || Owner.MoveZ < -0.8f)) HoverHeight = 24f;
-                float err = HoverHeight - gap;
-                HoverError = err;
-                if (Armed)
+                float height = Ps2Sub(start.Y, hit.Y);
+                if (height < 0f) height = 0f;
+                HoverHeight_EC = 3.5f;
+                if (CanRise_F6 && (0.1f < Owner.RightMinusLeft || Owner.MoveZ < -0.8f)) HoverHeight_EC = 24f;
+                float error = Ps2Sub(HoverHeight_EC, height);
+                heightError = error;
+                if (Armed_E9)
                 {
-                    lift = err * 8.5f;
-                    if (lift < 0f) lift *= 0.1f;
+                    push = Ps2Mul(error, 8.5f);
+                    if (push < 0f) push = Ps2Mul(push, 0.1f);
                 }
-                else lift = err * 20f;
-                if (0f < lift) lift *= 1f - Knock;
+                else push = Ps2Mul(error, 20f);
+                if (0f < push) push = Ps2Mul(push, Ps2Sub(1f, Knocked_E0));
             }
             else
             {
-                HoverError = -10f;
-                lift = -200f;
+                heightError = -10f;
+                push = -200f;
             }
-            var point = corner * 0.3f;
-            lift *= 0.25f;
-            body.AddForce_2918B0(new Vector3(0f, lift * body.Mass, 0f), point);
+            var lever = new Vector3(Ps2Mul(local.X, 0.3f), Ps2Mul(local.Y, 0.3f), Ps2Mul(local.Z, 0.3f));
+            body.AddForce_2918B0(new Vector3(0f, Ps2Mul(Ps2Mul(push, 0.25f), body.Mass), 0f), lever);
         }
         if (TowedAlive) Owner.SetInstanceFlags?.Invoke(Towed!, 0x10);
+        return heightError;
     }
 
-    private void Tilt_15A718(float h, Vector3 s, Matrix4x4 w)
+    // 2026-12-14
+    private void Tilt_15A718(float heightError, in Vector4 drive, in Matrix4x4 m)
     {
         var body = Body!;
-        var up = new Vector3(0f, 1f, 0f) + s * 0.2f;
-        if (3f < h) h = 3f;
-        if (h < -3f) h = -3f;
-        up += new Vector3(w.M31, w.M32, w.M33) * (h * -0.07f);
-        up *= GameMath.InverseLength(up);
-        var r = new Vector3(w.M21, w.M22, w.M23);
-        var axis = new Vector3(r.Y * up.Z - r.Z * up.Y, r.Z * up.X - r.X * up.Z, r.X * up.Y - r.Y * up.X);
-        float d = r.X * up.X + r.Y * up.Y + r.Z * up.Z;
-        if (d < 0f) axis = axis * GameMath.InverseLength(axis) * (1f - d);
-        float gain = Armed ? -45f : -40f;
-        body.Torque += axis * gain * (1f - Knock) * 5f;
+        float wx = Ps2Add(0f, Ps2Mul(drive.X, 0.2f)), wy = Ps2Add(1f, Ps2Mul(drive.Y, 0.2f)), wz = Ps2Add(0f, Ps2Mul(drive.Z, 0.2f));
+        float error = heightError;
+        if (3f < error) error = 3f;
+        if (error < -3f) error = -3f;
+        float pitch = Ps2Mul(error, -0.07f);
+        wx = Ps2Add(wx, Ps2Mul(m.M31, pitch));
+        wy = Ps2Add(wy, Ps2Mul(m.M32, pitch));
+        wz = Ps2Add(wz, Ps2Mul(m.M33, pitch));
+        float inverse = InverseLength(new Vector3(wx, wy, wz));
+        wx = Ps2Mul(wx, inverse);
+        wy = Ps2Mul(wy, inverse);
+        wz = Ps2Mul(wz, inverse);
+        float ux = m.M21, uy = m.M22, uz = m.M23;
+        var axis = new Vector3(Ps2Sub(Ps2Mul(uy, wz), Ps2Mul(uz, wy)), Ps2Sub(Ps2Mul(uz, wx), Ps2Mul(ux, wz)), Ps2Sub(Ps2Mul(ux, wy), Ps2Mul(uy, wx)));
+        float agreement = Ps2Add(Ps2Add(Ps2Mul(ux, wx), Ps2Mul(uy, wy)), Ps2Mul(uz, wz));
+        if (agreement < 0f)
+        {
+            inverse = InverseLength(axis);
+            float apart = Ps2Sub(1f, agreement);
+            axis = new Vector3(Ps2Mul(Ps2Mul(axis.X, inverse), apart), Ps2Mul(Ps2Mul(axis.Y, inverse), apart), Ps2Mul(Ps2Mul(axis.Z, inverse), apart));
+        }
+        AddTorque(axis, Armed_E9 ? -45f : -40f);
     }
 
-    private void Turn_15AA80(Vector3 s, Matrix4x4 w)
+    // 2026-12-14
+    private void Turn_15AA80(in Vector4 drive, in Matrix4x4 m)
     {
-        if (!(0.001f < MathF.Sqrt(s.X * s.X + s.Y * s.Y + s.Z * s.Z))) return;
-        var body = Body!;
-        var f = new Vector3(w.M31, w.M32, w.M33);
-        f *= GameMath.InverseLength(f);
-        var t = s * GameMath.InverseLength(s);
-        var axis = new Vector3(t.Y * f.Z - t.Z * f.Y, t.Z * f.X - t.X * f.Z, t.X * f.Y - t.Y * f.X);
-        float gain = Armed ? 20f : 14f;
-        body.Torque += axis * gain * (1f - Knock) * 5f;
+        if (!(0.001f < Ps2Sqrt(Ps2Add(Ps2Add(Ps2Mul(drive.X, drive.X), Ps2Mul(drive.Y, drive.Y)), Ps2Mul(drive.Z, drive.Z))))) return;
+        var forward = new Vector3(m.M31, m.M32, m.M33);
+        float inverse = InverseLength(forward);
+        forward = new Vector3(Ps2Mul(forward.X, inverse), Ps2Mul(forward.Y, inverse), Ps2Mul(forward.Z, inverse));
+        var want = new Vector3(drive.X, drive.Y, drive.Z);
+        inverse = InverseLength(want);
+        want = new Vector3(Ps2Mul(want.X, inverse), Ps2Mul(want.Y, inverse), Ps2Mul(want.Z, inverse));
+        var axis = new Vector3(Ps2Sub(Ps2Mul(want.Y, forward.Z), Ps2Mul(want.Z, forward.Y)), Ps2Sub(Ps2Mul(want.Z, forward.X), Ps2Mul(want.X, forward.Z)),
+                               Ps2Sub(Ps2Mul(want.X, forward.Y), Ps2Mul(want.Y, forward.X)));
+        AddTorque(axis, Armed_E9 ? 20f : 14f);
     }
 
+    // 2026-12-14
+    private void AddTorque(in Vector3 axis, float strength)
+    {
+        var body = Body!;
+        float calm = Ps2Sub(1f, Knocked_E0);
+        body.Torque.X = Ps2Add(body.Torque.X, Ps2Mul(Ps2Mul(Ps2Mul(axis.X, strength), calm), 5f));
+        body.Torque.Y = Ps2Add(body.Torque.Y, Ps2Mul(Ps2Mul(Ps2Mul(axis.Y, strength), calm), 5f));
+        body.Torque.Z = Ps2Add(body.Torque.Z, Ps2Mul(Ps2Mul(Ps2Mul(axis.Z, strength), calm), 5f));
+    }
+
+    // 2026-12-14
     private void Drag_15A0C0()
     {
+        float calm = Ps2Sub(1f, Knocked_E0);
         var body = Body!;
-        float k = 1f - Knock;
-        var v = Vector3.TransformNormal(body.Velocity, body.Inverse);
-        var d = new Vector3(v.X * MathF.Abs(v.X) * -1.4f * k, v.Y * MathF.Abs(v.Y) * -1.5f * k, v.Z * MathF.Abs(v.Z) * -0.015f * k);
-        body.Force += Vector3.TransformNormal(d, body.World) * 5f;
+        var local = Rotate3_18E4B8(body.Inverse, new Vector4(body.Velocity, 1f));
+        local.X = Ps2Mul(Ps2Mul(Ps2Mul(local.X, MathF.Abs(local.X)), -1.4f), calm);
+        local.Y = Ps2Mul(Ps2Mul(Ps2Mul(local.Y, MathF.Abs(local.Y)), -1.5f), calm);
+        local.Z = Ps2Mul(Ps2Mul(Ps2Mul(local.Z, MathF.Abs(local.Z)), -0.015f), calm);
+        local = Rotate3_18E4B8(body.World, local);
+        body.Force.X = Ps2Add(body.Force.X, Ps2Mul(local.X, 5f));
+        body.Force.Y = Ps2Add(body.Force.Y, Ps2Mul(local.Y, 5f));
+        body.Force.Z = Ps2Add(body.Force.Z, Ps2Mul(local.Z, 5f));
     }
 
+    // 2026-12-14
     private void SpinDrag_15A208()
     {
+        float calm = Ps2Sub(1f, Knocked_E0);
         var body = Body!;
-        float k = 1f - Knock;
-        var w = Vector3.TransformNormal(body.Spin, body.Inverse);
-        var d = new Vector3(w.X * -2.6f, w.Y * -4.2f * k, w.Z * -2.6f);
-        body.Torque += Vector3.TransformNormal(d, body.World) * 5f;
+        var local = Rotate3_18E4B8(body.Inverse, new Vector4(body.Spin, 1f));
+        local.Y = Ps2Mul(Ps2Mul(local.Y, -4.2f), calm);
+        local.Z = Ps2Mul(local.Z, -2.6f);
+        local.X = Ps2Mul(local.X, -2.6f);
+        local = Rotate3_18E4B8(body.World, local);
+        body.Torque.X = Ps2Add(body.Torque.X, Ps2Mul(local.X, 5f));
+        body.Torque.Y = Ps2Add(body.Torque.Y, Ps2Mul(local.Y, 5f));
+        body.Torque.Z = Ps2Add(body.Torque.Z, Ps2Mul(local.Z, 5f));
     }
 
+    // 2026-12-14
     private void Tow_15AE88()
     {
         bool pressed = 0.1f <= Owner.Circle;
         var towedBody = TowedAlive ? Owner.BodyOf?.Invoke(Towed!) : null;
-        if (towedBody is null)
+        if (towedBody is not null)
         {
-            if (!pressed)
+            var position = Body!.Position;
+            var towedPosition = towedBody.Position;
+            float x = Ps2Sub(position.X, towedPosition.X), y = Ps2Sub(position.Y, towedPosition.Y), z = Ps2Sub(position.Z, towedPosition.Z);
+            if (2.6f < Ps2Sqrt(Ps2Add(Ps2Add(Ps2Mul(x, x), Ps2Mul(y, y)), Ps2Mul(z, z))))
             {
-                TowLatch = true;
-                return;
+                Body!.Spring_28A198(towedPosition, Vector3.Zero, false, 2.6f, 50f, 5f);
+                towedBody.Spring_28A198(position, Vector3.Zero, false, 2.6f, 50f, 5f);
             }
-            if (!TowLatch) return;
-            var p = Body!.Position;
-            var min = new Vector3(p.X - 3f, p.Y - 15f, p.Z - 3f);
-            var max = new Vector3(p.X + 3f, p.Y, p.Z + 3f);
-            object? best = null;
-            float bestD = 1e30f;
-            if (Owner.TowCandidates_1ECFC0?.Invoke(min, max) is { } found)
-                foreach (var o in found)
-                {
-                    if (Owner.PositionOf?.Invoke(o) is not { } q) continue;
-                    float dx = q.X - p.X, dz = q.Z - p.Z;
-                    float d2 = dx * dx + dz * dz;
-                    float dy = p.Y - q.Y;
-                    if (0f < dy && dy < 12f && d2 < bestD)
-                    {
-                        bestD = d2;
-                        best = o;
-                    }
-                }
-            if (best is null) return;
-            Owner.WakeBody?.Invoke(best);
-            if (TowedAlive && ReferenceEquals(Towed, best))
-            {
-                TowLatch = false;
-                return;
-            }
-            Towed = best;
-            TowLatch = false;
-            return;
-        }
-        var a = Body!.Position;
-        var b = towedBody.Position;
-        var ab = a - b;
-        if (2.6f < MathF.Sqrt(ab.X * ab.X + ab.Y * ab.Y + ab.Z * ab.Z))
-        {
-            Body!.Spring_28A198(b, Vector3.Zero, false, 2.6f, 50f, 5f);
-            towedBody.Spring_28A198(a, Vector3.Zero, false, 2.6f, 50f, 5f);
         }
         if (!pressed)
         {
-            TowLatch = true;
+            TowReady_E8 = true;
             return;
         }
-        if (!TowLatch) return;
-        if (TowedAlive) Towed = null;
-        TowLatch = false;
+        if (!TowReady_E8) return;
+        if (towedBody is not null)
+        {
+            LetGo();
+            TowReady_E8 = false;
+            return;
+        }
+        var p = Body!.Position;
+        var min = new Vector3(Ps2Sub(p.X, 3f), Ps2Sub(p.Y, 15f), Ps2Sub(p.Z, 3f));
+        var max = new Vector3(Ps2Add(p.X, 3f), p.Y, Ps2Add(p.Z, 3f));
+        object? found = null;
+        float nearest = 1e30f;
+        if (Owner.TowCandidates_1ECFC0?.Invoke(min, max) is { } candidates)
+            foreach (var o in candidates)
+            {
+                if (Owner.PositionOf?.Invoke(o) is not { } at) continue;
+                float dx = Ps2Sub(at.X, p.X), dz = Ps2Sub(at.Z, p.Z);
+                float below = Ps2Sub(p.Y, at.Y);
+                float distanceSquared = Ps2Add(Ps2Mul(dx, dx), Ps2Mul(dz, dz));
+                if (0f < below && below < 12f && distanceSquared < nearest)
+                {
+                    nearest = distanceSquared;
+                    found = o;
+                }
+            }
+        if (found is null) return;
+        Owner.WakeBody?.Invoke(found);
+        Towed = found;
+        TowReady_E8 = false;
     }
 
+    // 2026-12-14
     public override void Destroy()
     {
         Towed = null;
-        Owner.Body5 = null;
+        base.Destroy();
     }
 }
