@@ -54,6 +54,14 @@ public static partial class GameMath
             Ps2Add(Ps2Add(Ps2Add(Ps2Mul(m.M14, v.X), Ps2Mul(m.M24, v.Y)), Ps2Mul(m.M34, v.Z)), m.M44));
 
     // 2026-12-13
+    public static Vector3 MovementVelocity_192438(in Matrix4x4 previous, in Matrix4x4 current, float seconds)
+    {
+        float x = Ps2Sub(current.M41, previous.M41), y = Ps2Sub(current.M42, previous.M42), z = Ps2Sub(current.M43, previous.M43);
+        float k = Ps2Div(1f, seconds);
+        return new Vector3(Ps2Mul(x, k), Ps2Mul(y, k), Ps2Mul(z, k));
+    }
+
+    // 2026-12-13
     public static Vector3 Rotate3(in Matrix4x4 m, in Vector3 v) =>
         new(Ps2Add(Ps2Add(Ps2Mul(m.M11, v.X), Ps2Mul(m.M21, v.Y)), Ps2Mul(m.M31, v.Z)),
             Ps2Add(Ps2Add(Ps2Mul(m.M12, v.X), Ps2Mul(m.M22, v.Y)), Ps2Mul(m.M32, v.Z)),
@@ -431,6 +439,20 @@ public static partial class GameMath
     {
         if (!whole) { obj.M41 = 0f; obj.M42 = 0f; obj.M43 = 0f; obj.M44 = 1f; }
         return TransformByRows_18E530(obj, v);
+    }
+
+    // 2026-12-14
+    public static Vector3 TransformVector3ThroughLink_1E9A60(Vector3 v, float w, Matrix4x4 obj, bool whole)
+    {
+        var r = TransformVectorThroughLink_1E9A60(new Vector4(v, w), obj, whole);
+        return new Vector3(r.X, r.Y, r.Z);
+    }
+
+    // 2026-12-14
+    public static Matrix4x4 TransformThroughLink_1E99A8(Matrix4x4 m, Matrix4x4 obj, bool whole)
+    {
+        if (!whole) { obj.M41 = 0f; obj.M42 = 0f; obj.M43 = 0f; obj.M44 = 1f; }
+        return Mul_18E5A0(m, obj);
     }
 
     // 2026-12-06
@@ -822,6 +844,20 @@ public static partial class GameMath
     public static Vector4 FacePlaneTowards_200E98(in Vector4 plane, in Vector3 point) =>
         PlaneSideOf_18D1D8(plane, point) == 3 ? new Vector4(-plane.X, -plane.Y, -plane.Z, -plane.W) : plane;
 
+    // 2026-12-14
+    public static Vector4 TransformPlaneInPlace_18D388(in Vector4 plane, in Matrix4x4 m)
+    {
+        var turned = Rotate3_18E4B8(m, plane);
+        float along = Ps2Add(Ps2Add(Ps2Mul(turned.X, m.M41), Ps2Mul(turned.Y, m.M42)), Ps2Mul(turned.Z, m.M43));
+        return new Vector4(turned.X, turned.Y, turned.Z, Ps2Sub(turned.W, along));
+    }
+
+    // 2026-12-14
+    public static void TransformPlanes_200E18(Span<Vector4> planes, in Matrix4x4 m)
+    {
+        for (int i = 0; i < 6; i++) planes[i] = TransformPlaneInPlace_18D388(planes[i], m);
+    }
+
     private static bool Small(Vector4 v) => MathF.Abs(v.X) <= 5e-05f && MathF.Abs(v.Y) <= 5e-05f && MathF.Abs(v.Z) <= 5e-05f;
 
     public static bool PlaneThroughEdge_186050(out Vector4 plane, in Vector4 a, in Vector4 b, in Vector4 dir)
@@ -927,4 +963,18 @@ public static partial class GameMath
             r.M31 * s3, r.M32 * s3, r.M33 * s3, a.M34 + (b.M34 - a.M34) * t,
             a.M41 + (b.M41 - a.M41) * t, a.M42 + (b.M42 - a.M42) * t, a.M43 + (b.M43 - a.M43) * t, a.M44 + (b.M44 - a.M44) * t);
     }
+
+    // 2026-12-14
+    public static Vector4 AddMatrixPosition_18BFB0(in Matrix4x4 matrix, in Vector4 v) =>
+        new(Ps2Add(matrix.M41, v.X), Ps2Add(matrix.M42, v.Y), Ps2Add(matrix.M43, v.Z), v.W);
+
+    // 2026-12-14
+    public static Vector2 Transform2D_18E4F0(in Matrix3x2 m, Vector2 p)
+    {
+        var v = Transform_18E4F0(new Matrix4x4(m.M11, m.M12, 0f, 0f, m.M21, m.M22, 0f, 0f, 0f, 0f, 1f, 0f, m.M31, m.M32, 0f, 1f), new Vector4(p, 0f, 1f));
+        return new Vector2(v.X, v.Y);
+    }
+
+    // 2026-12-14
+    public static Vector3 Xyz(in Vector4 v) => new(v.X, v.Y, v.Z);
 }

@@ -64,6 +64,7 @@ public sealed class WorkerGang
     // Amedo 2026-12-11
     private void Loop()
     {
+        FloatMode.UseEeMode(); // Amedo 2026-12-14
         while (true)
         {
             _start.Wait();

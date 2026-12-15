@@ -59,7 +59,7 @@ public sealed class AnimationStatus
 // 2026-12-10
 public static class AnimationTrackReader
 {
-    private static readonly float SecondsPerClockUnit = BitConverter.UInt32BitsToSingle(0x38E90452);
+    private static readonly float SecondsPerClockUnit = AnimationPlayback.SecondsPerClockUnit; // 2026-12-15
 
     // 2026-12-10
     public static bool FramesOf_293498(AnimationStatus status, bool main, ref uint frame, ref uint next)
@@ -159,5 +159,50 @@ public static class AnimationTrackReader
         }
         reader.Statics_0 >>= 1;
         reader.Unused_2 >>= 1;
+    }
+
+    // 2026-12-14
+    public static void BlendShapesFrame_293958(BlendShapeWeights weights, AnimationData data, float weight, float frameShare)
+    {
+        var settings = data.Settings_4[0];
+        var values = data.Values;
+        uint statics = settings.Statics_2;
+        int count = (settings.Flags_0 >> 8) & 0xF;
+        int staticValues = data.Statics_8 + settings.StaticIndex_4;
+        int current = data.Current_C + settings.FrameIndex_6;
+        weights.Current_8 = weights.Next_C;
+        int next = data.Next_10 + settings.FrameIndex_6;
+        if (weights.Count_0 < count)
+        {
+            weights.Count_0 = (byte)count;
+            weights.Room_4 = weights.TakeRoom(count);
+        }
+
+        weights.Index_1 = 0;
+        weights.Next_C = weights.Room_4;
+        float rest = GameMath.Ps2Sub(1f, frameShare);
+        for (int shape = 0; shape < count; shape++)
+        {
+            float value;
+            if ((statics & 1) == 0)
+            {
+                float now = GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.CvtSW(values[current]), TrackUnit), rest);
+                float coming = GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.CvtSW(values[next]), TrackUnit), frameShare);
+                current++;
+                next++;
+                value = GameMath.Ps2Add(coming, now);
+            }
+            else
+            {
+                value = GameMath.Ps2Mul(GameMath.CvtSW(values[staticValues]), TrackUnit);
+                staticValues++;
+            }
+
+            statics >>= 1;
+            value = weights.Current_8 is { } had
+                ? GameMath.Ps2Add(GameMath.Ps2Mul(value, weight), GameMath.Ps2Mul(had[weights.Index_1], GameMath.Ps2Sub(1f, weight)))
+                : GameMath.Ps2Mul(value, weight);
+            weights.Next_C![weights.Index_1++] = value;
+        }
     }
 }

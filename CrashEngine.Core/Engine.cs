@@ -85,6 +85,7 @@ public sealed partial class Engine
     // Amedo 2026-09-29
     public void Run()
     {
+        FloatMode.UseEeMode(); // Amedo 2026-12-14
         _win.Initialize();
         _win.Run(Frame);
         _win.DoEvents();

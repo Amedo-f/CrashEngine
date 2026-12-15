@@ -69,6 +69,24 @@ public sealed class JointMatrices
     public int End_C;
 }
 
+// 2026-12-14
+public sealed class BlendShapeWeights
+{
+    public const int MostShapes = 15;
+
+    public byte Count_0, Index_1;
+    public float[]? Room_4, Current_8, Next_C;
+    private readonly float[] _roomA = new float[MostShapes], _roomB = new float[MostShapes]; // Amedo 2026-12-14
+
+    // Amedo 2026-12-14
+    public float[] TakeRoom(int count)
+    {
+        var room = ReferenceEquals(Current_8, _roomA) ? _roomB : _roomA;
+        Array.Clear(room, 0, count);
+        return room;
+    }
+}
+
 // 2026-12-10
 public static class SkeletonPose
 {
@@ -376,5 +394,39 @@ public static class SkeletonPose
         {
             TransformJoints_294B18(joint.Children_64[child]!, chain, joint, matrices);
         }
+    }
+
+    // 2026-12-14
+    public static void FacialAnimation_294E58(OgiAnimator animator, BlendShapeWeights weights)
+    {
+        var chain = animator.Root_8!.Chain_5C;
+        var status = chain?.BlendShapes_8;
+        while (status is not null)
+        {
+            var next = status.Next_2C;
+            float weight = status.Weight_28;
+            if (status.BlendShapes_8 is { } data)
+            {
+                AnimationTrackReader.BlendShapesFrame_293958(weights, data, weight, status.FrameShare_1C);
+            }
+            else
+            {
+                for (int shape = 0; shape < weights.Count_0; shape++)
+                {
+                    weights.Index_1 = (byte)shape;
+                    float value = weights.Current_8 is { } current ? GameMath.Ps2Mul(current[weights.Index_1], GameMath.Ps2Sub(1f, weight)) : 0f;
+                    weights.Next_C![weights.Index_1++] = value;
+                }
+            }
+
+            status = next;
+        }
+    }
+
+    // 2026-12-14
+    public static void ResetBlendShapeWeights_297AC8(BlendShapeWeights weights)
+    {
+        weights.Count_0 = 0;
+        weights.Room_4 = null;
     }
 }

@@ -112,6 +112,13 @@ public static partial class GameMath
         return Ps2Mul(value, scale); // 2026-12-06
     }
 
+    // 2026-12-14
+    public static float OverlappingRangesSpan_18C628(float firstLow, float firstHigh, float secondLow, float secondHigh)
+    {
+        if (!(secondLow < firstHigh) || !(firstLow < secondHigh)) return 0f;
+        return MathF.Abs(Ps2Sub(Ps2Min(secondLow, firstLow), Ps2Max(secondHigh, firstHigh)));
+    }
+
     // 2026-12-06
     public static int NextPowerOfTwo_2C6A00(int value)
     {
@@ -316,6 +323,7 @@ public static partial class GameMath
         return Trunc(Ps2Mul(Ps2Add(h, h), RadToUnit));
     }
 
+    public static int AddRadiansToAngle_15DE60(int angle, float radians) => angle + Trunc(Ps2Mul(radians, RadToUnit)); // 2026-12-15
     public static int Scale_15DE90(float k, int units) => Trunc(Ps2Mul(units, k)); // 2026-12-06
     public static int Divide_11C008(float k, int units) => Trunc(Ps2Div(CvtSW(units), k)); // 2026-12-06
 
@@ -336,6 +344,20 @@ public static partial class GameMath
 
     // 2026-12-07
     public static float Ps2Dot(in Vector3 a, in Vector3 b) => Ps2Add(Ps2Add(Ps2Mul(a.X, b.X), Ps2Mul(a.Y, b.Y)), Ps2Mul(a.Z, b.Z));
+
+    // 2026-12-13
+    public static void RemoveAlong_18DB80(ref Vector3 v, in Vector3 axis, float keep, bool unit)
+    {
+        float along = Ps2Dot(v, axis);
+        if (along == 0f) return;
+        var cut = Ps2Mul(axis, Ps2Sub(1f, keep));
+        if (!unit)
+        {
+            float square = Ps2Dot(axis, axis);
+            along = Ps2Mul(along, 2.4999998e-09f < square ? Ps2Div(1f, square) : 0f);
+        }
+        v = Ps2Sub(v, Ps2Mul(cut, along));
+    }
 
     // 2026-12-07
     public static Vector3 Ps2Cross(in Vector3 a, in Vector3 b) =>
