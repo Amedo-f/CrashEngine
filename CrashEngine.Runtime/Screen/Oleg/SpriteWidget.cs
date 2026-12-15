@@ -1,4 +1,5 @@
 using System.Numerics;
+using CrashEngine.Core;
 
 namespace CrashEngine.Runtime.Screen.Oleg;
 
@@ -8,6 +9,9 @@ public sealed class Sprite : IShape2D
     public GameFont.Page? Material_00;
     public bool Centred_08;
     public Vector2 UvOrigin_10, UvSize_18 = Vector2.One;
+    private static readonly Vector2[] TurnedCorners = [new(-0.5f, 0.5f), new(-0.5f, -0.5f), new(0.5f, 0.5f), new(0.5f, -0.5f)]; // 2026-12-14
+    private Vector4 _place; // 2026-12-14
+    private readonly Vector2[] _corners = new Vector2[4]; // 2026-12-14
 
     // Amedo
     public void SetMaterial_1ABD50(GameFont.Page? material)
@@ -32,17 +36,19 @@ public sealed class Sprite : IShape2D
         uint colour = tint ?? OverlayQueue.PlainColour_2E6FE4;
         float u0 = UvOrigin_10.X, u1 = UvOrigin_10.X + UvSize_18.X;
         float v0 = UvOrigin_10.Y + UvSize_18.Y, v1 = UvOrigin_10.Y;
-        if (!Centred_08)
+        if (matrix is null || !Centred_08) // 2026-12-14
         {
-            var a = Vector2.Transform(Vector2.UnitY, m);
-            var b = Vector2.Transform(Vector2.UnitX, m);
+            var start = GameMath.Transform2D_18E4F0(m, new Vector2(0f, 1f)); // 2026-12-14
+            var end = GameMath.Transform2D_18E4F0(m, new Vector2(1f, 0f)); // 2026-12-14
+            _place = new Vector4(start.X, start.Y, GameMath.Ps2Sub(end.X, start.X), GameMath.Ps2Sub(end.Y, start.Y)); // 2026-12-14
+            var a = start; // 2026-12-14
+            var b = new Vector2(GameMath.Ps2Add(_place.X, _place.Z), GameMath.Ps2Add(_place.Y, _place.W)); // 2026-12-14
             overlay.AddQuad(Material_00, a, new Vector2(b.X, a.Y), b, new Vector2(a.X, b.Y),
                             new(u0, v1), new(u1, v1), new(u1, v0), new(u0, v0), colour);
             return;
         }
-        overlay.AddQuad(Material_00,
-                        Vector2.Transform(new Vector2(-0.5f, -0.5f), m), Vector2.Transform(new Vector2(0.5f, -0.5f), m),
-                        Vector2.Transform(new Vector2(0.5f, 0.5f), m), Vector2.Transform(new Vector2(-0.5f, 0.5f), m),
+        for (int i = 0; i < 4; i++) _corners[i] = GameMath.Transform2D_18E4F0(m, TurnedCorners[i]); // 2026-12-14
+        overlay.AddQuad(Material_00, _corners[1], _corners[3], _corners[2], _corners[0], // 2026-12-14
                         new(u0, v0), new(u1, v0), new(u1, v1), new(u0, v1), colour);
     }
 }

@@ -18,7 +18,7 @@ public sealed partial class GameScene
 	private string? _fxPrevKey;
 	private bool _fxPrevBurst;
 	private bool _fxPrevPaused;
-	private bool _fxPrevFramed;
+	private bool _fxPrevMeasured; // Amedo 2026-12-14
 	private Vector3 _fxPrevCenter;
 	private float _fxPrevRadius = 1f;
 	private float _fxPrevRestartIn = -1f;
@@ -46,7 +46,10 @@ public sealed partial class GameScene
 		Isolation = new RenderIsolation(_fxStage, keep);
 		_fxPrevKey = null;
 		PickSelectedLevelEmitter();
+		_camera?.OrbitAround(Vector3.Zero, FxStageDistance, 145f, -15f); // Amedo 2026-12-14
 	}
+
+	private const float FxStageDistance = 5f; // Amedo 2026-12-14
 
 	private void LeaveParticleStage()
 	{
@@ -92,7 +95,7 @@ public sealed partial class GameScene
 		{
 			stage.Rebuild(systems, _fxPrevBurst);
 			_fxPrevKey = key;
-			_fxPrevFramed = false;
+			_fxPrevMeasured = false; // Amedo 2026-12-14
 			_fxPrevRestartIn = -1f;
 		}
 		var world = stage.World;
@@ -112,12 +115,11 @@ public sealed partial class GameScene
 		{
 			var c = (mn + mx) * 0.5f;
 			float r = MathF.Max(GameMath.Length(mx - mn) * 0.5f, 0.25f);
-			if (!_fxPrevFramed)
+			if (!_fxPrevMeasured) // Amedo 2026-12-14
 			{
 				_fxPrevCenter = c;
 				_fxPrevRadius = r;
-				_fxPrevFramed = true;
-				FrameParticleStage();
+				_fxPrevMeasured = true;
 			}
 			else
 			{
@@ -153,7 +155,7 @@ public sealed partial class GameScene
 	{
 		if (_camera is null) return;
 		const float fov = 50f * MathF.PI / 180f;
-		_camera.OrbitAround(_fxPrevFramed ? _fxPrevCenter : Vector3.Zero, MathF.Max(1f, _fxPrevRadius / MathF.Sin(fov * 0.5f)), 145f, -15f);
+		_camera.OrbitAround(_fxPrevMeasured ? _fxPrevCenter : Vector3.Zero, MathF.Max(1f, _fxPrevRadius / MathF.Sin(fov * 0.5f)), 145f, -15f); // Amedo 2026-12-14
 	}
 
 	private void RestartFxPreview()

@@ -14,9 +14,13 @@ public sealed class ColourCurve
     public Vector4 Sample_1AB980(float t)
     {
         if (!(t < 1f)) return Keys_04[^1];
-        float f = (Keys_04.Length - 1) * t;
+        float f = GameMath.Ps2Mul(GameMath.CvtSW(Keys_04.Length - 1), t); // 2026-12-14
         int i = GameMath.Trunc(f);
-        return Keys_04[i] + (Keys_04[i + 1] - Keys_04[i]) * (f - i);
+        float u = GameMath.Ps2Sub(f, GameMath.CvtSW(i)); // 2026-12-14
+        var a = Keys_04[i]; // 2026-12-14
+        var b = Keys_04[i + 1]; // 2026-12-14
+        return new Vector4(GameMath.Ps2Add(a.X, GameMath.Ps2Mul(GameMath.Ps2Sub(b.X, a.X), u)), GameMath.Ps2Add(a.Y, GameMath.Ps2Mul(GameMath.Ps2Sub(b.Y, a.Y), u)), // 2026-12-14
+                           GameMath.Ps2Add(a.Z, GameMath.Ps2Mul(GameMath.Ps2Sub(b.Z, a.Z), u)), GameMath.Ps2Add(a.W, GameMath.Ps2Mul(GameMath.Ps2Sub(b.W, a.W), u))); // 2026-12-14
     }
 }
 
@@ -45,7 +49,7 @@ public class Strip : IShape2D
         for (int i = 0; i < Count_10; i++)
         {
             uint c = Colours_18[i];
-            _tinted[i] = Colour.Set_101218(tr * Colour.R(c), tg * Colour.G(c), tb * Colour.B(c), ta * Colour.A(c));
+            _tinted[i] = Colour.Set_101218(GameMath.Ps2Mul(tr, Colour.R(c)), GameMath.Ps2Mul(tg, Colour.G(c)), GameMath.Ps2Mul(tb, Colour.B(c)), GameMath.Ps2Mul(ta, Colour.A(c))); // 2026-12-14
         }
         return _tinted;
     }
@@ -58,7 +62,7 @@ public class Strip : IShape2D
         if (matrix is { } m)
         {
             if (_placed.Length < Count_10) _placed = new Vector2[Count_10];
-            for (int i = 0; i < Count_10; i++) _placed[i] = Vector2.Transform(positions[i], m);
+            for (int i = 0; i < Count_10; i++) _placed[i] = GameMath.Transform2D_18E4F0(m, positions[i]); // 2026-12-14
             positions = _placed;
         }
         for (int i = 2; i < Count_10; i++)
@@ -102,9 +106,9 @@ public sealed class Ring : Strip
     {
         int count = segments * (sub + 1);
         BuildColours_1A7D70(count, colour, false);
-        BuildEdge_1A7A00(position, size * OuterScale_2C, segments, sub, false);
+        BuildEdge_1A7A00(position, new Vector2(GameMath.Ps2Mul(size.X, OuterScale_2C.X), GameMath.Ps2Mul(size.Y, OuterScale_2C.Y)), segments, sub, false); // 2026-12-14
         if (InnerColours_34 is not null) BuildColours_1A7D70(count, colour, true);
-        if (InnerShape_3C is not null) BuildEdge_1A7A00(position, size * InnerScale_24, segments, sub, true);
+        if (InnerShape_3C is not null) BuildEdge_1A7A00(position, new Vector2(GameMath.Ps2Mul(size.X, InnerScale_24.X), GameMath.Ps2Mul(size.Y, InnerScale_24.Y)), segments, sub, true); // 2026-12-14
         JoinInner_1A80C8(count, position, colour, previous);
     }
 
@@ -128,7 +132,7 @@ public sealed class Ring : Strip
             int baseAngle = Sweep_4C / segments * seg + Start_48;
             for (int s = 0; !(sub < s); s++)
             {
-                int angle = Sweep_4C * s / n + baseAngle;
+                int angle = GameMath.EeDiv(Sweep_4C * s, n) + baseAngle; // 2026-12-14
                 var v = CosSin16_18B918(angle);
                 if (curve is not null)
                 {
@@ -156,22 +160,21 @@ public sealed class Ring : Strip
     private void BuildColours_1A7D70(int count, uint colour, bool inner)
     {
         int k = inner ? 1 : 0, first = k;
-        var curve = inner ? InnerColours_34 : OuterColours_38;
-        if (curve is null)
+        if ((inner ? InnerColours_34 : OuterColours_38) is null) // 2026-12-14
         {
             uint c = Colour.Tint_1A07F0(OuterColour_20, colour);
-            for (int i = 0; i < count; i++, k += 2) Colours_54[k] = c;
+            for (uint i = 0; i < (uint)count; i++, k += 2) Colours_54[k] = c; // 2026-12-14
             Colours_54[k] = Colours_54[first];
             return;
         }
-        float tr = (colour & 0xFF) * BitConverter.Int32BitsToSingle(0x3BAAAAAB), tg = ((colour >> 8) & 0xFF) * BitConverter.Int32BitsToSingle(0x3BAAAAAB);
-        float tb = ((colour >> 16) & 0xFF) * BitConverter.Int32BitsToSingle(0x3BAAAAAB), ta = (colour >> 24) * BitConverter.Int32BitsToSingle(0x3C000000);
-        float step = 1f / count, t = 0f;
-        for (int i = 0; i < count; i++, k += 2)
+        float tr = Colour.R(colour), tg = Colour.G(colour), tb = Colour.B(colour), ta = Colour.A(colour); // 2026-12-14
+        float step = GameMath.Ps2Div(1f, GameMath.CvtSW(count)), t = 0f; // 2026-12-14
+        for (uint i = 0; i < (uint)count; i++, k += 2) // 2026-12-14
         {
-            var key = curve.Sample_1AB980(t);
-            t += step;
-            Colours_54[k] = Colour.Set_101218(key.X * tr, key.Y * tg, key.Z * tb, key.W * ta);
+            var key = OuterColours_38!.Sample_1AB980(t); // 2026-12-14
+            if (t < 1f) key.W = 1f; // 2026-12-14
+            t = GameMath.Ps2Add(t, step); // 2026-12-14
+            Colours_54[k] = Colour.Set_101218(GameMath.Ps2Mul(key.X, tr), GameMath.Ps2Mul(key.Y, tg), GameMath.Ps2Mul(key.Z, tb), GameMath.Ps2Mul(key.W, ta)); // 2026-12-14
         }
         Colours_54[k] = Colours_54[first];
     }

@@ -187,10 +187,10 @@ public abstract class Widget
             case 4:
             {
                 Fade_10 = fade;
-                float scaled = fade * SecondsPerTick * Progress_18 * TicksPerSecond;
+                float scaled = GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.Ps2Mul(fade, SecondsPerTick), Progress_18), TicksPerSecond); // 2026-12-13
                 Hold_14 = hold;
                 State_00 = (State_00 & 0xFFFFFF0Fu) | ((fade != 0 ? 2u : 3u) << 4) | Pending;
-                Fade_10 = (int)scaled;
+                Fade_10 = GameMath.Trunc(scaled); // 2026-12-13
                 break;
             }
         }
@@ -212,10 +212,10 @@ public abstract class Widget
             case 2:
             {
                 Fade_10 = fade;
-                float scaled = fade * SecondsPerTick * Progress_18 * TicksPerSecond;
+                float scaled = GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.Ps2Mul(fade, SecondsPerTick), Progress_18), TicksPerSecond); // 2026-12-13
                 Hold_14 = hold;
                 State_00 = (State_00 & 0xFFFFFF0Fu) | ((fade != 0 ? 4u : 1u) << 4) | Pending;
-                Fade_10 = (int)scaled;
+                Fade_10 = GameMath.Trunc(scaled); // 2026-12-13
                 break;
             }
             case 3:
@@ -362,9 +362,10 @@ public class AnimatedWidget : Widget
 
     private static (Vector2 Min, Vector2 Max) Corners(Vector2 centre, Vector2 size)
     {
-        var half = size * 0.5f;
-        half.X /= 1.333f;
-        return (centre - half, centre + half);
+        // 2026-12-13
+        float halfX = GameMath.Ps2Div(GameMath.Ps2Mul(size.X, 0.5f), 1.333f);
+        float halfY = GameMath.Ps2Mul(size.Y, 0.5f);
+        return (new Vector2(GameMath.Ps2Sub(centre.X, halfX), GameMath.Ps2Sub(centre.Y, halfY)), new Vector2(GameMath.Ps2Add(centre.X, halfX), GameMath.Ps2Add(centre.Y, halfY)));
     }
 
     // Amedo

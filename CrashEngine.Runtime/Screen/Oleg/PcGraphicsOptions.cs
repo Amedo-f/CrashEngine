@@ -7,6 +7,7 @@ namespace CrashEngine.Runtime.Screen.Oleg;
 public sealed class PcGraphicsOptions
 {
     public const int DisplayItem = 0x40, VSyncItem = 0x41, FrameLimitItem = 0x42, ResolutionItem = 0x43, MsaaItem = 0x44, FilteringItem = 0x45, BrightnessItem = 0x46, SharpnessItem = 0x47, ShadowsItem = 0x48, QualityItem = 0x49; // Amedo
+    public const int ShowFpsItem = 0x4A; // Amedo 2026-12-14
 
     private static readonly string[] DisplayNames = { "FULLSCREEN", "WINDOWED" };
     private static readonly string[] FilteringNames = { "ORIGINAL", "TRILINEAR", "ANISO 4X", "ANISO 8X", "ANISO 16X" };
@@ -14,6 +15,7 @@ public sealed class PcGraphicsOptions
 
     private readonly ChoiceItem? _display;
     private readonly ToggleItem _vsync;
+    private readonly ToggleItem _showFps; // Amedo 2026-12-14
     private readonly ChoiceItem _frameLimit, _resolution, _msaa, _filtering;
     private readonly ChoiceItem _shadows; // Amedo
     private readonly ChoiceItem? _quality; // Amedo 2026-10-27
@@ -29,6 +31,7 @@ public sealed class PcGraphicsOptions
         if (GraphicsSettings.QualityPresets is { Length: > 0 } presets) _quality = Choice("QUALITY", QualityItem, presets.Select(p => p.Name).ToArray()); // Amedo 2026-10-27
         _vsync = new ToggleItem(0, VSyncItem, 0, 1, true, 0, 1) { Name_00 = Shown("VSYNC") };
         _frameLimit = Choice("FRAME LIMIT", FrameLimitItem, GraphicsSettings.FrameLimits.Select(f => f > 0 ? f.ToString() : "UNLIMITED").ToArray());
+        _showFps = new ToggleItem(0, ShowFpsItem, 0, 1, true, 0, 1) { Name_00 = Shown("SHOW FPS") }; // Amedo 2026-12-14
         _resolution = Choice("RESOLUTION", ResolutionItem, new[] { "" });
         _msaa = Choice("ANTI-ALIASING", MsaaItem, GraphicsSettings.MsaaSamples.Select(s => s > 1 ? $"MSAA {s}X" : "OFF").ToArray());
         _filtering = Choice("FILTERING", FilteringItem, FilteringNames);
@@ -59,11 +62,13 @@ public sealed class PcGraphicsOptions
         {
             page.Add_25B710(_quality);
             page.Add_25B710(_frameLimit);
+            page.Add_25B710(_showFps); // Amedo 2026-12-14
             return;
         }
         if (_display is not null) page.Add_25B710(_display);
         page.Add_25B710(_vsync);
         page.Add_25B710(_frameLimit);
+        page.Add_25B710(_showFps); // Amedo 2026-12-14
         page.Add_25B710(_resolution);
         page.Add_25B710(_msaa);
         page.Add_25B710(_filtering);
@@ -95,6 +100,7 @@ public sealed class PcGraphicsOptions
         _display?.SetInt(col, s.Fullscreen ? 0 : 1);
         _vsync.SetFlag_25BD40(col, s.VSync ? 1 : 0);
         _frameLimit.SetInt(col, Math.Max(0, Array.IndexOf(GraphicsSettings.FrameLimits, s.FrameLimit)));
+        _showFps.SetFlag_25BD40(col, s.ShowFrameRate ? 1 : 0); // Amedo 2026-12-14
         int height = Array.IndexOf(_heights, GraphicsSettings.EffectiveHeight(s.RenderHeight, _namesHeight));
         _resolution.SetInt(col, height >= 0 ? height : _heights.Length - 1);
         _msaa.SetInt(col, Math.Max(0, Array.IndexOf(GraphicsSettings.MsaaSamples, s.Msaa)));
@@ -116,11 +122,13 @@ public sealed class PcGraphicsOptions
         }
         var s = GraphicsSettings.Current;
         _vsync.GetFlag_25BD68(col, out bool vsync);
+        _showFps.GetFlag_25BD68(col, out bool showFps); // Amedo 2026-12-14
         var next = s with
         {
             Fullscreen = _display is null ? s.Fullscreen : Value(_display, col) == 0,
             VSync = vsync,
             FrameLimit = GraphicsSettings.FrameLimits[Value(_frameLimit, col)],
+            ShowFrameRate = showFps, // Amedo 2026-12-14
             RenderHeight = _heights[Math.Clamp(Value(_resolution, col), 0, _heights.Length - 1)],
             Msaa = GraphicsSettings.MsaaSamples[Value(_msaa, col)],
             Filtering = (TextureFiltering)Value(_filtering, col),

@@ -60,9 +60,11 @@ public sealed class ScreenDraw : IDisposable
     }
 
     // Amedo
-    public void Draw(GameScreen screen, ImDrawListPtr list, Vector2 origin, Vector2 size, long logicStep = -1, float alpha = 1f, Vector2? screenOffset = null, bool bars = false)
+    public void Draw(GameScreen screen, ImDrawListPtr list, Vector2 origin, Vector2 size, long logicStep = -1, float alpha = 1f, Vector2? screenOffset = null, bool bars = false,
+                     bool frameRate = false) // Amedo 2026-12-14
     {
         if (size.X <= 0f || size.Y <= 0f || screen.Oleg is null) return;
+        var (viewOrigin, viewSize) = (origin, size); // Amedo 2026-12-14
         if (screenOffset is { } offset) // Amedo
         {
             var (inner, innerSize) = ScreenFit.Rect(origin, size, offset);
@@ -71,6 +73,9 @@ public sealed class ScreenDraw : IDisposable
             size = innerSize;
         }
         var items = Prepare(screen, size.X / size.Y * 0.75f, logicStep, alpha); // Amedo
+        bool rate = frameRate && screen.Font is { } rateFont && PlaceFrameRate(rateFont, viewOrigin, viewSize, size.Y); // Amedo 2026-12-14
+        bool rateUnder = rate && ReachesFrameRate(items, origin, size); // Amedo 2026-12-14
+        if (rateUnder) DrawFrameRate(screen.Font!, list); // Amedo 2026-12-14
         float styleAlpha = ImGui.GetStyle().Alpha;
         if (styleAlpha != _coloursAlpha)
         {
@@ -126,6 +131,83 @@ public sealed class ScreenDraw : IDisposable
             }
         }
         if (add) ImGuiBlend.Mix(list); // Amedo
+        if (rate && !rateUnder) DrawFrameRate(screen.Font!, list); // Amedo 2026-12-14
+    }
+
+    // Amedo 2026-12-14
+    private const float RateHeight = 0.03f, RateMargin = 0.012f, RateShadow = 0.08f;
+    private const string RateMeasureText = "0123456789 fps";
+    private readonly object _rateOwner = new(), _rateMeasure = new();
+    private int _rateValue = -1;
+    private string _rateText = "";
+    private Vector2 _rateOrigin, _rateUnit, _rateMin, _rateMax;
+    private float _rateShadow;
+
+    // Amedo 2026-12-14
+    public void DrawFrameRate(GameScreen screen, ImDrawListPtr list, Vector2 origin, Vector2 size, Vector2 screenOffset)
+    {
+        if (size.X <= 0f || size.Y <= 0f || screen.Font is not { } font) return;
+        var (_, inner) = ScreenFit.Rect(origin, size, screenOffset);
+        if (PlaceFrameRate(font, origin, size, inner.Y)) DrawFrameRate(font, list);
+    }
+
+    // Amedo 2026-12-14
+    private bool PlaceFrameRate(GameFont font, Vector2 viewOrigin, Vector2 viewSize, float screenHeight)
+    {
+        int value = (int)MathF.Round(PerfStats.Fps);
+        if (value <= 0 || screenHeight <= 0f) return false;
+        if (value != _rateValue)
+        {
+            _rateValue = value;
+            _rateText = "fps " + value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        var measure = LayoutFor(_rateMeasure, font, null, RateMeasureText, Vector2.Zero, Vector2.One, 0x11);
+        var text = LayoutFor(_rateOwner, font, null, _rateText, Vector2.Zero, Vector2.One, 0x11);
+        if (measure.Count == 0 || text.Count == 0) return false;
+        var (measureMin, measureMax) = Bounds(measure);
+        var (textMin, textMax) = Bounds(text);
+        float unit = screenHeight * RateHeight / MathF.Max(measureMax.Y - measureMin.Y, 1e-6f);
+        _rateUnit = new Vector2(unit * 4f / 3f, unit);
+        float margin = screenHeight * RateMargin;
+        _rateOrigin = new Vector2(viewOrigin.X + viewSize.X * 0.5f - (textMin.X + textMax.X) * 0.5f * _rateUnit.X, viewOrigin.Y + margin - measureMin.Y * unit);
+        _rateShadow = MathF.Max(1f, screenHeight * RateHeight * RateShadow);
+        _rateMin = _rateOrigin + textMin * _rateUnit;
+        _rateMax = _rateOrigin + textMax * _rateUnit + new Vector2(_rateShadow, _rateShadow);
+        return true;
+    }
+
+    // Amedo 2026-12-14
+    private static (Vector2 Min, Vector2 Max) Bounds(List<GameFont.Quad> quads)
+    {
+        var min = new Vector2(float.MaxValue);
+        var max = new Vector2(float.MinValue);
+        foreach (var q in quads)
+        {
+            min = Vector2.Min(min, new Vector2(q.X, q.Y));
+            max = Vector2.Max(max, new Vector2(q.X + q.W, q.Y + q.H));
+        }
+        return (min, max);
+    }
+
+    // Amedo 2026-12-14
+    private bool ReachesFrameRate(List<ScreenItems.Item> items, Vector2 origin, Vector2 size)
+    {
+        foreach (ref readonly var item in System.Runtime.InteropServices.CollectionsMarshal.AsSpan(items))
+        {
+            if (item.Kind == ScreenItems.ItemKind.Rect) continue;
+            var min = origin + Vector2.Min(Vector2.Min(item.P0, item.P1), Vector2.Min(item.P2, item.P3)) * size;
+            var max = origin + Vector2.Max(Vector2.Max(item.P0, item.P1), Vector2.Max(item.P2, item.P3)) * size;
+            if (min.X < _rateMax.X && _rateMin.X < max.X && min.Y < _rateMax.Y && _rateMin.Y < max.Y) return true;
+        }
+        return false;
+    }
+
+    // Amedo 2026-12-14
+    private void DrawFrameRate(GameFont font, ImDrawListPtr list)
+    {
+        var quads = LayoutFor(_rateOwner, font, null, _rateText, Vector2.Zero, Vector2.One, 0x11);
+        DrawQuads(font, null, quads, list, _rateOrigin + new Vector2(_rateShadow, _rateShadow), _rateUnit, 0xB0000000u);
+        DrawQuads(font, null, quads, list, _rateOrigin, _rateUnit, 0xFFFFFFFFu);
     }
 
     private readonly Dictionary<Vector4, uint> _colours = new();

@@ -357,11 +357,11 @@ public sealed partial class Oleg
         r0.OuterColours_38 = OlegGlobals.ColourD_30A418;
         r0.InnerColour_1C = OlegGlobals.Blue_30A3D8;
         float a = BitConverter.Int32BitsToSingle(0x3B449BA6), b = BitConverter.Int32BitsToSingle(0x3C23D70A), c = BitConverter.Int32BitsToSingle(0x3C54FDF4);
-        r1.OuterScale_2C = new Vector2(size.X + a, size.Y + a);
+        r1.OuterScale_2C = new Vector2(GameMath.Ps2Add(size.X, a), GameMath.Ps2Add(size.Y, a)); // 2026-12-13
         r1.OuterColour_20 = OlegGlobals.White_30A3C8;
-        r2.OuterScale_2C = new Vector2(size.X + b, size.Y + b);
+        r2.OuterScale_2C = new Vector2(GameMath.Ps2Add(size.X, b), GameMath.Ps2Add(size.Y, b)); // 2026-12-13
         r2.OuterColour_20 = OlegGlobals.White_30A3C8;
-        r3.OuterScale_2C = new Vector2(size.X + c, size.Y + c);
+        r3.OuterScale_2C = new Vector2(GameMath.Ps2Add(size.X, c), GameMath.Ps2Add(size.Y, c)); // 2026-12-13
         r3.OuterColour_20 = OlegGlobals.Clear_30A3D0;
         widget.ShadowColour_28 = OlegGlobals.ShadowColour_30A298;
         widget.ShadowOffset_2C = OlegGlobals.ShadowOffset_30A290;

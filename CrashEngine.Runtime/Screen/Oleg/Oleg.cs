@@ -272,11 +272,10 @@ public sealed partial class Oleg : WidgetController
     // Amedo
     private void SetUpTimeHud_16A408()
     {
-        uint white = Colour.GetColor_11BF10(15);
-        WormText_3D88.FadeIn_25A760(white, new(0.15f, 0.8f), new(1f, 1f));
-        WormIcon_3E24.FadeRectangle_256A70(white, new(0.1f, 0.9f), new(0.1f, 0.1f));
-        TimeText_3EE0.FadeIn_25A760(white, new(0.15f, 0.9f), new(1f, 1f));
-        ClockIcon_3F7C.FadeRectangle_256A70(white, new(0.1f, 0.9f), new(0.1f, 0.1f));
+        WormText_3D88.FadeIn_25A760(Colour.GetColor_11BF10(15), new(0.15f, 0.8f), new(1f, 1f)); // 2026-12-13
+        WormIcon_3E24.FadeRectangle_256A70(Colour.GetColor_11BF10(15), new(0.1f, 0.9f), new(0.1f, 0.1f)); // 2026-12-13
+        TimeText_3EE0.FadeIn_25A760(Colour.GetColor_11BF10(15), new(0.15f, 0.9f), new(1f, 1f)); // 2026-12-13
+        ClockIcon_3F7C.FadeRectangle_256A70(Colour.GetColor_11BF10(15), new(0.1f, 0.9f), new(0.1f, 0.1f)); // 2026-12-13
         WormText_3D88.Next_1C = WormIcon_3E24;
         WormIcon_3E24.Next_1C = TimeText_3EE0;
         TimeText_3EE0.Next_1C = ClockIcon_3F7C;

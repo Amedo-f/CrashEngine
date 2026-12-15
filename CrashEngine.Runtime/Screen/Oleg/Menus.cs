@@ -865,7 +865,7 @@ public sealed class CreditsScroller
     public readonly GameFont? Font_04;
     public readonly List<string> Lines_1C = new();
     public float Speed_20 = 0.1f, Rate_24 = 1f, Spacing_28 = 0.05f, Scale_2C = 0.75f, Offset_30 = 1f;
-    private static readonly float SecondsPerClockUnit = GameMath.Ps2Div(1f, GameMath.SecToTick); // 2026-12-10
+    private static readonly float SecondsPerClockUnit = AnimationPlayback.SecondsPerClockUnit; // 2026-12-15
 
     // Amedo
     public CreditsScroller(GameFont? font, string text)

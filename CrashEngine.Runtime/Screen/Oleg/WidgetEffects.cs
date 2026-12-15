@@ -96,10 +96,12 @@ public sealed class Vector2Curve(params Vector2[] keys)
     // Amedo
     public Vector2 SampleVector2Curve_17C4E8(float p)
     {
-        if (1f <= p) return Keys_04[^1];
-        float t = (Keys_04.Length - 1) * p;
+        if (!(p < 1f)) return Keys_04[^1]; // 2026-12-14
+        float t = GameMath.Ps2Mul(GameMath.CvtSW(Keys_04.Length - 1), p); // 2026-12-14
         int i = GameMath.Trunc(t);
-        return Keys_04[i] + (Keys_04[i + 1] - Keys_04[i]) * (t - i);
+        float f = GameMath.Ps2Sub(t, GameMath.CvtSW(i)); // 2026-12-14
+        Vector2 a = Keys_04[i], b = Keys_04[i + 1]; // 2026-12-14
+        return new Vector2(GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(b.X, a.X), f), a.X), GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(b.Y, a.Y), f), a.Y)); // 2026-12-14
     }
 }
 
