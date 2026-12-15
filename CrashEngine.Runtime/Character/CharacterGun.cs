@@ -8,7 +8,6 @@ namespace CrashEngine.Runtime.Character;
 public sealed class CharacterGun
 {
     public const int SlotDraw = 0x47, SlotHolster = 0x48, SlotFire = 0x49, SlotCharge = 0x6A, SlotEmpty = 0x6B;
-    private const float TicksPerSecond = 9000f;
 
     private readonly CharacterController _c;
 
@@ -70,7 +69,7 @@ public sealed class CharacterGun
     public bool TakeAmmo_15EFE8(int n)
     {
         int ammo = Ammo;
-        if (ammo < n)
+        if ((uint)ammo < (uint)n) // 2026-12-14
         {
             Word &= ~(0x7FUL << 13);
             return false;
@@ -93,7 +92,7 @@ public sealed class CharacterGun
 
     public bool ShotWithin_15F108(int ticks) => !(ticks < _c.Ticks - LastShot);
 
-    private int Seconds(int param) => GameMath.Trunc(_c.Param(param) * TicksPerSecond);
+    private int Seconds(int param) => GameMath.Trunc(GameMath.Ps2Mul(_c.Param(param), GameMath.SecToTick)); // 2026-12-14
 
     public int LockKind_14A7C0()
     {

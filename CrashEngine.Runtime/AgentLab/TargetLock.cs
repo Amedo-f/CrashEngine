@@ -1,6 +1,7 @@
 using System.Numerics;
 using CrashEngine.Runtime.Physics;
 using CrashEngine.Core;
+using static CrashEngine.Core.GameMath;
 
 namespace CrashEngine.Runtime.AgentLab;
 
@@ -10,7 +11,9 @@ public sealed class TargetLock
     private const uint QueryMask = 0x3FF000;
     private const float Eps = 2.4999998e-09f;
     private static readonly HullBuilder Builder = new();
-    private static readonly List<(AgentLabAgent Agent, int Score)> Results = new();
+    private static readonly (AgentLabAgent? Agent, int Score)[] Found_30B860 = new (AgentLabAgent?, int)[0x40]; // 2026-12-14
+    private static int FoundCount_3095A4; // 2026-12-14
+    private static readonly Comparison<(AgentLabAgent? Agent, int Score)> ByScore_161CB8 = (a, b) => unchecked(a.Score - b.Score); // 2026-12-14
 
     public ulong Word;
     public uint Mask;
@@ -77,11 +80,12 @@ public sealed class TargetLock
         Word = (Word & ~0xF00UL) | ((ulong)((k + 1) & 0xF) << 8);
     }
 
+    // 2026-12-14
     private void MakeHull_15CE18(bool flat)
     {
         float b = Near;
-        float f5 = Far * 0.5f + b * 0.5f;
-        float f7 = Length * 0.5f + -0.25f;
+        float f5 = Ps2Add(Ps2Mul(Far, 0.5f), Ps2Mul(b, 0.5f));
+        float f7 = Ps2Add(Ps2Mul(Length, 0.5f), -0.25f);
         float f4, f6;
         if (flat) { f4 = -b; f6 = -f5; }
         else { f4 = -f5; f6 = f4; }
@@ -137,55 +141,66 @@ public sealed class TargetLock
         PlaceMarker_15CA60(self, weapon);
     }
 
+    // 2026-12-14
     public void Drop_15D938()
     {
         if (Target is not null) _target = null;
-        if (Marker is { Rendered: true } m) m.SetRendered(false);
+        if (Marker is { } m) m.SetRendered(false);
     }
 
+    // 2026-12-14
     public void Search_15D250(int now, AgentLabAgent self, AgentLabAgent? weapon)
     {
-        var m = self.GameMatrix;
-        var off = GameMath.Rotate3_18E4B8(m, Offset);
-        m.M41 += off.X;
-        m.M42 += off.Y;
-        m.M43 += off.Z;
-        Frame = m;
-        var origin = new Vector3(m.M41, m.M42, m.M43);
-        Results.Clear();
-        var current = Target;
+        var place = self.Place;
+        place.RotateAndTranslate_18AFA8();
+        Frame = place.Matrix;
+        var turned = Rotate3_18E4B8(Frame, Offset);
+        Frame.M41 = Ps2Add(Frame.M41, turned.X);
+        Frame.M42 = Ps2Add(Frame.M42, turned.Y);
+        Frame.M43 = Ps2Add(Frame.M43, turned.Z);
+        var query = self.World.StartQuery(0x40, 1, 0, true, self);
+        var inHull = self.OwnCharacter?.InstancesInHull ?? InstanceCell.ChunkInstancesInHull_1F17C8; // Amedo 2026-12-14
+        uint found = inHull(self.Chunk.Cells_160, Hull, Frame, QueryMask, query, true);
+        FoundCount_3095A4 = 0;
         bool listed = false;
-        foreach (var o in self.World.QueryOverlap(Hull, m, QueryMask, 1, self, 0x40, points: true)) // Amedo
-        {
-            if (o is not AgentLabAgent a) continue;
-            if (!CanTarget_15C978(a) && (a.ComponentMask & Mask) == 0) continue;
-            var (mn, mx) = a.TreeBox;
-            var center = (mx - mn) * 0.5f + mn;
-            if (self.Chunk.Collision is { } world && world.SegmentCast(origin, center, 0x10, out _)) continue;
-            int priority = Priority(a);
-            var d = new Vector4(center.X - origin.X, center.Y - origin.Y, center.Z - origin.Z, 1f);
-            float dist2 = d.X * d.X + d.Y * d.Y + d.Z * d.Z;
-            float inv = GameMath.InvLength_11C030(Eps, d);
-            float lateral = MathF.Abs(d.X * inv * m.M11 + d.Y * inv * m.M12 + d.Z * inv * m.M13) * 100f;
-            Results.Add((a, unchecked(priority + GameMath.Trunc(lateral * dist2))));
-            if (ReferenceEquals(Target, a)) listed = true;
-        }
         AgentLabAgent? best = null;
-        int bestScore = 0;
-        foreach (var (a, score) in Results)
-            if (best is null || score < bestScore) { best = a; bestScore = score; }
+        if (found != 0)
+        {
+            var origin = new Vector4(Frame.M41, Frame.M42, Frame.M43, Frame.M44);
+            for (int k = 0; k < found; k++)
+            {
+                if (query.Results_0[k] is not AgentCell { Agent: var a }) continue; // Amedo 2026-12-14
+                if (!CanTarget_15C978(a) && (a.ComponentMask & Mask) == 0) continue;
+                var middle = a.BoxMiddle();
+                var cast = default(CollisionWorld.CastOut);
+                if (CollisionWorld.GetCollisionCheck_281ED8(self.Chunk.Collision, origin, new Vector4(middle, 1f), 0x10, ref cast)) continue;
+                int priority = Priority(a);
+                float dx = Ps2Sub(middle.X, Frame.M41), dy = Ps2Sub(middle.Y, Frame.M42), dz = Ps2Sub(middle.Z, Frame.M43);
+                float distSq = Ps2Add(Ps2Add(Ps2Mul(dx, dx), Ps2Mul(dy, dy)), Ps2Mul(dz, dz));
+                float inv = InvLength_11C030(Eps, dx, dy, dz);
+                float ux = Ps2Mul(dx, inv), uy = Ps2Mul(dy, inv), uz = Ps2Mul(dz, inv);
+                float side = Ps2Mul(MathF.Abs(Ps2Add(Ps2Add(Ps2Mul(ux, Frame.M11), Ps2Mul(uy, Frame.M12)), Ps2Mul(uz, Frame.M13))), 100f);
+                Found_30B860[FoundCount_3095A4++] = (a, unchecked(priority + Trunc(Ps2Mul(side, distSq))));
+                if (ReferenceEquals(Target, a)) listed = true;
+            }
+            if (FoundCount_3095A4 == 1) best = Found_30B860[0].Agent;
+            else if (FoundCount_3095A4 != 0)
+            {
+                QuickSort.Sort_2C7850(Found_30B860.AsSpan(0, FoundCount_3095A4), ByScore_161CB8);
+                best = Found_30B860[0].Agent;
+            }
+        }
         if (best is not null && (best.ComponentMask & Mask) != 0)
         {
-            Results.Clear();
+            FoundCount_3095A4 = 0;
             best = null;
         }
-        if (ReferenceEquals(current, best)) Confirmed = now;
-        else if (!(unchecked(now - Confirmed) < GameMath.Trunc(GameMath.SecToTick * 0.25f))) _target = best;
-        else if (listed || best is not null)
+        if (ReferenceEquals(Target, best)) Confirmed = now;
+        else if (unchecked(now - Confirmed) < Trunc(Ps2Mul(SecToTick, 0.25f)) && (listed || best is not null))
         {
-            if (!CanTarget_15C978(current))
+            if (!CanTarget_15C978(Target))
             {
-                _target = best;
+                if (!ReferenceEquals(Target, best)) _target = best;
                 Confirmed = now;
             }
         }
@@ -193,35 +208,38 @@ public sealed class TargetLock
         PlaceMarker_15CA60(self, weapon);
     }
 
+    // 2026-12-14
     public void PlaceMarker_15CA60(AgentLabAgent self, AgentLabAgent? weapon)
     {
         if (Marker is null && weapon is not null && weapon.HasLinkList && weapon.LinkCount != 0) _marker = weapon.FirstLink;
         if (Marker is not { } marker) return;
         if (Target is not { } target)
         {
-            if (marker.Rendered) marker.SetRendered(false);
+            marker.SetRendered(false);
             return;
         }
-        var cam = self.World.CutsceneCamera?.Pose ?? Matrix4x4.Identity;
-        TargetMatrix = target.GameMatrix;
-        var (mn, mx) = target.TreeBox;
-        var p = (mx - mn) * 0.5f + mn;
-        TargetMatrix.M41 = p.X;
-        TargetMatrix.M42 = p.Y;
-        TargetMatrix.M43 = p.Z;
-        float dx = p.X - cam.M41, dy = p.Y - cam.M42, dz = p.Z - cam.M43;
-        float len = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+        var cam = self.World.CutsceneCamera?.Pose ?? Matrix4x4.Identity; // Amedo
+        var place = target.Place;
+        place.RotateAndTranslate_18AFA8();
+        TargetMatrix = place.Matrix;
+        var middle = target.BoxMiddle();
+        TargetMatrix.M41 = middle.X;
+        TargetMatrix.M42 = middle.Y;
+        TargetMatrix.M43 = middle.Z;
+        TargetMatrix.M44 = target.Cell.Collision_10.Box_30.Max.W;
+        float dx = Ps2Sub(middle.X, cam.M41), dy = Ps2Sub(middle.Y, cam.M42), dz = Ps2Sub(middle.Z, cam.M43);
+        float len = Ps2Sqrt(Ps2Add(Ps2Add(Ps2Mul(dx, dx), Ps2Mul(dy, dy)), Ps2Mul(dz, dz)));
         if (2f < len)
         {
-            float k = (len - 2f) / len;
-            dz *= k;
-            dx *= k;
-            dy *= k;
+            float k = Ps2Div(Ps2Sub(len, 2f), len);
+            dz = Ps2Mul(dz, k);
+            dx = Ps2Mul(dx, k);
+            dy = Ps2Mul(dy, k);
         }
-        cam.M41 += dx;
-        cam.M42 += dy;
-        cam.M43 += dz;
+        cam.M41 = Ps2Add(cam.M41, dx);
+        cam.M42 = Ps2Add(cam.M42, dy);
+        cam.M43 = Ps2Add(cam.M43, dz);
         marker.SetRendered(true);
-        marker.GameMatrix = cam;
+        if (marker.Place.SetPlaceMatrix_18AF40(cam) != 0) marker.PlaceMoved();
     }
 }

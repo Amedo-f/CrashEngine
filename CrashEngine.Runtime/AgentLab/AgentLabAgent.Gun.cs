@@ -10,12 +10,15 @@ public sealed partial class AgentLabAgent
     internal bool HasLinkList => _hasLinkList;
     internal AgentLabAgent? FirstLink => LinkAt(0);
 
+    // 2026-12-14
     internal AgentLabAgent? GunWeapon_14A2C8(AgentLabAgent? weapon)
     {
         foreach (var n in _attachments)
         {
-            if (n.Mode == SpringMode || !Holds(n) || ReferenceEquals(weapon, n.Child)) continue;
-            weapon = n.Child;
+            if (n.Kind != KindInstance) continue;
+            var child = n.Child is { Destroyed: false } c ? c : null;
+            if (ReferenceEquals(weapon, child)) continue;
+            weapon = child;
         }
         return weapon;
     }
