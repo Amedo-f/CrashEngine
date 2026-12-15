@@ -77,6 +77,7 @@ public sealed partial class AgentLabAgent
             for (int j = 0; j < parts.Count; j++)
             {
                 var (other, m) = parts[j];
+                PlaceBody(body.InstanceMatrix_28CC38(), (body.Flags2 & RigidBody.PositionOnly) == 0); // 2026-12-13
                 var (amin, amax) = hull.Bounds(body.World);
                 var (bmin, bmax) = other.Bounds(m);
                 if (!CollisionWorld.Overlap(amin, amax, bmin, bmax)) continue;

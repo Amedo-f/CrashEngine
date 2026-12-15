@@ -38,25 +38,30 @@ public sealed partial class AgentLabAgent
         float damping = _springDamping;
         if (0f <= damping)
         {
-            _springForce = force - _velocity * damping;
-            _velocity += _springForce * dt;
+            _springForce = GameMath.Ps2Sub(force, GameMath.Ps2Mul(_velocity, damping)); // 2026-12-14
+            _velocity = GameMath.Ps2Add(_velocity, GameMath.Ps2Mul(_springForce, dt)); // 2026-12-14
             return;
         }
-        _velocity += force * dt;
-        if (damping * damping < GameMath.LengthSquared(_velocity))
-            _velocity *= GameMath.InverseLength(_velocity) * -damping;
+        _velocity = GameMath.Ps2Add(_velocity, GameMath.Ps2Mul(force, dt)); // 2026-12-14
+        if (GameMath.Ps2Mul(damping, damping) < GameMath.LengthSquared_18AE00(_velocity)) // 2026-12-14
+            _velocity = GameMath.Ps2Mul(GameMath.Ps2Mul(_velocity, GameMath.InverseLength(_velocity)), -damping); // 2026-12-14
     }
 
-    private void StepSpring_232260(float dt)
+    // 2026-12-14
+    private void StepSpring_232260(float elapsed)
     {
-        var pos = GamePosition;
-        var d = _moveTarget - pos;
-        if (SpringFlat) d.Y = 0f;
-        StepSpringPhysics_20B920(d * _springK, dt);
-        var step = _velocity * dt;
-        var next = pos + step;
-        SetTrajectoryRest50(next); // Amedo
-        if (_sqrTolerance != 0f && GameMath.DistanceSq(next, _moveTarget) < _sqrTolerance)
+        float tolerance = _sqrTolerance;
+        var target = _moveTarget;
+        var place = Place;
+        place.SyncPosition();
+        var position = place.Position;
+        var force = new Vector3(GameMath.Ps2Sub(target.X, position.X), GameMath.Ps2Sub(target.Y, position.Y), GameMath.Ps2Sub(target.Z, position.Z));
+        if (SpringFlat) force.Y = 0f;
+        StepSpringPhysics_20B920(GameMath.Ps2Mul(force, _springK), elapsed);
+        var step = GameMath.Ps2Mul(_velocity, elapsed);
+        var next = new Vector4(GameMath.Ps2Add(position.X, step.X), GameMath.Ps2Add(position.Y, step.Y), GameMath.Ps2Add(position.Z, step.Z), position.W);
+        SetTrajectoryRest50(new Vector3(next.X, next.Y, next.Z));
+        if (tolerance != 0f && GameMath.Ps2DistanceSq(new Vector3(next.X, next.Y, next.Z), target) < tolerance)
         {
             MoveInstance_23C280(next);
             _translationDone = true;
@@ -64,16 +69,16 @@ public sealed partial class AgentLabAgent
         }
         if (_springNoOvershoot)
         {
-            if (MathF.Abs(_moveTarget.X - pos.X) < MathF.Abs(step.X)) next.X = _moveTarget.X;
-            if (MathF.Abs(_moveTarget.Y - pos.Y) < MathF.Abs(step.Y)) next.Y = _moveTarget.Y;
-            if (MathF.Abs(_moveTarget.Z - pos.Z) < MathF.Abs(step.Z)) next.Z = _moveTarget.Z;
+            if (MathF.Abs(GameMath.Ps2Sub(target.X, position.X)) < MathF.Abs(step.X)) next.X = target.X;
+            if (MathF.Abs(GameMath.Ps2Sub(target.Y, position.Y)) < MathF.Abs(step.Y)) next.Y = target.Y;
+            if (MathF.Abs(GameMath.Ps2Sub(target.Z, position.Z)) < MathF.Abs(step.Z)) next.Z = target.Z;
             MoveInstance_23C280(next);
-            if (next == _moveTarget) _translationDone = true;
+            if (next.X == target.X && next.Y == target.Y && next.Z == target.Z) _translationDone = true;
             return;
         }
-        if (GameMath.LengthSquared(_velocity) + GameMath.LengthSquared(_springForce) < SpringRest)
+        if (GameMath.Ps2Add(GameMath.LengthSquared_18AE00(_velocity), GameMath.LengthSquared_18AE00(_springForce)) < SpringRest)
         {
-            MoveInstance_23C280(_moveTarget);
+            MoveInstance_23C280(target);
             _translationDone = true;
             return;
         }

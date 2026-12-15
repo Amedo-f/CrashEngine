@@ -40,8 +40,9 @@ public sealed partial class AgentLabAgent
     private void LaunchTimer_254160(PhysicsController ctrl, float time)
     {
         StorePlace_23D168(this);
-        ctrl.Flags |= PhysicsController.LaunchTimed;
+        ctrl.TurnTime_C4 = time; // 2026-12-13
         ctrl.AirTime = 0f;
+        ctrl.Flags |= PhysicsController.LaunchTimed;
     }
 
     private void Launch_2331F8(List<uint> block, Vector3 v, float spinY, float spinX)
@@ -75,17 +76,17 @@ public sealed partial class AgentLabAgent
         float F(int i) => BitConverter.UInt32BitsToSingle(Arg(i));
         uint flags = Arg(5);
         Vector3 v;
-        if ((flags & 0x100000) != 0) v = Vector3.TransformNormal(new Vector3(F(1), F(2), F(3)), LocalMatrix);
+        if ((flags & 0x100000) != 0) v = TurnedByPlace(new Vector4(F(1), F(2), F(3), F(4))); // 2026-12-13
         else
         {
-            var p = GamePosition;
+            var p = SyncedPlacePosition(); // 2026-12-13
             Vector3? offset = (flags & 0x200000) != 0 ? new Vector3(F(1), F(2), F(3)) : null;
             var target = SourcePosition((int)((flags >> 4) & 0xFF), (int)((flags >> 12) & 0xFF), (int)(flags & 0xF), offset);
             float g = _physics?.Gravity ?? 0f;
             if ((flags & 0x800000) != 0) // Amedo 2026-10-05
             {
-                float h = F(6), rise = target.Y - p.Y;
-                if ((flags & 0x1000000) != 0 && 0f < rise) h = rise + h;
+                float h = F(6), rise = GameMath.Ps2Sub(target.Y, p.Y); // 2026-12-13
+                if ((flags & 0x1000000) != 0 && 0f < rise) h = GameMath.Ps2Add(rise, h); // 2026-12-13
                 v = Apex_22C0E0(g, p, target, h);
             }
             else if ((flags & 0x400000) == 0)
@@ -101,6 +102,48 @@ public sealed partial class AgentLabAgent
         Launch_2335D8(F(8), F(7), v);
     }
 
+    // 2026-12-13
+    private Vector3 TurnedByPlace(Vector4 v)
+    {
+        var place = Place;
+        place.RotateAndTranslate_18AFA8();
+        var turned = GameMath.Rotate3_18E4B8(place.Matrix, v);
+        return new Vector3(turned.X, turned.Y, turned.Z);
+    }
+
+    // 2026-12-13
+    private Vector3 SyncedPlacePosition() => SyncedPosition(Place);
+
+    // 2026-12-13
+    private static Vector3 SyncedPosition(PlaceTransform place)
+    {
+        place.SyncPosition();
+        return new Vector3(place.Position.X, place.Position.Y, place.Position.Z);
+    }
+
+    // 2026-12-13
+    private void ContinueColliderMotion_243F80(List<uint> a)
+    {
+        uint Arg(int i) => i < a.Count ? a[i] : 0u;
+        float F(int i) => BitConverter.UInt32BitsToSingle(Arg(i));
+        if (_physics is not { } ctrl) return;
+        ctrl.Flags |= PhysicsController.Launched;
+        uint flags = Arg(0);
+        if ((flags & 1) != 0)
+        {
+            var place = Place;
+            place.RotateAndTranslate_18AFA8();
+            _prevVelocity = _velocity;
+            _velocity = Vector3.Zero; // Amedo 2026-12-13
+        }
+        if ((flags & 4) != 0) ctrl.SetGrip_253AE8(F(6));
+        if ((flags & 2) != 0) ctrl.SetDamping_253A88(F(5));
+        if ((flags & 8) != 0) ctrl.SetB4_253A48(F(7));
+        if ((flags & 0x10) == 0) return;
+        ctrl.Flags |= PhysicsController.Bit57;
+        ctrl.State &= ~PhysicsController.StateCounter;
+    }
+
     private void ColliderLaunchNow_244538(List<uint> a)
     {
         uint Arg(int i) => i < a.Count ? a[i] : 0u;
@@ -110,10 +153,10 @@ public sealed partial class AgentLabAgent
         ulong flags = Arg(5) | ((ulong)Arg(6) << 32);
         Vector3 v = _velocity;
         var target = Vector3.Zero; // Amedo 2026-09-30
-        if ((flags & 0x100000) != 0) v = Vector3.TransformNormal(new Vector3(F(1), F(2), F(3)), LocalMatrix);
+        if ((flags & 0x100000) != 0) v = TurnedByPlace(new Vector4(F(1), F(2), F(3), F(4))); // 2026-12-13
         else
         {
-            var p = GamePosition;
+            var p = SyncedPlacePosition(); // 2026-12-13
             if ((flags & 0xFF000) is 0xFA000 or 0xEF000) RouteStepPosition_20AF58(ref target, true, F(11), F(12), F(13), 0f, 0f); // 2026-12-03
             else
             {
@@ -123,8 +166,8 @@ public sealed partial class AgentLabAgent
             if ((flags & 0x20000000) != 0)
             {
                 float h = F(14);
-                float rise = target.Y - p.Y;
-                if ((flags & 0x800000000) != 0 && 0f < rise) h = rise + h;
+                float rise = GameMath.Ps2Sub(target.Y, p.Y); // 2026-12-13
+                if ((flags & 0x800000000) != 0 && 0f < rise) h = GameMath.Ps2Add(rise, h); // 2026-12-13
                 v = Apex_22C0E0(ctrl.Gravity, p, target, h);
             }
             else if ((flags & 0x10000000) != 0) v = Ballistic_22C210(ctrl.Gravity, p, target, F(14));
@@ -132,9 +175,9 @@ public sealed partial class AgentLabAgent
         }
         _prevVelocity = _velocity;
         _velocity = v;
-        if ((flags & 0x1000000) != 0) { ctrl.SetB4(F(9)); if (ctrl.Body is { } b4) b4.Bounce = F(9); }
-        if ((flags & 0x800000) != 0) { ctrl.SetGrip(F(8)); if (ctrl.Body is { } bg) bg.Grip = F(8); }
-        if ((flags & 0x400000) != 0) { ctrl.SetDamping(F(7)); if (ctrl.Body is { } bd) bd.Damping = F(7); }
+        if ((flags & 0x1000000) != 0) ctrl.SetB4_253A48(F(9)); // 2026-12-13
+        if ((flags & 0x800000) != 0) ctrl.SetGrip_253AE8(F(8)); // 2026-12-13
+        if ((flags & 0x400000) != 0) ctrl.SetDamping_253A88(F(7)); // 2026-12-13
         if ((flags & 0x2000000) != 0) LaunchTimer_254160(ctrl, F(10)); // Amedo
         ctrl.SetState(0x4, (flags & 0x1000000000) != 0);
         if ((flags & 0x8000000) != 0)
@@ -187,9 +230,11 @@ public sealed partial class AgentLabAgent
         {
             if ((body.Flags & RigidBody.TouchA) == 0)
             {
-                var m = LocalMatrix;
-                var z = new Vector3(m.M31, m.M32, m.M33);
-                body.SetOrientation_291588(GameMath.Along_185A40(z * GameMath.InverseLength(z)));
+                var place = Place; // 2026-12-13
+                place.RotateAndTranslate_18AFA8(); // 2026-12-13
+                var m = place.Matrix; // 2026-12-13
+                float k = GameMath.InvLength_11C030(2.4999998e-09f, m.M31, m.M32, m.M33); // 2026-12-13
+                body.SetOrientation_291588(GameMath.Along_185A40(new Vector3(GameMath.Ps2Mul(m.M31, k), GameMath.Ps2Mul(m.M32, k), GameMath.Ps2Mul(m.M33, k)))); // 2026-12-13
             }
             else
             {
@@ -214,10 +259,8 @@ public sealed partial class AgentLabAgent
         var ctrl = _physics!; // Amedo
         ctrl.SetB8(3f);
         if (ctrl.Body is { } sized) SetMassAndSize_2462F8(ctrl, sized, 3f);
-        ctrl.SetDamping(0.03f);
-        if (ctrl.Body is { } damped) damped.Damping = 0.03f;
-        ctrl.SetBounce(0.01f);
-        if (ctrl.Body is { } bounced) bounced.Decel = ctrl.Damping;
+        ctrl.SetDamping_253A88(0.03f); // 2026-12-13
+        ctrl.SetBounce_253AB8(0.01f); // 2026-12-13
     }
 
     // 2026-12-04

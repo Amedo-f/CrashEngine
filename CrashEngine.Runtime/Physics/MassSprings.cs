@@ -207,7 +207,7 @@ public sealed class MassSprings
         }
     }
 
-    private static readonly float SecondsPerClockUnit = GameMath.Ps2Div(1f, GameMath.SecToTick);
+    private static readonly float SecondsPerClockUnit = AnimationPlayback.SecondsPerClockUnit; // 2026-12-15
 
     public uint Passes_0;
     public Vector4 FixedAxis_10;

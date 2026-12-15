@@ -91,7 +91,7 @@ public sealed class RigidBody
     public RigidBody()
     {
         Constraint_220 = new RigidConstraint { Body_B0 = this }; // 2026-12-13
-        SetBoxInertia(1f, 1.5f, 1.5f, 1.5f); // Amedo
+        SetBoxInertia_289630(1f, 1.5f, 1.5f, 1.5f); // Amedo
     }
 
     // 2026-12-13
@@ -122,7 +122,7 @@ public sealed class RigidBody
         }
     }
 
-    public void SetBoxInertia(float mass, float ex, float ey, float ez)
+    public void SetBoxInertia_289630(float mass, float ex, float ey, float ez)
     {
         // 2026-12-13
         const float third = 0.33333334f;
@@ -173,6 +173,29 @@ public sealed class RigidBody
         World.M41 = m.M41; World.M42 = m.M42; World.M43 = m.M43; World.M44 = m.M44; // 2026-12-13
         Orientation = MatrixToQuat_186900(Transpose3(m)); // 2026-12-13
         Flags |= MomentumDirty | OrientationDirty;
+    }
+
+    // 2026-12-13
+    public TriangleCache Cache_291A48() => Terrain ??= new TriangleCache();
+
+    // 2026-12-13
+    public void SetCacheMask_291C10(uint mask) => Cache_291A48().Mask = mask;
+
+    // 2026-12-13
+    public void Sleep_291280()
+    {
+        Flags |= Asleep;
+        Momentum = Vector3.Zero;
+        AngularMomentum = Vector3.Zero;
+        LastContact = null;
+    }
+
+    // 2026-12-13
+    public void ClearForces_2913E8()
+    {
+        UpdateDerived();
+        Force = Vector3.Zero;
+        Torque = Vector3.Zero;
     }
 
     public void UpdateDerived()
@@ -512,7 +535,7 @@ public sealed class RigidBody
         wet = false;
         if ((Flags2 & NoTerrain) != 0) return false;
         if (IsBox) return BoxTerrainContacts(world, water, out wet);
-        Terrain ??= new TriangleCache();
+        Cache_291A48(); // 2026-12-13
         UpdateDerived();
         var reach = new Vector3(Radius);
         var center = Position;
@@ -580,18 +603,17 @@ public sealed class RigidBody
         float deepest = 0f;
         foreach (var hull in hulls)
         {
-            Terrain ??= new TriangleCache();
+            Cache_291A48(); // 2026-12-13
             var (min, max) = hull.Bounds(World);
             UpdateDerived();
             Terrain.Refresh(world, min, max);
             foreach (var tri in Terrain.Triangles)
             {
-                var tmin = Vector3.Min(Vector3.Min(tri.A, tri.B), tri.C);
-                var tmax = Vector3.Max(Vector3.Max(tri.A, tri.B), tri.C);
+                CollisionWorld.TriangleBounds_201400(out var tmin, out var tmax, tri.A, tri.B, tri.C); // 2026-12-14
                 if (!CollisionWorld.Overlap(tmin, tmax, min, max)) continue;
-                CollisionWorld.Plane(tri.A, tri.B, tri.C, out var n, out float w);
-                if (hull.HullSideOfPlane_2003E0(World, new Vector4(n, w)) != 0) continue; // 2026-12-07
-                if (!hull.Collide(tri, World, out var push, out var contact)) continue;
+                if (hull.HullSideOfPlane_2003E0(World, HullQueries.PlaneFrom3_18D0A0(tri.A, tri.B, tri.C)) != 0) continue; // 2026-12-13
+                Vector3 push = default, contact = default;
+                if (!hull.HullTriangleContact_282C18(tri, World, ref push, ref contact)) continue; // 2026-12-13
                 var surface = world.SurfaceAt(tri.Surface);
                 if (((surface.Mask >> 6) & 1) != 0)
                 {

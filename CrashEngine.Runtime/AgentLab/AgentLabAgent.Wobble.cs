@@ -1,5 +1,6 @@
 using System.Numerics;
 using CrashEngine.Core;
+using CrashEngine.Runtime.Physics;
 
 namespace CrashEngine.Runtime.AgentLab;
 
@@ -25,14 +26,23 @@ public sealed partial class AgentLabAgent
         public int Settle;
         public Vector3 RestPose;
         public Quaternion RestQuat = Quaternion.Identity;
-        public float SettleDistance2 = 4f; // Amedo
+        public float SettleDistance2 { get => RollRate_90; set => RollRate_90 = value; } // 2026-12-14
+        public bool Sprung_108; // 2026-12-14
         public bool HasRestPose;
         public Vector3 SpringBox;
         public Vector3 LastPosition_40; // 2026-12-10
         public float RollRate_90 = 4f; // 2026-12-10
+        public NavNode? Cover_D0; // 2026-12-14
+        public NavRoute? CoverRoute_D8; // 2026-12-14
+        public float CoverScore_DC; // 2026-12-14
     }
 
+    private const uint SearchInBox = 1; // 2026-12-14
+    private const int MostCoverLinks = 4; // 2026-12-14
+    private const uint CoverKinds_309D64 = 0x252000; // 2026-12-14
+
     private bool _springRest_88; // Amedo
+    private bool _searchEnded_88, _foundCover_88, _noCover_88; // 2026-12-14
 
     private WobbleState? _wobble;
 
@@ -46,20 +56,21 @@ public sealed partial class AgentLabAgent
     private void SetWobble(List<uint> args)
     {
         if (_wobble is { } current && ReferenceEquals(current.Args, args)) return;
+        if (_wobble is { } previous && args.Count > 28 && previous.Args.Count > 28) // 2026-12-13
+        {
+            if (((previous.Args[27] >> 13) & 1) != 0) args[27] |= 0x2000;
+            args[28] |= previous.Args[28];
+        }
         uint a = WArg(args, 26);
         int mode = (int)((a >> 28) & 7);
-        if (mode == 4)
-        {
-            World.Unimplemented("command", 12, "wobble mode 4 (0x23FFA0)");
-            return;
-        }
         var w = _wobble ??= new WobbleState();
         w.Args = args;
         w.Start = World.Now;
         w.Mode = mode;
         w.Settle = 0;
-        w.SettleDistance2 = 4f; // Amedo
         if ((WArg(args, 12) & 0xFF) == 0xFF) { w.RestPose = LocalMatrix.Translation; w.RestQuat = LocalRotation; w.HasRestPose = true; } // Amedo
+        if (mode == 4) { StartCoverSearch_23FFA0(w); return; } // 2026-12-14
+        if (mode == 1) w.Sprung_108 = true; // 2026-12-14
         if (mode == 1) StartSprings_2380C0(w); // Amedo
         if (mode is 1 or 2 or 3) // Amedo
         {
@@ -73,12 +84,12 @@ public sealed partial class AgentLabAgent
             w.Amp[i] = WFloat(args, 3 + i);
             float phase = WFloat(args, 6 + i);
             if (((a >> (16 + i)) & 1) != 0) phase = World.Rng.RandomAround_18C210(0f, phase); // Amedo
-            w.Phase[i] = (int)(phase * WobbleUnits);
+            w.Phase[i] = GameMath.FromValue_11BFA0(phase, 0); // 2026-12-13
             w.PhaseOffset[i] = w.Phase[i]; // Amedo
         }
         w.SubMode = (int)(WArg(args, 27) & 7);
         if (mode == 0) w.RollRate_90 = GameMath.Ps2Div(1f, _logicalRadius); // 2026-12-10
-        UpdateWobble(StepDt);
+        UpdateWobble(GameMath.Ps2Mul(StepTicks, AnimationPlayback.SecondsPerClockUnit)); // 2026-12-13
     }
 
     private void ClearWobble() => _wobble = null;
@@ -132,7 +143,12 @@ public sealed partial class AgentLabAgent
 
     internal void PreWobble()
     {
-        float dt = StepDt; // Amedo
+        float dt = GameMath.Ps2Mul(StepTicks, AnimationPlayback.SecondsPerClockUnit); // 2026-12-13
+        if (_wobble is { Mode: 4 } cover) // 2026-12-14
+        {
+            if ((WArg(cover.Args, 0) & 0x1F) == SearchInBox && StepCoverSearch_239E70(cover) != 0) ReleaseTrajectory_23DD80(); // 2026-12-14
+            return;
+        }
         if (_wobble is { Mode: 1 or 2 or 3 } rigid) { UpdateContactRigid(rigid); return; } // Amedo
         if (_wobble is not null) UpdateWobble(dt); // Amedo 2026-09-30
     }
@@ -170,41 +186,73 @@ public sealed partial class AgentLabAgent
         Span<float> angle = stackalloc float[3];
         if (w.SubMode == 0)
             for (int i = 0; i < 3; i++)
-                if (((b >> (3 + i)) & 1) != 0) angle[i] = Oscillate(w, i, dt);
+                if (((b >> (3 + i)) & 1) != 0) angle[i] = StepCycle_235C88(w, i, dt); // 2026-12-13
         if (w.SubMode is 1 or 2 && WobbleSource_238748(w.SubMode)?._wobble is { } source) // Amedo
-            for (int i = 0; i < 3; i++)
-                if (((b >> (3 + i)) & 1) != 0)
-                {
-                    w.Phase[i] = (source.Phase[i] + w.PhaseOffset[i]) & 0xFFFF;
-                    angle[i] = Wave(w, i);
-                }
+        {
+            var followed = FollowOtherCycles_23A318(w, source); // 2026-12-13
+            angle[0] = followed.X; angle[1] = followed.Y; angle[2] = followed.Z;
+        }
 
         bool rest = (WArg(args, 12) & 0xFF) == 0xFF;
         int space = (int)(a & 7);
         if (((a >> 12) & 1) != 0)
         {
             if (rest && space is 1 or 2 or 7)
-                for (int i = 0; i < 3; i++) w.Angles[i] = (int)(angle[i] * WobbleUnits);
+                for (int i = 0; i < 3; i++) w.Angles[i] = GameMath.Trunc(GameMath.Ps2Mul(angle[i], WobbleUnits)); // 2026-12-13
             else
                 w.Rotation = GameMath.Euler_186780(GameMath.FromValue_11BFA0(angle[0], 0), // Amedo
                     GameMath.FromValue_11BFA0(angle[1], 0), GameMath.FromValue_11BFA0(angle[2], 0));
         }
-        else w.Offset = new Vector3(angle[0], angle[1], angle[2]);
+        else // 2026-12-13
+        {
+            var values = new Vector4(angle[0], angle[1], angle[2], 1f);
+            var move = new Vector3(values.X, values.Y, values.Z);
+            if (rest)
+                switch (space)
+                {
+                    case 1:
+                        if (InformationPointer is { } information) // Amedo
+                            move = MoveInSpace(Vector3.Zero, GameMath.QuatToMatrix_18E620(PlaceTransform.AsQuaternion(information.Rotation)), values);
+                        break;
+                    case 2:
+                    {
+                        var place = Place;
+                        place.RotateAndTranslate_18AFA8();
+                        move = MoveInSpace(Vector3.Zero, place.Matrix, values);
+                        break;
+                    }
+                    case 7:
+                        if (_storedSpace is { } stored) move = MoveInSpace(w.Offset, stored, values);
+                        break;
+                    case 4:
+                        if (Alive(ref _slotAC) is { } tracked) // Amedo
+                            move = MoveInSpace(w.RestPose, MatrixFacingFrom_22DB40(tracked), values);
+                        break;
+                }
+            w.Offset = move;
+        }
 
-        float t = (World.NowTicks - TicksOf(w.Start)) * TickTime; // Amedo
+        float t = GameMath.Ps2Mul(World.NowTicks - TicksOf(w.Start), AnimationPlayback.SecondsPerClockUnit); // 2026-12-13
         float duration = WFloat(args, 11);
         if (((a >> 13) & 1) != 0)
         {
             if (duration < t) { EndWobble(); return; }
-            float rate = WFloat(args, 10);
-            for (int i = 0; i < 3; i++) w.Amp[i] = WFloat(args, 3 + i) - rate * t;
+            float fade = GameMath.Ps2Mul(WFloat(args, 10), t); // 2026-12-13
+            for (int i = 0; i < 3; i++) w.Amp[i] = GameMath.Ps2Sub(WFloat(args, 3 + i), fade); // 2026-12-13
         }
         else if (((b >> 7) & 1) != 0)
         {
-            float s = t / duration;
-            float k = 3f * s * s - 2f * s * s * s;
-            for (int i = 0; i < 3; i++) w.Amp[i] = WFloat(args, 3 + i) * k;
+            float s = GameMath.Ps2Div(t, duration); // 2026-12-13
+            float k = GameMath.Ps2Sub(GameMath.Ps2Mul(s, GameMath.Ps2Mul(s, 3f)), GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.Ps2Add(s, s), s), s)); // 2026-12-13
+            for (int i = 0; i < 3; i++) w.Amp[i] = GameMath.Ps2Mul(WFloat(args, 3 + i), k); // 2026-12-13
         }
+    }
+
+    // 2026-12-13
+    private static Vector3 MoveInSpace(Vector3 from, in Matrix4x4 space, Vector4 values)
+    {
+        var turned = GameMath.Rotate3_18E4B8(space, values);
+        return new Vector3(GameMath.Ps2Add(from.X, turned.X), GameMath.Ps2Add(from.Y, turned.Y), GameMath.Ps2Add(from.Z, turned.Z));
     }
 
     // Amedo
@@ -218,18 +266,34 @@ public sealed partial class AgentLabAgent
         return null;
     }
 
-    private float Oscillate(WobbleState w, int axis, float dt)
+    // 2026-12-13
+    private float StepCycle_235C88(WobbleState w, int axis, float elapsed)
     {
         var args = w.Args;
         uint a = WArg(args, 26);
         int wave = (int)((a >> (3 + 3 * axis)) & 7);
         float freq = WFloat(args, axis);
-        int step = wave == 5 ? (int)(w.Amp[axis] * dt * freq * WobbleUnits) : (int)(dt * freq * WobbleUnits);
+        int step = wave == 5 ? GameMath.Trunc(GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.Ps2Mul(w.Amp[axis], elapsed), freq), WobbleUnits))
+                             : GameMath.Trunc(GameMath.Ps2Mul(GameMath.Ps2Mul(elapsed, freq), WobbleUnits));
         w.Phase[axis] = (w.Phase[axis] + step) & 0xFFFF;
         return Wave(w, axis);
     }
 
-    // Amedo
+    // 2026-12-13
+    private Vector3 FollowOtherCycles_23A318(WobbleState w, WobbleState other)
+    {
+        uint b = WArg(w.Args, 27);
+        var values = Vector3.Zero;
+        for (int i = 0; i < 3; i++)
+            if (((b >> (3 + i)) & 1) != 0)
+            {
+                w.Phase[i] = (other.Phase[i] + w.PhaseOffset[i]) & 0xFFFF;
+                values[i] = Wave(w, i);
+            }
+        return values;
+    }
+
+    // 2026-12-13
     private float Wave(WobbleState w, int axis)
     {
         var args = w.Args;
@@ -239,11 +303,11 @@ public sealed partial class AgentLabAgent
         float v;
         switch (wave)
         {
-            case 1: v = w.Amp[axis] * GameMath.SinCos(w.Phase[axis] * WobbleRadians).Sin; break; // Amedo
+            case 1: v = GameMath.Ps2Mul(w.Amp[axis], GameMath.Sin_18B8C0(w.Phase[axis])); break;
             case 2:
-            case 3: v = ((int)(freq * (w.Phase[axis] * WobbleRadians)) & 1) != 0 ? -w.Amp[axis] : w.Amp[axis]; break;
+            case 3: v = (GameMath.Trunc(GameMath.Ps2Mul(freq, GameMath.Ps2Mul(GameMath.CvtSW(w.Phase[axis]), WobbleRadians))) & 1) != 0 ? -w.Amp[axis] : w.Amp[axis]; break;
             case 4: v = World.Rng.GetRandFloat__18C130(w.Amp[axis]); break; // Amedo
-            case 5: v = w.Phase[axis] * WobbleRadians; break;
+            case 5: v = GameMath.Ps2Mul(GameMath.CvtSW(w.Phase[axis]), WobbleRadians); break;
             default: return 0f;
         }
         return ((a >> (20 + 2 * axis)) & 3) switch
@@ -306,20 +370,19 @@ public sealed partial class AgentLabAgent
             if (turned != 0) MarkMoved_197048(); // 2026-12-07
             return;
         }
-        var rotation = LocalRotation;
-        var offset = space switch
-        {
-            1 => Vector3.Transform(w.Offset, RotationOf(_initMatrix)), // Amedo
-            2 => Vector3.Transform(w.Offset, rotation),
-            7 when _storedSpace is { } stored => Vector3.TransformNormal(w.Offset, stored),
-            _ => w.Offset,
-        };
-        if (place.MoveBy(new Vector4(offset, 0f))) // 2026-12-10
+        if (place.MoveBy(new Vector4(w.Offset, 0f))) // 2026-12-13
         {
             ShowPlace(); // Amedo 2026-12-07
             MarkMoved_197048(); // 2026-12-07
         }
-        if ((a & 0x0C008000) == 0) return; // 2026-12-10
+        if ((a & 0x0C008000) == 0) // 2026-12-13
+        {
+            if (((WArg(args, 27) >> 9) & 1) == 0 || Alive(ref _slotAC) is not { } tracked) return;
+            var theirs = tracked.Place;
+            theirs.SyncPosition();
+            SteerTowards_22CD68(new Vector3(theirs.Position.X, theirs.Position.Y, theirs.Position.Z), 1f, 0f, 90f);
+            return;
+        }
         place.SyncPosition(); // 2026-12-10
         var position = new Vector3(place.Position.X, place.Position.Y, place.Position.Z); // 2026-12-10
         var moved = new Vector3(GameMath.Ps2Sub(position.X, w.LastPosition_40.X), GameMath.Ps2Sub(position.Y, w.LastPosition_40.Y), GameMath.Ps2Sub(position.Z, w.LastPosition_40.Z)); // 2026-12-10
@@ -328,7 +391,17 @@ public sealed partial class AgentLabAgent
             case 1: RollAlongY_22E138(w.RollRate_90, ref moved); break; // 2026-12-10
             case 2: RollAlongX_22E2F8(w.RollRate_90, ref moved); break; // 2026-12-10
             case 3: SpinAlongMove_22E4B0(moved, ((WArg(args, 27) >> 6) & 1) != 0, WFloat(args, 9)); break; // 2026-12-10
-            default: World.Unimplemented("command", 12, "position wobble faces its move (0x23A6D8)"); break; // 2026-12-10
+            default: // 2026-12-13
+            {
+                int yaw = GameMath.Yaw_18C830(new Vector4(moved, 1f));
+                place.SyncRotation();
+                place.MarkTurned();
+                GameMath.AnglesOfRotation_18D740(PlaceTransform.AsQuaternion(place.Rotation), out int pitch, out _, out int roll);
+                place.Rotation = PlaceTransform.AsVector(GameMath.Euler_186780(pitch, yaw, roll));
+                ShowPlace(); // Amedo 2026-12-13
+                MarkMoved_197048();
+                break;
+            }
         }
         w.LastPosition_40 = position; // 2026-12-10
     }
@@ -380,5 +453,109 @@ public sealed partial class AgentLabAgent
         var place = Place;
         uint turned = axis == 0 ? place.TurnPlaceAboutX_19A788(turn) : axis == 1 ? place.TurnPlaceAboutY_19A840(turn) : place.TurnPlaceAboutZ_19A8F8(turn);
         if (turned != 0) MarkMoved_197048();
+    }
+
+    // 2026-12-14
+    private void StartCoverSearch_23FFA0(WobbleState trajectory)
+    {
+        trajectory.CoverScore_DC = 0f;
+        if ((WArg(trajectory.Args, 0) & 0x1F) != SearchInBox) return;
+        trajectory.Cover_D0 = null;
+        trajectory.Settle = 0;
+        ReleaseRoute_20EFC8();
+        GatherCoverPositions_237F78(trajectory);
+    }
+
+    // 2026-12-14
+    private void GatherCoverPositions_237F78(WobbleState trajectory)
+    {
+        float halfWidth = WFloat(trajectory.Args, 1), halfHeight = WFloat(trajectory.Args, 2);
+        var here = SyncedPlacePosition();
+        var box = new MinMaxBox
+        {
+            Min = new Vector4(GameMath.Ps2Add(-halfWidth, here.X), GameMath.Ps2Add(-halfHeight, here.Y), GameMath.Ps2Add(-halfWidth, here.Z), 1f),
+            Max = new Vector4(GameMath.Ps2Add(halfWidth, here.X), GameMath.Ps2Add(halfHeight, here.Y), GameMath.Ps2Add(halfWidth, here.Z), 1f),
+        };
+        trajectory.CoverRoute_D8 ??= new NavRoute();
+        trajectory.Settle = World.PathFinder.CollectInside_251FF0(box, trajectory.CoverRoute_D8);
+    }
+
+    // 2026-12-14
+    private uint StepCoverSearch_239E70(WobbleState trajectory)
+    {
+        if (trajectory.Settle == 0)
+        {
+            trajectory.CoverRoute_D8 = null;
+            return 1;
+        }
+        trajectory.Settle = (trajectory.Settle - 1) & 0xFFFF;
+        if (World.PathFinder.PositionAt_253588(trajectory.CoverRoute_D8!, trajectory.Settle & 0xFF) is { } candidate && candidate.Paths.Count < MostCoverLinks)
+        {
+            var player = World.Player;
+            var eye = Vector4.Zero;
+            float playerHeight = 0f;
+            if (player is not null)
+            {
+                var place = player.Place;
+                place.SyncPosition();
+                eye = place.Position;
+                var tall = player.Cell.Collision_10.Box_30;
+                playerHeight = GameMath.Ps2Sub(tall.Max.Y, tall.Min.Y);
+            }
+            var mine = Cell.Collision_10.Box_30;
+            var spot = new Vector4(candidate.Position, 1f);
+            float height = GameMath.Ps2Sub(mine.Max.Y, mine.Min.Y);
+            float playerHalf = GameMath.Ps2Mul(playerHeight, 0.5f);
+            spot.Y = GameMath.Ps2Add(spot.Y, height);
+            eye.Y = GameMath.Ps2Add(eye.Y, playerHalf);
+            var way = eye;
+            way.X = GameMath.Ps2Sub(way.X, spot.X);
+            way.Y = GameMath.Ps2Sub(way.Y, spot.Y);
+            way.Z = GameMath.Ps2Sub(way.Z, spot.Z);
+            float length = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(way.X, way.X), GameMath.Ps2Mul(way.Y, way.Y)), GameMath.Ps2Mul(way.Z, way.Z)));
+            var query = World.StartQuery(0x80, 1, 0x10, true, null);
+            query.SkipInQuery_1EFCC8(Cell);
+            query.Skipped_1C = player?.Cell;
+            float score = 0f;
+            if (CollisionWorld.LineOfSight_280958(Chunk.Collision, Chunk.Cells_160, spot, ref way, 0x40, query, CoverKinds_309D64))
+            {
+                var here = SyncedPlacePosition();
+                float x = GameMath.Ps2Sub(here.X, eye.X), y = GameMath.Ps2Sub(here.Y, eye.Y), z = GameMath.Ps2Sub(here.Z, eye.Z);
+                float away = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(x, x), GameMath.Ps2Mul(y, y)), GameMath.Ps2Mul(z, z)));
+                x = GameMath.Ps2Sub(spot.X, here.X);
+                y = GameMath.Ps2Sub(spot.Y, here.Y);
+                z = GameMath.Ps2Sub(spot.Z, here.Z);
+                float near = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(x, x), GameMath.Ps2Mul(y, y)), GameMath.Ps2Mul(z, z));
+                spot.X = GameMath.Ps2Sub(spot.X, eye.X);
+                spot.Y = GameMath.Ps2Sub(spot.Y, eye.Y);
+                spot.Z = GameMath.Ps2Sub(spot.Z, eye.Z);
+                float nx = GameMath.Ps2Sub(here.X, spot.X), ny = GameMath.Ps2Sub(here.Y, spot.Y), nz = GameMath.Ps2Sub(here.Z, spot.Z);
+                score = GameMath.Ps2Add(GameMath.Ps2Div(100f, near),
+                    GameMath.Ps2Mul(GameMath.Ps2Sub(GameMath.Ps2Div(away, length), 1f), WFloat(trajectory.Args, 4)));
+                float scale = GameMath.InvLength_11C030(2.4999998e-09f, nx, ny, nz);
+                nx = GameMath.Ps2Mul(nx, scale);
+                ny = GameMath.Ps2Mul(ny, scale);
+                nz = GameMath.Ps2Mul(nz, scale);
+                float facing = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(spot.X, nx), GameMath.Ps2Mul(spot.Y, ny)), GameMath.Ps2Mul(spot.Z, nz));
+                score = GameMath.Ps2Add(score, GameMath.Ps2Div(WFloat(trajectory.Args, 3), facing));
+            }
+            if (trajectory.CoverScore_DC < score)
+            {
+                trajectory.CoverScore_DC = score;
+                trajectory.Cover_D0 = candidate;
+            }
+        }
+        if (trajectory.Settle != 0) return 0;
+        trajectory.CoverRoute_D8 = null;
+        if (trajectory.Cover_D0 is not { } cover)
+        {
+            _searchEnded_88 = true;
+            _noCover_88 = true;
+            return 0;
+        }
+        Store(cover.Position);
+        _searchEnded_88 = true;
+        _foundCover_88 = true;
+        return 1;
     }
 }

@@ -49,11 +49,14 @@ public sealed class PhysicsController
     public float MaxTilt;
     public float ParamBC = 1f;
     public float AirTime;
+    public float TurnTime_C4; // 2026-12-13
+    public float Magnet_98; // 2026-12-13
     public float Magnet_9C; // Amedo
     public float GripNow;
     public TriangleCache? Terrain;
     public RigidBody? Body;
     public object? RideObject_80; // Amedo
+    public object? Standing_84; // Amedo 2026-12-14
     public Vector3 RideLocal_70;
 
     public int PairType => (int)(Flags >> 32) & 0xF;
@@ -71,10 +74,49 @@ public sealed class PhysicsController
     // Amedo
     public void SetTerrainTypeBits(int type) => Flags = (Flags & ~(0xFUL << 36)) | ((ulong)(type & 0xF) << 36);
 
-    public void SetDamping(float v) { Flags |= Damped; Damping = v; }
-    public void SetBounce(float v) { Flags |= Bounces; Bounce = v; }
-    public void SetGrip(float v) { Grip = v; Flags |= Gripped; }
-    public void SetB4(float v) { ParamB4 = v; Flags |= HasB4; }
+    // 2026-12-13
+    public void SetDamping_253A88(float v)
+    {
+        Flags |= Damped;
+        Damping = v;
+        if (Body is { } body) body.Damping = v;
+    }
+
+    // 2026-12-13
+    public void SetBounce_253AB8(float v)
+    {
+        Flags |= Bounces;
+        Bounce = v;
+        if (Body is { } body) body.Decel = Damping;
+    }
+
+    // 2026-12-13
+    public void SetGrip_253AE8(float v)
+    {
+        Grip = v;
+        Flags |= Gripped;
+        if (Body is { } body) body.Grip = v;
+    }
+
+    // 2026-12-13
+    public void SetB4_253A48(float v)
+    {
+        ParamB4 = v;
+        Flags |= HasB4;
+        if (Body is { } body) body.Bounce = v;
+    }
+
+    // 2026-12-13
+    public void SetSpinFriction_253B28(float v)
+    {
+        if (Body is not { } body) return;
+        body.Roll = v;
+        body.Twist = v;
+    }
+
+    // 2026-12-13
+    public void RevertColliderMotion_253E48() => Flags &= ~(Launched | Bit57);
+
     public void SetB8(float v) { MaxTilt = v; Flags |= HasB8; }
 
     public void SetState(ulong bit, bool on) => State = on ? State | bit : State & ~bit;
