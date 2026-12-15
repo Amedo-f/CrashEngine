@@ -2,6 +2,7 @@ using System.Numerics;
 using CrashEngine.Runtime.Physics;
 using CrashEngine.Runtime.Character.Vehicles; // Amedo
 using CrashEngine.Core;
+using CrashEngine.Runtime.Game;
 
 namespace CrashEngine.Runtime.Character;
 
@@ -40,24 +41,37 @@ public sealed partial class CharacterController
     public ConvexHull LowHull { get; private set; }
 
     // Amedo 2026-10-03
-    public static (float Height, float Radius, float LowHeight, float LowRadius) BoxSize_13C758(int kind) => kind switch
+    public static (float Height, float Radius, float LowHeight, float LowRadius)? BoxSize_13C758(int kind) => kind switch
     {
+        0 or 1 or 3 => (1.8f, 0.29f, 0.75f, 0.29f), // 2026-12-15
         2 => (2f, 0.29f, 0.75f, 0.29f),
         4 => (1f, 0.5f, 1f, 0.5f),
         5 => (9f, 1.6f, 5.5f, 1.6f),
-        _ => (1.8f, 0.29f, 0.75f, 0.29f),
+        _ => null, // 2026-12-15
+    };
+
+    // 2026-12-14
+    public static int TokenCharacter_13FEF0(int token) => token switch
+    {
+        0x232 => 0,
+        0x233 => 1,
+        0x235 => 2,
+        0x234 => 3,
+        _ => 6,
     };
 
     public void SetKindBoxes_13C758(int kind)
     {
-        var (h, r, lh, lr) = BoxSize_13C758(kind);
+        if (BoxSize_13C758(kind) is var (h, r, lh, lr)) // 2026-12-15
+        {
+            StandRadius_C0 = r;
+            LowRadius_C0 = lr;
+            StandHeight_C0 = h; // Amedo
+            LowHeight_C0 = lh;
+        }
         if (CharacterLimbs.ForKind_13C758(kind) is { } parts) Limbs.Parts = parts; // Amedo
-        StandHull = Box(h, r);
-        LowHull = Box(lh, lr);
-        StandRadius_C0 = r;
-        LowRadius_C0 = lr;
-        StandHeight_C0 = h; // Amedo
-        LowHeight_C0 = lh;
+        StandHull = Box(StandHeight_C0, StandRadius_C0); // 2026-12-15
+        LowHull = Box(LowHeight_C0, LowRadius_C0); // 2026-12-15
     }
 
     public float StandHeight_C0 { get; private set; } = 1.8f; // Amedo
@@ -71,6 +85,7 @@ public sealed partial class CharacterController
     public CharacterGun? Gun; // Amedo
     public CharacterClaw? Claw; // Amedo
     public Func<bool>? IsActivePlayer; // Amedo
+    public Func<bool>? ControlsLocked; // Amedo 2026-12-14
     public Action? GunHolder; // Amedo
     public Func<uint>? Progression; // Amedo
     public readonly CharacterLimbs Limbs = new(); // Amedo 2026-09-27
@@ -82,8 +97,6 @@ public sealed partial class CharacterController
 
     public float Gravity;
     public float FallSpeed;
-    public float WalkSpeed;
-    public float RunSpeed;
 
     public Vector3 Velocity;
     public ulong State70 = 2; // Amedo
@@ -154,8 +167,6 @@ public sealed partial class CharacterController
         float F(int i, float fallback) => i < floats.Length ? floats[i] : fallback;
         Gravity   = F(1, 50f);
         FallSpeed = F(3, 15f);
-        WalkSpeed = F(6, 2.5f);
-        RunSpeed  = F(7, 9f);
         StandHull = Box(1.8f, 0.29f);
         LowHull   = Box(0.75f, 0.29f);
         NewComponents(); // Amedo 2026-09-29
@@ -166,12 +177,10 @@ public sealed partial class CharacterController
     [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(Locomotion), nameof(Crouch), nameof(Jump), nameof(Spin))]
     private void NewComponents()
     {
-        Locomotion = new CharacterLocomotion(this)
-        {
-            TurnRates = [_ints.Count > 0 ? (int)_ints[0] : 0x10000, _ints.Count > 1 ? (int)_ints[1] : 0x20000, _ints.Count > 2 ? (int)_ints[2] : 0x20000],
-        };
+        Locomotion = new CharacterLocomotion(this);
         Crouch = new CharacterCrouch(this);
         Jump   = new CharacterJump(this);
+        if (Bones is null || HasJump) Jump.Reset_149810(); // 2026-12-15
         Spin   = new CharacterSpin(this);
     }
 
@@ -190,7 +199,7 @@ public sealed partial class CharacterController
     }
 
     // Amedo
-    public int Kind => Bones.Kind < 0 ? 0 : Bones.Kind;
+    public int Kind => Bones.Kind; // 2026-12-15
     public bool HasCrouch => Kind is 0 or 1 or 2;
     public bool HasJump => Kind is >= 0 and <= 5 and not 4;
     public bool HasSpin => Kind is 0 or 2 or 3 or 5;
@@ -288,10 +297,37 @@ public sealed partial class CharacterController
     // Amedo 2026-12-12: place->SyncPosition() then place->position; without a place (bare tests) the matrix's translation
     private Vector3 SyncedPosition()
     {
-        if (PlaceOf?.Invoke() is not { } place) return Position;
-        place.SyncPosition();
-        return new Vector3(place.Position.X, place.Position.Y, place.Position.Z);
+        var p = SyncedPoint();
+        return new Vector3(p.X, p.Y, p.Z);
     }
+
+    // Amedo 2026-12-14
+    internal Vector4 SyncedPoint() // 2026-12-15
+    {
+        if (PlaceOf?.Invoke() is not { } place)
+        {
+            var m = _getMatrix();
+            return new Vector4(m.M41, m.M42, m.M43, m.M44);
+        }
+        place.SyncPosition();
+        return place.Position;
+    }
+
+    // Amedo 2026-12-13
+    internal Matrix4x4 PlaceMatrix()
+    {
+        if (PlaceOf?.Invoke() is not { } place) return _getMatrix();
+        place.RotateAndTranslate_18AFA8();
+        return place.Matrix;
+    }
+
+    // Amedo 2026-12-14
+    internal Vector4 PlaceForward()
+    {
+        var m = PlaceMatrix();
+        return new Vector4(m.M31, m.M32, m.M33, m.M34);
+    }
+
     public Matrix4x4 GameMatrix => _getMatrix(); // Amedo 2026-09-28
 
     private void SetPosition(Vector3 p)
@@ -307,14 +343,14 @@ public sealed partial class CharacterController
         Frames++;
         int frameTicks = (int)MathF.Round(dt * 9000f);
         _ownTicks += frameTicks; // Amedo
-        dt = frameTicks * (1f / 9000f);
+        dt = GameMath.Ps2Mul(GameMath.CvtSW(frameTicks), AnimationPlayback.SecondsPerClockUnit); // 2026-12-14
         ApplyInput(dt); // Amedo 2026-09-29
-        if ((State70 & 0xF) == 2 && Kind != 4) LiftOntoGround_136890(2f, 20f); // Amedo
+        if ((State70 & 0xF) == 2 && Kind != 4 && StandHull is not null) LiftOntoGround_136890(2f, 20f); // 2026-12-14
         if (0 < CrushCounter_CC) CrushCounter_CC--; // Amedo
         RefreshCache_136A78(); // Amedo
         _groundedAtFrame = IsGrounded; // Amedo
         if (Kind == 5) HullHits?.Invoke(); // Amedo
-        if (Frames == 1) PrevCenter_280 = Position + new Vector3(0f, CenterOffset, 0f); // Amedo
+        if (Frames == 1) PrevCenter_280 = Center_13F8C8(); // Amedo 2026-12-14
         if (Dead) // Amedo
         {
             DeadFrame_137B40(dt, frameTicks);
@@ -337,13 +373,7 @@ public sealed partial class CharacterController
         MotionFlagsHigh &= ~TurnOverride;
         ClawFrame_137CC0(); // Amedo
         GunFrame_137D40();
-        if (Vehicle is null && HasAir) // Amedo 2026-09-29
-        {
-            Locomotion.Update(Ticks, frameTicks);
-            MotionFlagsHigh = (MotionFlagsHigh & ~((1u << 10) | (1u << 11) | (1u << 12)))
-                            | (Locomotion.Phase == 4 ? 1u << 10 : 0u) | (Locomotion.Phase == 5 ? 1u << 11 : 0u)
-                            | (Locomotion.RightMinusLeftHeld ? 1u << 12 : 0u);
-        }
+        if (Vehicle is null) WalkIntent(frameTicks); // Amedo 2026-09-29
         else MotionFlagsHigh &= ~((1u << 10) | (1u << 11) | (1u << 12));
         if (Vehicle is { } vehicle) // Amedo 2026-09-29
         {
@@ -375,7 +405,7 @@ public sealed partial class CharacterController
         Limbs.Accumulated = Vector3.Zero; // Amedo 2026-09-27
         MotionFlagsHigh &= ~(ForwardOverride | SideOverride | VerticalOverride | AccelOverride);
         var v = Velocity; // Amedo
-        if (3600f < v.X * v.X + v.Y * v.Y + v.Z * v.Z) Velocity = v * GameMath.InverseLength(v) * 60f;
+        if (3600f < GameMath.LengthSquared_18AE00(v)) Velocity = GameMath.Ps2Mul(GameMath.Ps2Mul(v, GameMath.InverseLength(v)), 60f); // 2026-12-14
         CheckTriggers_131320?.Invoke(); // Amedo
     }
 
@@ -412,7 +442,8 @@ public sealed partial class CharacterController
             up = 13f;
             down = 3f;
         }
-        Triangles2B0.Refresh(_world, new Vector3(p.X - side, p.Y - down, p.Z - side), new Vector3(p.X + side, p.Y + up, p.Z + side));
+        Triangles2B0.Refresh(_world, new Vector3(GameMath.Ps2Sub(p.X, side), GameMath.Ps2Sub(p.Y, down), GameMath.Ps2Sub(p.Z, side)),
+                             new Vector3(GameMath.Ps2Add(p.X, side), GameMath.Ps2Add(p.Y, up), GameMath.Ps2Add(p.Z, side))); // 2026-12-14
     }
 
     public Func<Vector3, float, float, bool>? ParticleHit; // Amedo
@@ -434,17 +465,17 @@ public sealed partial class CharacterController
         if (Vehicle is { } vehicle) vehicle.SplashSphere_160278(out position, out radius);
         else SplashPoint_13F4C0(out position, out radius);
         if (ParticleHit?.Invoke(position, radius, 1f) != true) return;
-        Damage(Position, 8, 1, Self);
+        Damage(SyncedPoint(), 8, 1, Self); // 2026-12-14
     }
 
     // Amedo 2026-09-28
     private void GroundPoint_134DB8()
     {
-        var p = Position + new Vector3(0f, CenterOffset, 0f);
-        p.Y += 0.25f;
+        var p = Center_13F8C8(); // 2026-12-14
+        p.Y = GameMath.Ps2Add(p.Y, 0.25f); // 2026-12-14
         var ray = new Vector4(0f, -8f, 0f, 1f); // 2026-12-07
         bool hit = CollisionWorld.LineOfSight_280958(_world, ChunkCells?.Invoke(), new Vector4(p, 1f), ref ray, 0x10, StartQuery?.Invoke(0x40, 1, 0x10, true), 0x15B010); // 2026-12-07
-        GroundPoint = new Vector3(p.X + ray.X, p.Y + ray.Y + 0.02f, p.Z + ray.Z);
+        GroundPoint = new Vector3(GameMath.Ps2Add(p.X, ray.X), GameMath.Ps2Add(GameMath.Ps2Add(p.Y, ray.Y), 0.02f), GameMath.Ps2Add(p.Z, ray.Z)); // 2026-12-14
         State70 = (State70 & ~0x1000UL) | (hit ? 0x1000UL : 0UL);
     }
 
@@ -493,6 +524,20 @@ public sealed partial class CharacterController
         SetHigh(5, gun.State != 0);
     }
 
+    // 2026-12-14
+    private void WalkIntent(int frameTicks)
+    {
+        if (!HasAir) // Amedo
+        {
+            MotionFlagsHigh &= ~((1u << 10) | (1u << 11) | (1u << 12));
+            return;
+        }
+        Locomotion.Update(Ticks, frameTicks);
+        MotionFlagsHigh = (MotionFlagsHigh & ~((1u << 10) | (1u << 11) | (1u << 12)))
+                        | (Locomotion.Phase == 4 ? 1u << 10 : 0u) | (Locomotion.Phase == 5 ? 1u << 11 : 0u)
+                        | (Locomotion.RightMinusLeftHeld ? 1u << 12 : 0u);
+    }
+
     private void JumpIntent(int frameTicks)
     {
         if (!HasJump) // Amedo
@@ -527,7 +572,7 @@ public sealed partial class CharacterController
             return;
         }
         int state = MotionState;
-        float len = MathF.Sqrt(MoveZ * MoveZ + MoveX * MoveX);
+        float len = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Mul(MoveZ, MoveZ), GameMath.Ps2Mul(MoveX, MoveX))); // 2026-12-14
         Crouch.Update(Circle, len, MoveTurn, Ticks, frameTicks);
         int phase = Crouch.Phase;
         int s = phase is 5 or 6 ? (state == 3 ? 8 : state) : (state == 8 ? 3 : state);
@@ -546,7 +591,7 @@ public sealed partial class CharacterController
             return;
         }
         int state = MotionState;
-        Spin.Update(Gun is not null ? Circle : Square, MathF.Sqrt(MoveZ * MoveZ + MoveX * MoveX), Ticks); // Amedo
+        Spin.Update(Gun is not null ? Circle : Square, GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Mul(MoveZ, MoveZ), GameMath.Ps2Mul(MoveX, MoveX))), Ticks); // 2026-12-14
         int p = Spin.Phase;
         MotionState = p is 1 or 2 ? (state == 3 ? 6 : state) : (state == 6 ? 3 : state);
     }
@@ -598,52 +643,58 @@ public sealed partial class CharacterController
     }
 
     // 2026-12-08
-    internal bool ChangeHeight_1354C8(float change)
+    internal void ChangeHeight_1354C8(float change)
     {
         const float Still = 5e-05f;
         float height = GameMath.Ps2Add(CenterOffset, change);
         float drop = GameMath.Ps2Sub(CenterOffset, height);
-        bool moved = !(MathF.Abs(drop) <= Still);
-        if (moved)
+        if (PlaceOf?.Invoke() is { } place) // Amedo 2026-12-14
+        {
+            if (place.MoveBy(new Vector4(0f, drop, 0f, 0f))) PlaceMoved?.Invoke(); // 2026-12-14
+        }
+        else if (!(MathF.Abs(drop) <= Still))
         {
             var position = Position;
             SetPosition(new Vector3(GameMath.Ps2Add(position.X, 0f), GameMath.Ps2Add(position.Y, drop), GameMath.Ps2Add(position.Z, 0f)));
         }
         CenterOffset = height;
-        return moved;
     }
 
     private void Integrate(float dt)
     {
-        var m = _getMatrix();
+        var m = PlaceMatrix(); // 2026-12-13
         var right = new Vector3(m.M11, m.M12, m.M13);
         var forward = new Vector3(m.M31, m.M32, m.M33);
-        int turn = (MotionFlagsHigh & TurnOverride) != 0 ? (int)(TurnRate * dt) : 0;
+        int turn = (MotionFlagsHigh & TurnOverride) != 0 ? GameMath.Trunc(GameMath.Ps2Mul(TurnRate, dt)) : 0; // 2026-12-13
         bool slow = true;
         var fwd = Vector3.Zero;
         var side = Vector3.Zero;
         if ((MotionFlagsHigh & ForwardOverride) != 0)
         {
-            fwd = forward * Forward;
+            fwd = GameMath.Ps2Mul(forward, Forward); // 2026-12-13
             slow &= MathF.Abs(Forward) <= 1f;
         }
         if ((MotionFlagsHigh & SideOverride) != 0)
         {
-            side = right * Side;
+            side = GameMath.Ps2Mul(right, Side); // 2026-12-13
             slow &= MathF.Abs(Side) <= 1f;
         }
-        Accelerate(fwd + side, dt);
+        Accelerate(GameMath.Ps2Add(fwd, side), dt); // 2026-12-13
         if ((MotionFlagsHigh & VerticalOverride) != 0) MeasureVelocity_12E3B8(_groundedAtFrame, Vertical, dt); // Amedo
-        PrevCenter_280 = Position + new Vector3(0f, CenterOffset, 0f); // Amedo
+        PrevCenter_280 = Center_13F8C8(); // 2026-12-13
         ApplyGravity(dt);
-        var disp = Velocity * dt;
+        var disp = GameMath.Ps2Mul(Velocity, dt); // 2026-12-13
         int mode = ShapeClass();
-        if (IsLinkFollower && Link is { } link) FollowerPlace_1302F8(link, dt); // Amedo 2026-10-05
+        if ((MotionFlagsHigh & LeaderBit) != 0) // 2026-12-14
+        {
+            turn = GameMath.Trunc(GameMath.Ps2Mul(turn, 0.65f)); // 2026-12-13
+            MoveBy_12FD98(dt, GameMath.Ps2Mul(turn, AngleToRadians), disp, mode); // 2026-12-13
+        }
+        else if (IsLinkFollower && Link is { } link) FollowerPlace_1302F8(link, dt); // Amedo 2026-10-05
         else
         {
-            if ((MotionFlagsHigh & LeaderBit) != 0) turn = (int)(turn * 0.65f); // Amedo 2026-10-30
-            float turnOut = MoveBy_12FD98(dt, turn * AngleToRadians, disp, mode); // 2026-12-08
-            if ((MotionFlagsHigh & LeaderBit) == 0 && (MotionFlagsHigh & (1u << 4)) == 0) Rotate(turnOut); // Amedo 2026-10-05
+            float turnOut = MoveBy_12FD98(dt, GameMath.Ps2Mul(turn, AngleToRadians), disp, mode); // 2026-12-13
+            if ((MotionFlagsHigh & (1u << 4)) == 0) Rotate(turnOut); // Amedo 2026-10-05
         }
         MotionFlags = (MotionFlags & ~Moving) | (slow ? 0 : Moving);
     }
@@ -653,13 +704,14 @@ public sealed partial class CharacterController
     {
         if (groundedIn)
         {
-            var d = Position + new Vector3(0f, CenterOffset, 0f) - PrevCenter_280;
-            float inv = 1f / dt;
-            Velocity.X = d.X * inv;
-            Velocity.Z = d.Z * inv;
+            var d = GameMath.Ps2Sub(Center_13F8C8(), PrevCenter_280); // 2026-12-13
+            float inv = GameMath.Ps2Div(1f, dt); // 2026-12-13
+            Velocity.X = GameMath.Ps2Mul(d.X, inv); // 2026-12-13
+            Velocity.Z = GameMath.Ps2Mul(d.Z, inv); // 2026-12-13
+            if (StandingOn is { } support && (State70 & 0xF00) == 0x300) MotionVelocityOf?.Invoke(support); // 2026-12-14
             BaseVertical = 0f;
         }
-        Velocity.Y = BaseVertical + vertical;
+        Velocity.Y = GameMath.Ps2Add(BaseVertical, vertical); // 2026-12-13
     }
 
     private int ShapeClass() => MotionState switch
@@ -674,8 +726,16 @@ public sealed partial class CharacterController
 
     private void Rotate(float radians)
     {
-        int angle = (int)(radians * 10430.378f);
+        int angle = GameMath.FromValue_11BFA0(radians, 0); // 2026-12-13
         if (angle == 0) return;
+        if (PlaceOf?.Invoke() is { } place) // Amedo 2026-12-13
+        {
+            place.SyncRotation(); // 2026-12-13
+            place.MarkTurned(); // 2026-12-13
+            place.Rotation = PlaceTransform.AsVector(GameMath.Mul_18D558(GameMath.RotationY_18D620(angle), PlaceTransform.AsQuaternion(place.Rotation))); // 2026-12-13
+            PlaceMoved?.Invoke(); // 2026-12-13
+            return;
+        }
         var m = _getMatrix();
         var pos = m.Translation;
         m.Translation = Vector3.Zero;
@@ -712,27 +772,29 @@ public sealed partial class CharacterController
             Velocity.Y = -0.01f;
             return;
         }
-        float a = LastSurface is { } last ? last.Grip * 40f + 10f : 10f;
-        float speed = GameMath.Length(Velocity);
+        // 2026-12-13
+        float a = LastSurface is { } last ? GameMath.Ps2Add(GameMath.Ps2Mul(last.Grip, 40f), 10f) : 10f;
+        float speed = GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(Velocity));
         if (30f < speed)
         {
-            float cap = 1500f / speed;
+            float cap = GameMath.Ps2Div(1500f, speed);
             if (cap < a) a = cap;
         }
         if (!HasAir) a = 0f; // Amedo
         else if (Locomotion.Phase == 9) a = Far;
-        else if ((MotionFlagsHigh & AccelOverride) != 0) a *= AccelScale;
-        float maxDelta = dt * a;
-        var d = new Vector3(target.X - Velocity.X, 0f, target.Z - Velocity.Z);
-        if (maxDelta * maxDelta < d.X * d.X + d.Z * d.Z) d = d * GameMath.InverseLength(d) * maxDelta;
-        Velocity.X += d.X;
-        Velocity.Z += d.Z;
+        else if ((MotionFlagsHigh & AccelOverride) != 0) a = GameMath.Ps2Mul(a, AccelScale);
+        float maxDelta = GameMath.Ps2Mul(dt, a);
+        var d = new Vector3(GameMath.Ps2Sub(target.X, Velocity.X), 0f, GameMath.Ps2Sub(target.Z, Velocity.Z));
+        if (GameMath.Ps2Mul(maxDelta, maxDelta) < GameMath.Ps2Add(GameMath.Ps2Mul(d.X, d.X), GameMath.Ps2Mul(d.Z, d.Z)))
+            d = GameMath.Ps2Mul(GameMath.Ps2Mul(d, GameMath.InverseLength(d)), maxDelta);
+        Velocity.X = GameMath.Ps2Add(Velocity.X, d.X);
+        Velocity.Z = GameMath.Ps2Add(Velocity.Z, d.Z);
     }
 
     private void ApplyGravity(float dt)
     {
         if ((MotionFlags & Grounded) != 0 || (MotionFlags & GravityOn) == 0) return;
-        Velocity.Y += -1f * (Gravity * dt);
+        Velocity.Y = GameMath.Ps2Add(Velocity.Y, GameMath.Ps2Mul(-1f, GameMath.Ps2Mul(Gravity, dt))); // 2026-12-13
     }
 
     // 2026-12-08
@@ -989,7 +1051,8 @@ public sealed partial class CharacterController
     {
         CrushCounter_CC += (MotionFlagsHigh & ((1u << 21) | (1u << 22))) != 0 ? 2 : 4;
         if (CrushCounter_CC < 8 || Invincible) return;
-        Damage(_getMatrix().Translation, 0xC00, 100, Self);
+        var m = PlaceMatrix(); // 2026-12-14
+        Damage(new Vector4(m.M41, m.M42, m.M43, m.M44), 0xC00, 100, Self); // 2026-12-14
     }
 
     // 2026-12-08
@@ -1061,9 +1124,9 @@ public sealed partial class CharacterController
     // Amedo
     internal void SweepRay_14E590(Vector3 dir, float push)
     {
-        var from = Position;
-        from.Y += 0.965345f;
-        var to = from + dir;
+        var from = Center_13F8C8(); // 2026-12-14
+        from.Y = GameMath.Ps2Add(from.Y, 0.965345f); // 2026-12-14
+        var to = GameMath.Ps2Add(from, dir); // 2026-12-14
         var ground = new CollisionWorld.CastOut { WantPoint = true }; // 2026-12-07
         if (CollisionWorld.GetCollisionCheck_281ED8(_world, new Vector4(from, 1f), new Vector4(to, 1f), 0x10, ref ground)) // 2026-12-07
             SweepPush_14E590(new Vector3(ground.Point.X, ground.Point.Y, ground.Point.Z), to, dir, push); // 2026-12-07
@@ -1079,10 +1142,9 @@ public sealed partial class CharacterController
     // Amedo
     private void SweepPush_14E590(in Vector3 hit, in Vector3 end, in Vector3 dir, float push)
     {
-        float dx = hit.X - end.X, dy = hit.Y - end.Y, dz = hit.Z - end.Z;
-        float d = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
-        float k = d < 0.3f ? push * 0.3f : push * d;
-        Limbs.Accumulated += new Vector3(dir.X * k, dir.Y * k, dir.Z * k);
+        float d = GameMath.Ps2Distance(hit, end); // 2026-12-14
+        float k = d < 0.3f ? GameMath.Ps2Mul(push, 0.3f) : GameMath.Ps2Mul(push, d); // 2026-12-14
+        Limbs.Accumulated = GameMath.Ps2Add(Limbs.Accumulated, GameMath.Ps2Mul(dir, k)); // 2026-12-14
     }
 
     // Amedo 2026-09-27
@@ -1209,7 +1271,7 @@ public sealed partial class CharacterController
             SnapToGround_13D428(); // Amedo
             return;
         }
-        float down = Velocity.X * 0f + Velocity.Y * -1f + Velocity.Z * 0f;
+        float down = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(Velocity.X, 0f), GameMath.Ps2Mul(Velocity.Y, -1f)), GameMath.Ps2Mul(Velocity.Z, 0f)); // 2026-12-14
         if (FallSpeed < down) StartFall(true);
     }
 
@@ -1225,14 +1287,23 @@ public sealed partial class CharacterController
     // Amedo 2026-09-27
     public void Launch(Vector3 velocity, bool relative, float gravity, int slot, Matrix4x4? sourceNode = null) // Amedo
     {
-        var m = _getMatrix();
-        var v = relative ? Vector3.TransformNormal(velocity, m) : velocity;
+        var m = PlaceMatrix(); // 2026-12-14
+        var v = velocity;
+        if (relative) // 2026-12-14
+        {
+            var turned = GameMath.Rotate3_18E4B8(m, new Vector4(velocity, 0f));
+            v = new Vector3(turned.X, turned.Y, turned.Z);
+        }
         var up = new Vector3(m.M21, m.M22, m.M23);
-        float vertical = GameMath.Dot(v, up);
-        Jump.RequestLaunch(slot, vertical, gravity);
-        var h = v - up * vertical;
-        if (MathF.Abs(h.X) <= 0.005f && MathF.Abs(h.Y) <= 0.005f && MathF.Abs(h.Z) <= 0.005f) Velocity = Vector3.Zero;
-        else Locomotion.ForceVector(h, h, 0); // Amedo 2026-09-28
+        float vertical = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(v.X, up.X), GameMath.Ps2Mul(v.Y, up.Y)), GameMath.Ps2Mul(v.Z, up.Z)); // 2026-12-14
+        if (HasJump) Jump.RequestLaunch(slot, vertical, gravity); // 2026-12-14
+        if (HasAir) // 2026-12-14
+        {
+            var h = GameMath.Ps2Sub(v, GameMath.Ps2Mul(up, vertical));
+            if (MathF.Abs(h.X) <= 0.005f && MathF.Abs(h.Y) <= 0.005f && MathF.Abs(h.Z) <= 0.005f)
+                Velocity = new Vector3(GameMath.DefaultBoxMin_3234D0.X, GameMath.DefaultBoxMin_3234D0.Y, GameMath.DefaultBoxMin_3234D0.Z);
+            else Locomotion.ForceVector(h, h, 0); // Amedo 2026-09-28
+        }
         Vehicle?.Push_160168(velocity, relative ? sourceNode ?? m : null); // Amedo
     }
 
@@ -1243,19 +1314,18 @@ public sealed partial class CharacterController
         GroundPoint = new Vector3(ground.X, ground.Y, ground.Z); // 2026-12-10
         var fall = GameMath.TransformVectorThroughLink_1E9A60(new Vector4(FallStart, 1f), obj, true); // 2026-12-10
         FallStart = new Vector3(fall.X, fall.Y, fall.Z); // 2026-12-10
-        Override1A0 = Vector3.TransformNormal(Override1A0, obj); // Amedo 2026-11-19
+        Override1A0 = GameMath.TransformVector3ThroughLink_1E9A60(Override1A0, 0f, obj, false); // 2026-12-14
         Limbs.Anim?.MoveExitPointsThroughLink_295778(obj); // 2026-12-10
         PrevCenter_280 = Vector3.Transform(PrevCenter_280, obj); // Amedo 2026-11-14
         if (Link is { IsLeader: false } own) // Amedo 2026-10-05
         {
-            own.Target1F0 = Vector3.Transform(own.Target1F0, obj);
-            var v200 = Vector3.TransformNormal(new Vector3(own.Vec200.X, own.Vec200.Y, own.Vec200.Z), obj);
-            own.Vec200 = new Vector4(v200, own.Vec200.W);
+            own.Target1F0 = GameMath.TransformVector3ThroughLink_1E9A60(own.Target1F0, 1f, obj, true); // 2026-12-14
+            own.Vec200 = GameMath.TransformVectorThroughLink_1E9A60(own.Vec200, obj, false); // 2026-12-14
         }
-        else if (Link is { } lead) lead.Partner1B0 *= obj; // Amedo 2026-10-05
+        else if (Link is { } lead) lead.Partner1B0 = GameMath.TransformThroughLink_1E99A8(lead.Partner1B0, obj, true); // 2026-12-14
         Vehicle?.Transfer(obj); // Amedo 2026-09-29
         Bones.Transfer_15F500(obj);
-        Velocity = Vector3.TransformNormal(Velocity, obj); // Amedo 2026-10-05
+        Velocity = GameMath.TransformVector3ThroughLink_1E9A60(Velocity, 0f, obj, false); // 2026-12-14
     }
 
     // Amedo
@@ -1286,7 +1356,7 @@ public sealed partial class CharacterController
     private void LandingCheck()
     {
         bool allowed = (State70 & 0x2000) == 0;
-        float h = FallStart.Y - Position.Y;
+        float h = GameMath.Ps2Sub(FallStart.Y, SyncedPosition().Y); // 2026-12-14
         if (allowed)
         {
             if ((MotionFlagsHigh & (1u << 13)) != 0)
@@ -1325,8 +1395,38 @@ public sealed partial class CharacterController
 
     public bool AutomaticInput; // Amedo 2026-09-28
     public Func<Vector3>? AutoDisplacement; // Amedo 2026-09-29
-    public Func<Vector3?>? LookTarget; // Amedo 2026-10-02
+    public Func<Vector4?>? LookTarget; // Amedo 2026-12-14
     public Func<bool>? MotionPaused;
+
+    // 2026-12-14
+    public static readonly ButtonBindings Controls_165060 = CharacterControls_165060();
+
+    // 2026-12-14
+    private static ButtonBindings ControlsHandler_165138(int axes, int actions)
+    {
+        var b = new ButtonBindings(axes, actions);
+        b.SetDigitalBind_2B3B00(0, 5);
+        b.SetDigitalBind_2B3B00(1, 7);
+        b.SetDigitalBind_2B3B00(2, 6);
+        b.SetDigitalBind_2B3B00(3, 16);
+        b.SetDigitalBind_2B3B00(3, 17);
+        b.SetDigitalBind_2B3B00(4, 19);
+        b.SetDigitalBind_2B3B00(4, 20);
+        b.SetDigitalBind_2B3B00(5, 17);
+        b.SetDigitalBind_2B3B00(6, 22);
+        return b;
+    }
+
+    // 2026-12-14
+    private static ButtonBindings CharacterControls_165060()
+    {
+        var b = ControlsHandler_165138(2, 7);
+        b.AddAxis_2B3B58(0.3f, 0, 0);
+        b.AddAxis_2B3B58(0.3f, 0, 4);
+        b.AddAxis_2B3B58(0.3f, 1, 1);
+        b.AddAxis_2B3B58(0.3f, 1, 5);
+        return b;
+    }
 
     public void ApplyInput(float dt = 0f)
     {
@@ -1339,24 +1439,40 @@ public sealed partial class CharacterController
         if (Binding is { } binding) // Amedo 2026-09-29
         {
             VehicleInput_1623E8(pad, binding);
+            ReadButtons_163300(pad); // 2026-12-14
             return;
         }
-        float x = pad.BoundAxis(0), y = pad.BoundAxis(1);
+        if (ControlsLocked?.Invoke() == true) return; // 2026-12-14
+        float x = Controls_165060.AxisValue_2B32C0(pad, 0), y = Controls_165060.AxisValue_2B32C0(pad, 1); // 2026-12-14
         if (MathF.Abs(x) <= 5e-5f && MathF.Abs(y) <= 5e-5f) Move = Vector3.Zero;
         else
         {
-            var m = _getMatrix();
-            float len = MathF.Sqrt(x * x + 0f * 0f + y * y);
-            var t = (CameraRight * x + CameraUp * 0f + CameraForward * y) * (1f / len);
+            var m = PlaceMatrix(); // 2026-12-14
+            var stick = new Vector3(x, 0f, y); // 2026-12-14
+            float len = GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(stick)); // 2026-12-14
+            var camera = new Matrix4x4(CameraRight.X, CameraRight.Y, CameraRight.Z, 0f, CameraUp.X, CameraUp.Y, CameraUp.Z, 0f,
+                                       CameraForward.X, CameraForward.Y, CameraForward.Z, 0f, 0f, 0f, 0f, 1f); // 2026-12-14
+            var r = GameMath.Rotate3_18E4B8(camera, new Vector4(stick, 1f)); // 2026-12-14
+            float inv = GameMath.Ps2Div(1f, len); // 2026-12-14
+            var t = new Vector3(GameMath.Ps2Mul(r.X, inv), GameMath.Ps2Mul(r.Y, inv), GameMath.Ps2Mul(r.Z, inv)); // 2026-12-14
             var n1 = new Vector3(m.M21, m.M22, m.M23);
-            var w = Vector3.Cross(n1, t);
-            var dir = Vector3.Cross(w, n1) * len;
-            MoveFromDirection(dir, len, m);
+            var dir = GameMath.Ps2Mul(GameMath.Ps2Cross(GameMath.Ps2Cross(n1, t), n1), len); // 2026-12-14
+            MoveFromDirection_162E38(dir, len); // 2026-12-14
         }
-        Cross = (InputDisabled & 0x8) == 0 ? pad.BoundButton(0) : 0f;
-        Square = (InputDisabled & 0x10) == 0 ? pad.BoundButton(1) : 0f;
-        Circle = (InputDisabled & 0x20) == 0 ? pad.BoundButton(2) : 0f;
-        RightMinusLeft = (InputDisabled & 0x40) == 0 ? pad.BoundButton(4) - pad.BoundButton(3) : 0f;
+        ReadButtons_163300(pad); // 2026-12-14
+    }
+
+    // 2026-12-14
+    private void ReadButtons_163300(CharacterPad pad)
+    {
+        if (ControlsLocked?.Invoke() == true) return;
+        float cross = Controls_165060.Pressure_2B3128(pad, 0), circle = Controls_165060.Pressure_2B3128(pad, 2);
+        float square = Controls_165060.Pressure_2B3128(pad, 1), left = Controls_165060.Pressure_2B3128(pad, 3);
+        float turn = GameMath.Ps2Sub(Controls_165060.Pressure_2B3128(pad, 4), left);
+        Cross = (InputDisabled & 0x8) == 0 ? cross : 0f;
+        Square = (InputDisabled & 0x10) == 0 ? square : 0f;
+        Circle = (InputDisabled & 0x20) == 0 ? circle : 0f;
+        RightMinusLeft = (InputDisabled & 0x40) == 0 ? turn : 0f;
     }
 
     // Amedo 2026-09-29
@@ -1367,9 +1483,11 @@ public sealed partial class CharacterController
             Move = Vector3.Zero;
             return;
         }
-        var s = v * (1f / MaxSpeed_13FDA8());
-        float len = MathF.Sqrt(s.X * s.X + s.Y * s.Y + s.Z * s.Z);
-        MoveFromDirection(s * GameMath.InverseLength(s), len, _getMatrix());
+        float share = GameMath.Ps2Div(1f, MaxSpeed_13FDA8()); // 2026-12-14
+        var s = new Vector3(GameMath.Ps2Mul(v.X, share), GameMath.Ps2Mul(v.Y, share), GameMath.Ps2Mul(v.Z, share)); // 2026-12-14
+        float len = GameMath.Ps2Sqrt(GameMath.Ps2Dot(s, s)); // 2026-12-14
+        float inv = GameMath.InvLength_11C030(2.4999998e-09f, s.X, s.Y, s.Z); // 2026-12-14
+        MoveFromDirection_162E38(new Vector3(GameMath.Ps2Mul(s.X, inv), GameMath.Ps2Mul(s.Y, inv), GameMath.Ps2Mul(s.Z, inv)), len); // 2026-12-14
     }
 
     // Amedo 2026-09-29
@@ -1379,38 +1497,48 @@ public sealed partial class CharacterController
         return Locomotion.Speed_1602E0(); // Amedo 2026-11-19
     }
 
-    private void MoveFromDirection(Vector3 dir, float len, Matrix4x4 m)
+    // 2026-12-14
+    private void MoveFromDirection_162E38(Vector3 dir, float len)
     {
-        var up = new Vector3(m.M21, m.M22, m.M23);
-        var fwd = new Vector3(m.M31, m.M32, m.M33);
-        var d = dir * GameMath.InverseLength(dir);
-        var qDesired = FrameQuaternion(Vector3.Cross(up, d), up, d);
-        var f = fwd * GameMath.InverseLength(fwd);
-        var qCurrent = FrameQuaternion(Vector3.Cross(up, f), up, f);
-        float qLenSq = qCurrent.X * qCurrent.X + qCurrent.Y * qCurrent.Y + qCurrent.Z * qCurrent.Z + qCurrent.W * qCurrent.W;
-        float inv = 1.00000005e-20f < qLenSq ? 1f / MathF.Sqrt(qLenSq) : 0f; // Amedo
-        var qInverse = new Quaternion(-qCurrent.X * inv, -qCurrent.Y * inv, -qCurrent.Z * inv, qCurrent.W * inv);
-        var delta = qDesired * qInverse;
-        var rot = m;
-        rot.Translation = Vector3.Zero;
-        var qNode = GameMath.MatrixToQuat_186900(rot); // Amedo
-        var turned = qNode * delta; // Amedo 2026-12-06
-        var moved = GameMath.RotateByQuat_186D98(ref turned, new Vector4(0f, 0f, len, 1f), false); // Amedo
+        var m = PlaceMatrix();
+        var delta = TurnToward_162A60(dir, new Vector3(m.M21, m.M22, m.M23), new Vector3(m.M31, m.M32, m.M33));
+        GameMath.RotateByQuat_186D98(ref delta, new Vector4(0f, 0f, len, 1f), false);
+        var turned = GameMath.Mul_18D558(GameMath.MatrixToQuat_186900(m), delta);
+        var moved = GameMath.RotateByQuat_186D98(ref turned, new Vector4(0f, 0f, len, 1f), false);
         var vec = new Vector3(moved.X, moved.Y, moved.Z);
-        float vecLen = MathF.Sqrt(vec.X * vec.X + vec.Y * vec.Y + vec.Z * vec.Z); // Amedo
+        GiveTurn_162CD0(ref delta, vec);
+        Move = vec;
+    }
+
+    // 2026-12-14
+    private static Quaternion TurnToward_162A60(Vector3 dir, Vector3 up, Vector3 fwd)
+    {
+        var d = GameMath.Ps2Mul(dir, GameMath.InverseLength(dir));
+        var desired = FrameQuaternion(GameMath.Ps2Cross(up, d), up, d);
+        var f = GameMath.Ps2Mul(fwd, GameMath.InverseLength(fwd));
+        var current = FrameQuaternion(GameMath.Ps2Cross(up, f), up, f);
+        float inv = GameMath.QuatInvLength_11C0B8(current, 0f, 1e-10f);
+        float neg = -inv;
+        var inverse = new Quaternion(GameMath.Ps2Mul(current.X, neg), GameMath.Ps2Mul(current.Y, neg), GameMath.Ps2Mul(current.Z, neg), GameMath.Ps2Mul(current.W, inv));
+        return GameMath.Mul_18D558(desired, inverse);
+    }
+
+    // 2026-12-14
+    private void GiveTurn_162CD0(ref Quaternion delta, Vector3 vec)
+    {
+        float len = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(vec.X, vec.X), GameMath.Ps2Mul(vec.Y, vec.Y)), GameMath.Ps2Mul(vec.Z, vec.Z)));
+        float z = vec.Z, x = vec.X;
         int angle = GameMath.AxisAngle_186B50(ref delta, out var axis);
         int signed = ((angle - 0x8000) & 0xFFFF) - 0x8000;
-        float turn = signed * AngleToRadians * (axis.Y < 0f ? -0.31830987f : 0.31830987f);
-        float z = vec.Z, xx = vec.X;
-        if (1f < vecLen)
+        float turn = GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.CvtSW(signed), AngleToRadians), axis.Y < 0f ? -0.31830987f : 0.31830987f);
+        if (1f < len)
         {
-            z = vec.Z / vecLen;
-            xx = vec.X / vecLen;
+            z = GameMath.Ps2Div(vec.Z, len);
+            x = GameMath.Ps2Div(vec.X, len);
         }
         MoveTurn = (InputDisabled & 1) == 0 ? turn : 0f;
         MoveZ = (InputDisabled & 2) == 0 ? z : 0f;
-        MoveX = (InputDisabled & 4) == 0 ? xx : 0f;
-        Move = vec;
+        MoveX = (InputDisabled & 4) == 0 ? x : 0f;
     }
 
     private static Quaternion FrameQuaternion(in Vector3 right, in Vector3 up, in Vector3 forward) =>

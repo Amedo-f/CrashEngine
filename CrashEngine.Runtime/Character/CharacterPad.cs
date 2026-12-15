@@ -1,3 +1,5 @@
+using CrashEngine.Core;
+
 namespace CrashEngine.Runtime.Character;
 
 // Amedo 2026-09-27
@@ -10,11 +12,6 @@ public sealed class CharacterPad
     public bool L3, R3, Start, Select;
     public uint Buttons_00, Previous_04; // Amedo
     public const int ButtonCount = 24;
-
-    private static readonly int[][] AxisSources = [[0, 4], [1, 5]];
-    private static readonly int[][] ButtonSources = [[5], [7], [6], [16, 17], [19, 20], [17], [22]];
-
-    public float DeadZone { get; set; } = 0.3f;
 
     public void Clear()
     {
@@ -46,15 +43,15 @@ public sealed class CharacterPad
         return (byte)(pos != 0 ? 127 + (pos + 1) / 2 : 127 - neg / 2);
     }
 
-    private float P(int i) => Pressure[i] * (1f / 255f);
+    private float P(int i) => GameMath.Ps2Mul(Pressure[i], 0.003921569f); // 2026-12-14
 
     // Amedo
     private static float StickButton(byte raw, bool negative)
     {
-        float f = (raw - 127.5f) * 0.007843138f;
+        float f = Stick(raw); // 2026-12-14
         if (negative) f = -f;
         if (0.75f < f) return 1f;
-        if (0.25f < f) return (f - 0.25f) + (f - 0.25f);
+        if (0.25f < f) return GameMath.Ps2Add(GameMath.Ps2Sub(f, 0.25f), GameMath.Ps2Sub(f, 0.25f)); // 2026-12-14
         return 0f;
     }
 
@@ -88,22 +85,25 @@ public sealed class CharacterPad
         _ => 0f,
     };
 
-    public float Axis(int i) => i switch
+    // 2026-12-14
+    public float GetPadAxis_2B1F50(int i) => i switch
     {
-        0 => (LeftX - 127.5f) * 0.007843138f,
-        1 => -((LeftY - 127.5f) * 0.007843138f),
-        2 => (RightX - 127.5f) * 0.007843138f,
-        3 => -((RightY - 127.5f) * 0.007843138f),
+        0 => Stick(LeftX),
+        1 => -Stick(LeftY),
+        2 => Stick(RightX),
+        3 => -Stick(RightY),
         4 => Dpad(Pressure[Right], Pressure[Left]),
         5 => Dpad(Pressure[Up], Pressure[Down]),
         _ => 0f,
     };
 
+    private static float Stick(byte raw) => GameMath.Ps2Mul(GameMath.Ps2Sub(raw, 127.5f), 0.007843138f); // 2026-12-14
+
     private static float Dpad(byte positive, byte negative)
     {
-        float p = positive * 0.003921569f, n = negative * 0.003921569f;
-        if (0f < p) return p <= 0.25f ? p + p + 0.5f : 1f;
-        if (0f < n) return n <= 0.25f ? -0.5f - (n + n) : -1f;
+        float p = GameMath.Ps2Mul(positive, 0.003921569f), n = GameMath.Ps2Mul(negative, 0.003921569f); // 2026-12-14
+        if (0f < p) return p <= 0.25f ? GameMath.Ps2Add(GameMath.Ps2Add(p, p), 0.5f) : 1f; // 2026-12-14
+        if (0f < n) return n <= 0.25f ? GameMath.Ps2Sub(-0.5f, GameMath.Ps2Add(n, n)) : -1f; // 2026-12-14
         return 0f;
     }
 
@@ -133,7 +133,7 @@ public sealed class CharacterPad
     private void StepRumble_2B2348(float dt, uint padFlags)
     {
         if ((RumbleWord_3C6B80 & 0x1F) == 0 || (padFlags & 0x100) != 0) return;
-        if (0f < RumbleTime_3C6B84) RumbleTime_3C6B84 -= dt;
+        if (0f < RumbleTime_3C6B84) RumbleTime_3C6B84 = GameMath.Ps2Sub(RumbleTime_3C6B84, dt); // 2026-12-14
         else RumbleWord_3C6B80 = (RumbleWord_3C6B80 & 0xFFFFFFE0u & 0xFFFFFFBFu & 0xFFFF807Fu) | 0x20u;
         uint w = RumbleWord_3C6B80;
         if (((w >> 5) & 1) == 0 || (padFlags & 0x200) == 0) return;
@@ -142,7 +142,7 @@ public sealed class CharacterPad
     }
 
     // Amedo
-    private void SetActuator_2B3998(bool small, byte large)
+    internal void SetActuator_2B3998(bool small, byte large)
     {
         SmallMotor_550 = small;
         LargeMotor_551 = large;
@@ -164,29 +164,5 @@ public sealed class CharacterPad
         if (!edge) return (Buttons_00 & bit) != 0;
         if ((Previous_04 & bit) != 0) return false;
         return (Buttons_00 & bit) != 0;
-    }
-
-    public float BoundAxis(int slot)
-    {
-        float dz = DeadZone, scale = 1f / (1f - dz);
-        float result = 0f;
-        foreach (int s in AxisSources[slot])
-        {
-            float v = Axis(s);
-            float r = v < 0f ? (v < -dz ? (v + dz) * scale : 0f) : (dz < v ? (v - dz) * scale : 0f);
-            if (MathF.Abs(r) <= 5e-5f) continue;
-            if (MathF.Abs(result) <= 5e-5f) result = r;
-        }
-        return result;
-    }
-
-    public float BoundButton(int slot)
-    {
-        foreach (int s in ButtonSources[slot])
-        {
-            float v = GetButtonPressure_2B19D0(s);
-            if (5e-5f < MathF.Abs(v)) return v;
-        }
-        return 0f;
     }
 }

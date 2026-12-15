@@ -124,7 +124,7 @@ public sealed partial class SceneSimulation
             home.AddChild(e);
         }
         agent.CanChangeChunk_23D060(target); // Amedo
-        agent.Chunk = target;
+        AgentLab.AgentLabWorld.MoveToChunk_1ED188(target, agent.Cell); // 2026-12-14
         agent.LeaveGlobal();
         SnapDisplay(e);
         if (agent.OwnCharacter is { } c && target.Collision is { } collision) c.CollisionWorld = collision;

@@ -6,11 +6,9 @@ namespace CrashEngine.Runtime.Character;
 // Amedo 2026-09-27
 public sealed class CharacterLocomotion
 {
-    private const float RadiansToAngle = 10430.378f;
-
     private readonly CharacterController _c;
 
-    public int Phase = 1;
+    public int Phase;
     public int Pending;
     public bool RightMinusLeftHeld;
     public int PhaseTime;
@@ -22,115 +20,128 @@ public sealed class CharacterLocomotion
     public float Speed;
     public int Turn;
 
-    public CharacterLocomotion(CharacterController c) => _c = c;
-
-    public int[] TurnRates { get; set; } = [0x10000, 0x20000, 0x20000];
-
-    // Amedo 2026-10-05
-    public void Stand_160470()
+    // 2026-12-14
+    public CharacterLocomotion(CharacterController c)
     {
-        Phase = 2;
-        Pending = 2;
+        _c = c;
+        Reset_160600();
     }
 
-    // Amedo 2026-10-05
+    // 2026-12-14
+    public void Stand_160470()
+    {
+        Pending = 2;
+        Phase = 2;
+        _c.MotionState = 3;
+    }
+
+    // 2026-12-14
     public void Reset_160600()
     {
-        Phase = 1;
         Pending = 0;
         RightMinusLeftHeld = false;
         ForcedVector = false;
         ForcedTimed = false;
+        Phase = 1;
         Speed = 0f;
+        LastStrafe = 0f;
         AirSpeed = 0f;
-        AirTurnRate = 0;
-        Move = Vector3.Zero;
-        Facing = Vector3.Zero;
+        var none = GameMath.DefaultBoxMin_3234D0;
+        Move = new Vector3(none.X, none.Y, none.Z);
+        Facing = new Vector3(none.X, none.Y, none.Z);
         Turn = 0;
-        ForcedCurrent = Vector3.Zero;
+        AirTurnRate = 0;
+        ForcedCurrent = new Vector3(none.X, none.Y, none.Z);
     }
 
     public bool Update(int ticks, int frameTicks)
     {
-        var move = new Vector3(_c.MoveZ, 0f, _c.MoveX);
-        float rl = SideStepAllowed() && _c.Crouch.Phase == 0 ? _c.RightMinusLeft : 0f, turnIn = _c.MoveTurn;
-        if ((_c.State70 & 0x4000) != 0)
-        {
-            move = Vector3.Zero;
-            rl = turnIn = 0f;
-        }
-        float len = GameMath.Length(move);
+        if ((_c.State70 & 0x4000) != 0) return Frame_14FE88(0f, 0f, ticks, frameTicks, Vector3.Zero); // 2026-12-14
+        float rl = Strafes_1606D0() && _c.Crouch.Phase == 0 ? _c.RightMinusLeft : 0f; // 2026-12-14
+        return Frame_14FE88(rl, _c.MoveTurn, ticks, frameTicks, new Vector3(_c.MoveZ, 0f, _c.MoveX)); // 2026-12-14
+    }
+
+    // 2026-12-14
+    public bool Frame_14FE88(float strafe, float turn, int time, int advance, Vector3 stick)
+    {
+        float size = GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(stick));
+        int next = 0;
         Move = _c.Move;
-        Facing = Vector3.Zero;
+        var none = GameMath.DefaultBoxMin_3234D0;
+        Facing = new Vector3(none.X, none.Y, none.Z);
         if (Pending != 0)
         {
             Phase = Pending;
+            PhaseTime = time;
             Pending = 0;
-            PhaseTime = ticks;
         }
-        int next = 0;
         switch (Phase)
         {
             case 1:
-                next = Select(len, rl, ticks);
+                next = NextState_14F070(size, strafe, time);
                 break;
             case 2:
-                Speed = AnalogSpeed_13FD18() ? len * Speed_1602E0() : 0f; // Amedo
-                TurnStep(turnIn, frameTicks, TurnRates[0]);
-                WriteOverrides(true);
-                next = Select(len, rl, ticks);
-                break;
             case 3:
-                Speed = AnalogSpeed_13FD18() ? len * Speed_1602E0() : 0f; // Amedo
-                TurnStep(turnIn, frameTicks, TurnRates[0]);
-                WriteOverrides(true);
-                next = Select(len, rl, ticks);
+                Speed = _c.Controlled_13FD18() ? GameMath.Ps2Mul(size, Speed_1602E0()) : 0f;
+                AskTurn_14F3C0(turn, advance, _c.IntParam(0));
+                AskMove_14F6B8(true);
+                next = NextState_14F070(size, strafe, time);
                 break;
             case 4:
-                Speed = AnalogSpeed_13FD18() ? len * Speed_1602E0() : _c.WalkSpeed; // Amedo 2026-10-05
-                TurnStep(turnIn, frameTicks, TurnRates[1]);
-                WriteOverrides(!(ticks - StandTime < 9000));
-                next = Select(len, rl, ticks);
+                Stride(size, turn, time, advance, 6, 1);
+                next = NextState_14F070(size, strafe, time);
                 break;
             case 5:
-                Speed = AnalogSpeed_13FD18() ? len * Speed_1602E0() : _c.RunSpeed; // Amedo 2026-10-05
-                TurnStep(turnIn, frameTicks, TurnRates[2]);
-                WriteOverrides(!(ticks - StandTime < 9000));
-                next = Select(len, rl, ticks);
-                break;
-            case 7:
-            {
-                bool slideJump = (_c.MotionFlagsHigh & ((1u << 3) | (1u << 7))) != 0;
-                Speed = AnalogSpeed_13FD18() ? len * Speed_1602E0() : slideJump ? AirSpeed : AirSpeed * len; // Amedo
-                TurnStep(turnIn, frameTicks, AirTurnRate);
-                WriteOverrides(slideJump);
-                next = Select(len, rl, ticks);
-                break;
-            }
-            case 8: // Amedo 2026-10-05
-                Speed = AnalogSpeed_13FD18() ? len * Speed_1602E0() : len * 4f;
-                TurnStep(turnIn, frameTicks, (int)(8f * RadiansToAngle));
-                WriteOverrides(false);
-                next = Select(len, rl, ticks);
+                Stride(size, turn, time, advance, 7, 2);
+                next = NextState_14F070(size, strafe, time);
                 break;
             case 6:
-                next = Strafe_14F808(rl, ticks, frameTicks); // Amedo
+                Strafe_14F808(strafe, time, advance, ref next);
                 break;
+            case 7:
+                if (_c.HasJump)
+                {
+                    bool straight = (_c.MotionFlagsHigh & ((1u << 3) | (1u << 7))) != 0;
+                    float air = AirSpeed;
+                    if (!straight) air = GameMath.Ps2Mul(air, size);
+                    Speed = _c.Controlled_13FD18() ? GameMath.Ps2Mul(size, Speed_1602E0()) : air;
+                    AskTurn_14F3C0(turn, advance, AirTurnRate);
+                    AskMove_14F6B8(straight);
+                }
+                next = NextState_14F070(size, strafe, time);
+                break;
+            case 8:
+            {
+                int rate = GameMath.FromValue_11BFA0(8f, 0);
+                float slam = GameMath.Ps2Mul(size, 4f);
+                Speed = _c.Controlled_13FD18() ? GameMath.Ps2Mul(size, Speed_1602E0()) : slam;
+                AskTurn_14F3C0(turn, advance, rate);
+                AskMove_14F6B8(false);
+                next = NextState_14F070(size, strafe, time);
+                break;
+            }
             case 9:
-                next = Forced(len, rl, ticks);
-                break;
-            default:
-                next = Select(len, rl, ticks);
+                Pushed_14FBA0(size, strafe, time, ref next);
                 break;
         }
-        RightMinusLeftHeld = !(MathF.Abs(rl) <= 5e-5f);
+        RightMinusLeftHeld = !(MathF.Abs(strafe) <= 5e-5f);
         if (next != 0) Pending = next & 0xF;
         return Phase is 4 or 5;
     }
 
-    private int Select(float len, float rl, int ticks)
+    // 2026-12-14
+    private void Stride(float size, float turn, int time, int advance, int speedProperty, int turnProperty)
     {
-        if (_c.MotionState == 9) return Phase != 8 ? 8 : 0;
+        float own = _c.Param(speedProperty);
+        Speed = _c.Controlled_13FD18() ? GameMath.Ps2Mul(size, Speed_1602E0()) : own;
+        AskTurn_14F3C0(turn, advance, _c.IntParam(turnProperty));
+        AskMove_14F6B8(!(time - StandTime < (int)GameMath.SecToTick));
+    }
+
+    // 2026-12-14
+    private int NextState_14F070(float stick, float strafe, int time)
+    {
+        if (_c.MotionState == 9) return Phase == 8 ? 0 : 8;
         if (!_c.IsGrounded)
         {
             if (Phase == 7)
@@ -138,83 +149,89 @@ public sealed class CharacterLocomotion
                 if ((_c.JumpRules & 0x20) != 0) AirTurnRate |= _c.Jump.AirTurnRate;
                 return 0;
             }
-            if (Phase == 9) return 7;
-            AirSpeed = _c.Jump.AirSpeed;
-            AirTurnRate = _c.Jump.AirTurnRate;
+            if (Phase != 9 && _c.HasJump)
+            {
+                AirSpeed = _c.Jump.AirSpeed;
+                AirTurnRate = _c.Jump.AirTurnRate;
+            }
             return 7;
         }
-        if ((_c.MotionFlagsHigh & 1u) != 0) return Phase != 1 ? 1 : 0;
-        if (!RightMinusLeftHeld && 5e-5f < MathF.Abs(rl) && SideStepAllowed())
+        if ((_c.MotionFlagsHigh & 1u) != 0) return Phase == 1 ? 0 : 1;
+        if (!RightMinusLeftHeld && !(MathF.Abs(strafe) <= 5e-5f) && Strafes_1606D0())
         {
             if (Phase == 6) return 0;
-            _c.Trigger(rl < 0f ? 0x10 : 0x11);
+            _c.Trigger(strafe < 0f ? 0x10 : 0x11);
             return 6;
         }
-        if (0.96f < len && 0f < _c.RunSpeed)
+        float run = _c.Param(7);
+        float walk = _c.Controlled_13FD18() ? 1e-4f : 0.3f;
+        if (0.96f < stick && 0f < run)
         {
             _c.Trigger(0xF);
             return 5;
         }
-        if ((AnalogSpeed_13FD18() ? 1e-4f : 0.3f) < len) // Amedo
+        if (walk < stick)
         {
             _c.Trigger(0xE);
             return 4;
         }
-        int angle = Move.X * Move.X + Move.Z * Move.Z < 5e-5f ? 0 : SignedAngle(Move, _c.ForwardAxis);
-        int abs = angle < 0 ? -angle : angle;
-        StandTime = ticks;
-        int threshold = GameMath.FromValue_11BFA0(5f, 1); // Amedo 2026-11-21
-        if (threshold < abs)
+        int angle = 0;
+        if (!(GameMath.Ps2Add(GameMath.Ps2Mul(Move.X, Move.X), GameMath.Ps2Mul(Move.Z, Move.Z)) < 5e-5f))
+            angle = GameMath.SignedAngleAboutY_18DDD0(new Vector4(Move, 1f), _c.PlaceForward());
+        int off = angle < 0 ? -angle : angle;
+        StandTime = time;
+        if (GameMath.FromValue_11BFA0(5f, 1) < off)
         {
             _c.Trigger(0xD);
             return 3;
-        }
-        if (Phase != 2)
-        {
-            _c.Trigger(0xC);
-            return 2;
-        }
-        return 0;
-    }
-
-    private bool SideStepAllowed() => 5e-5f < MathF.Abs(_c.Param(8));
-
-    public float LastStrafe; // Amedo
-
-    // Amedo
-    private int Strafe_14F808(float rl, int ticks, int frameTicks)
-    {
-        bool held = !(MathF.Abs(rl) <= 5e-5f);
-        var m = _c.GameMatrix;
-        int elapsed = ticks - PhaseTime;
-        if (held) LastStrafe = rl;
-        if (_c.StrafeTarget_124?.Invoke() is { } target)
-        {
-            var d = new Vector3(target.X - m.M41, 0f, target.Z - m.M43);
-            float inv = GameMath.InverseLength(d);
-            Facing = new Vector3(d.X * inv, d.Y * inv, d.Z * inv);
-        }
-        else Facing = new Vector3(m.M31, m.M32, m.M33);
-        var up = new Vector3(m.M21, m.M22, m.M23);
-        float k = -LastStrafe;
-        Move = new Vector3((Facing.Y * up.Z - Facing.Z * up.Y) * k, (Facing.Z * up.X - Facing.X * up.Z) * k, (Facing.X * up.Y - Facing.Y * up.X) * k);
-        Speed = AnalogSpeed_13FD18() ? Speed_1602E0() : _c.Param(8);
-        int kind = _c.IntParam(0);
-        TurnStep(LastStrafe, frameTicks, kind == 5 ? GameMath.FromValue_11BFA0(180f, 1) : 0); // Amedo 2026-11-21
-        WriteOverrides(false);
-        int hold = (int)((kind == 5 ? 0.25f : 0f) * 9000f);
-        if (held || elapsed < hold)
-        {
-            if (kind != 5 || elapsed < hold) return 0;
         }
         if (Phase == 2) return 0;
         _c.Trigger(0xC);
         return 2;
     }
 
+    // 2026-12-14
+    private bool Strafes_1606D0() => !(MathF.Abs(_c.Param(8)) <= 5e-5f);
 
-    // Amedo 2026-10-05
-    private bool AnalogSpeed_13FD18() => _c.Controlled_13FD18(); // Amedo
+    public float LastStrafe; // Amedo
+
+    // 2026-12-14
+    private void Strafe_14F808(float strafe, int time, int advance, ref int next)
+    {
+        bool held = !(MathF.Abs(strafe) <= 5e-5f);
+        var m = _c.PlaceMatrix();
+        var target = _c.StrafeTarget_124?.Invoke();
+        int elapsed = time - PhaseTime;
+        if (held) LastStrafe = strafe;
+        if (target is { } t)
+        {
+            var d = new Vector3(GameMath.Ps2Sub(t.X, m.M41), 0f, GameMath.Ps2Sub(t.Z, m.M43));
+            float inv = GameMath.InverseLength(d);
+            Facing = GameMath.Ps2Mul(d, inv);
+        }
+        else Facing = new Vector3(m.M31, m.M32, m.M33);
+        var up = new Vector3(m.M21, m.M22, m.M23);
+        Move = GameMath.Ps2Mul(GameMath.Ps2Cross(Facing, up), -LastStrafe);
+        float strafeSpeed = _c.Param(8);
+        Speed = _c.Controlled_13FD18() ? Speed_1602E0() : strafeSpeed;
+        int rate = GameMath.FromValue_11BFA0(_c.InstanceInt_2619D8?.Invoke(0) == 5 ? 180f : 0f, 1);
+        AskTurn_14F3C0(LastStrafe, advance, rate);
+        AskMove_14F6B8(false);
+        if ((!held && StrafeOver(elapsed)) || (_c.InstanceInt_2619D8?.Invoke(0) == 5 && StrafeOver(elapsed)))
+        {
+            int state = 0;
+            if (Phase != 2)
+            {
+                _c.Trigger(0xC);
+                state = 2;
+            }
+            next = state;
+        }
+    }
+
+    // 2026-12-14
+    private bool StrafeOver(int elapsed) =>
+        !(elapsed < GameMath.Trunc(GameMath.Ps2Mul(_c.InstanceInt_2619D8?.Invoke(0) == 5 ? 0.25f : 0f, GameMath.SecToTick)));
 
     // Amedo 2026-10-05
     internal float Speed_1602E0() => 0f < _c.Param(7) ? _c.Param(7) : _c.Param(6); // Amedo 2026-11-19
@@ -223,7 +240,8 @@ public sealed class CharacterLocomotion
     public int ForcedDuration;
     public float ForcedFrom, ForcedTo;
 
-    public void Force(float from, float to, int duration)
+    // 2026-12-14
+    public void PushAtSpeed_1604B0(float from, float to, int duration)
     {
         Pending = 9;
         ForcedVector = false; // Amedo 2026-09-28
@@ -259,112 +277,92 @@ public sealed class CharacterLocomotion
         ForcedDuration = duration;
     }
 
-    private int Forced(float len, float rl, int ticks)
+    // 2026-12-14
+    private void Pushed_14FBA0(float stick, float strafe, int time, ref int next)
     {
-        int next = 0;
-        int e = ticks - PhaseTime;
-        if (!ForcedTimed)
+        var m = _c.PlaceMatrix();
+        int elapsed = time - PhaseTime;
+        bool over;
+        if (ForcedTimed && elapsed < ForcedDuration)
         {
-            Speed = ForcedTo;
-            ForcedCurrent = ForcedToVector; // Amedo 2026-09-28
-            if ((_c.MotionFlagsHigh & (1u << 15)) == 0 && (0.3f < len || _c.IsGrounded)) next = Select(len, rl, ticks);
-        }
-        else if (ForcedDuration <= e)
-        {
-            Speed = ForcedTo;
-            ForcedCurrent = ForcedToVector;
-            next = Select(len, rl, ticks);
+            float perTick = AnimationPlayback.SecondsPerClockUnit;
+            float share = GameMath.Ps2Div(GameMath.Ps2Mul(GameMath.CvtSW(elapsed), perTick), GameMath.Ps2Mul(GameMath.CvtSW(ForcedDuration), perTick));
+            share = GameMath.Ps2Mul(share, share);
+            if (ForcedVector)
+                ForcedCurrent = GameMath.Ps2Add(ForcedFromVector, GameMath.Ps2Mul(GameMath.Ps2Sub(ForcedToVector, ForcedFromVector), share));
+            else Speed = GameMath.Ps2Add(GameMath.Ps2Mul(ForcedTo, share), GameMath.Ps2Mul(ForcedFrom, GameMath.Ps2Sub(1f, share)));
+            over = false;
         }
         else
         {
-            float f = e * (1f / 9000f) / (ForcedDuration * (1f / 9000f));
-            f *= f;
-            Speed = ForcedTo * f + ForcedFrom * (1f - f);
-            ForcedCurrent = ForcedFromVector + (ForcedToVector - ForcedFromVector) * f;
+            if (ForcedVector) ForcedCurrent = ForcedToVector;
+            else Speed = ForcedTo;
+            over = ForcedTimed || ((_c.MotionFlagsHigh & (1u << 15)) == 0 && (0.3f < stick || _c.IsGrounded));
         }
-        int angle = 0; // Amedo 2026-09-28
+        if (over) next = NextState_14F070(stick, strafe, time);
+        int angle = 0;
         if (ForcedVector)
         {
-            angle = SignedAngle(ForcedCurrent, _c.ForwardAxis);
+            angle = GameMath.SignedAngleAboutY_18DDD0(new Vector4(ForcedCurrent, 1f), new Vector4(m.M31, m.M32, m.M33, m.M34));
             Turn = 0;
-            Speed = GameMath.Length(ForcedCurrent);
+            Speed = GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(ForcedCurrent));
         }
         if (!_c.IsGrounded) AirSpeed = Speed;
-        var (cos, sin) = GameMath.CosSin_18B918(angle); // Amedo 2026-11-21
-        _c.SetOverride(CharacterController.ForwardOverride, ref _c.Forward, Speed * cos);
-        _c.SetOverride(CharacterController.SideOverride, ref _c.Side, Speed * -sin);
-        _c.SetTurn(Turn);
-        return next;
+        AskAlong(angle);
     }
 
-    private void TurnStep(float turnIn, int frameTicks, int rate)
+    // 2026-12-14
+    private void AskTurn_14F3C0(float turn, int advance, int rate)
     {
-        float dt = frameTicks * (1f / 9000f);
-        if (!(MathF.Abs(Facing.X) <= 5e-5f && MathF.Abs(Facing.Y) <= 5e-5f && MathF.Abs(Facing.Z) <= 5e-5f))
+        float seconds = GameMath.Ps2Mul(GameMath.CvtSW(advance), AnimationPlayback.SecondsPerClockUnit);
+        if (MathF.Abs(Facing.X) <= 5e-5f && MathF.Abs(Facing.Y) <= 5e-5f && MathF.Abs(Facing.Z) <= 5e-5f)
         {
-            Turn = SignedAngle(_c.ForwardAxis, Facing);
-        }
-        else
-        {
-            int a45 = GameMath.FromValue_11BFA0(45f, 1); // Amedo 2026-11-21
-            int a135 = GameMath.FromValue_11BFA0(135f, 1); // Amedo 2026-11-21
-            int maxStep = (int)(rate * dt);
-            int minStep = (int)(rate * -dt);
-            int want = GameMath.FromValue_11BFA0(turnIn * 180f, 1); // Amedo 2026-11-21
-            if (-a45 < want && want < a45)
+            int near = GameMath.FromValue_11BFA0(45f, 1);
+            int far = GameMath.FromValue_11BFA0(135f, 1);
+            int wanted = GameMath.FromValue_11BFA0(GameMath.Ps2Mul(turn, 180f), 1);
+            int most = GameMath.Trunc(GameMath.Ps2Mul(GameMath.CvtSW(rate), seconds));
+            int least = GameMath.Trunc(GameMath.Ps2Mul(GameMath.CvtSW(rate), -seconds));
+            if (-near < wanted && wanted < near)
             {
-                float r = (float)want / a45;
-                float k = r * r;
-                want = (int)(want * (k * 0.5f + (1f - k) * 0.05f));
+                float share = GameMath.Ps2Div(GameMath.CvtSW(wanted), GameMath.CvtSW(near));
+                float squared = GameMath.Ps2Mul(share, share);
+                float scale = GameMath.Ps2Add(GameMath.Ps2Mul(squared, 0.5f), GameMath.Ps2Mul(GameMath.Ps2Sub(1f, squared), 0.05f));
+                wanted = GameMath.Trunc(GameMath.Ps2Mul(GameMath.CvtSW(wanted), scale));
             }
-            else if (-a135 < want && want < a135)
+            else if (-far < wanted && wanted < far)
             {
-                float f = MathF.Abs((float)(want - a45) / (a135 - a45));
-                want = (int)(want * (f + (1f - f) * 0.5f));
+                float share = MathF.Abs(GameMath.Ps2Div(GameMath.CvtSW(wanted - near), GameMath.CvtSW(far - near)));
+                float scale = GameMath.Ps2Add(share, GameMath.Ps2Mul(GameMath.Ps2Sub(1f, share), 0.5f));
+                wanted = GameMath.Trunc(GameMath.Ps2Mul(GameMath.CvtSW(wanted), scale));
             }
-            Turn = maxStep < want ? maxStep : want < minStep ? minStep : want;
+            Turn = most < wanted ? most : wanted < least ? least : wanted;
         }
-        Turn = dt != 0f ? (int)(Turn / dt) : 0;
+        else Turn = GameMath.SignedAngleAboutY_18DDD0(_c.PlaceForward(), new Vector4(Facing, 1f));
+        Turn = GameMath.Trunc(GameMath.Ps2Div(GameMath.CvtSW(Turn), seconds));
     }
 
-    private void WriteOverrides(bool forwardOnly)
+    // 2026-12-14
+    private void AskMove_14F6B8(bool straight)
     {
-        float forward, side;
-        if (forwardOnly)
+        if (straight)
         {
-            forward = Speed;
-            side = 0f;
+            _c.SetOverride(CharacterController.ForwardOverride, ref _c.Forward, Speed);
+            _c.SetOverride(CharacterController.SideOverride, ref _c.Side, 0f);
+            _c.SetTurn(Turn);
+            return;
         }
-        else
-        {
-            int angle = Move.X * Move.X + Move.Z * Move.Z < 5e-5f ? 0 : SignedAngle(Move, _c.ForwardAxis);
-            var (cos, sin) = GameMath.CosSin_18B918(angle); // Amedo 2026-11-21
-            forward = Speed * cos;
-            side = Speed * -sin;
-        }
-        _c.SetOverride(CharacterController.ForwardOverride, ref _c.Forward, forward);
-        _c.SetOverride(CharacterController.SideOverride, ref _c.Side, side);
+        int angle = 0;
+        if (!(GameMath.Ps2Add(GameMath.Ps2Mul(Move.X, Move.X), GameMath.Ps2Mul(Move.Z, Move.Z)) < 5e-5f))
+            angle = GameMath.SignedAngleAboutY_18DDD0(new Vector4(Move, 1f), _c.PlaceForward());
+        AskAlong(angle);
+    }
+
+    // 2026-12-14
+    private void AskAlong(int angle)
+    {
+        var (cos, sin) = GameMath.CosSin_18B918(angle);
+        _c.SetOverride(CharacterController.ForwardOverride, ref _c.Forward, GameMath.Ps2Mul(Speed, cos));
+        _c.SetOverride(CharacterController.SideOverride, ref _c.Side, GameMath.Ps2Mul(Speed, -sin));
         _c.SetTurn(Turn);
-    }
-
-    public static int SignedAngle(Vector3 u, Vector3 v)
-    {
-        float uu = u.X * u.X + u.Y * u.Y + u.Z * u.Z;
-        float vv = v.X * v.X + v.Y * v.Y + v.Z * v.Z;
-        float n = MathF.Sqrt(uu * vv);
-        float inv = n == 0f ? n : 1f / n;
-        float c = (u.X * v.X + u.Y * v.Y + u.Z * v.Z) * inv;
-        float a = MathF.Abs(c);
-        float s = 1f - a;
-        if (s < 0f) s = 0f;
-        float acos = (((-0.0187293f * a + 0.074261f) * a - 0.2121144f) * a + 1.5707288f) * MathF.Sqrt(s);
-        if (c < 0f) acos = MathF.PI - acos;
-        int angle = (int)(acos * RadiansToAngle);
-        if (angle == 0 || angle == 0x8000) return angle;
-        var cross = new Vector3(u.Y * v.Z - u.Z * v.Y, u.Z * v.X - u.X * v.Z, u.X * v.Y - u.Y * v.X);
-        if (MathF.Abs(cross.X) <= 5e-5f && MathF.Abs(cross.Y) <= 5e-5f && MathF.Abs(cross.Z) <= 5e-5f)
-            return angle < 0x4000 ? 0 : (int)(MathF.PI * RadiansToAngle);
-        if (MathF.Abs(cross.Y) <= 5e-5f) return 0;
-        return (int)(angle * (cross.Y < 0f ? -1f : 1f));
     }
 }

@@ -89,29 +89,36 @@ public sealed partial class CharacterController
         {
             if (ReferenceEquals(owner, StandingOn) || BodyOf!(owner) is not { } body) continue;
             if ((body.Flags & 0x60) == 0 || !IsGrounded) continue;
-            var d = body.Position - Center_13F8C8();
+            // 2026-12-13
+            var d = GameMath.Ps2Sub(body.Position, Center_13F8C8());
+            var input = new Vector3(MoveX, 0f, MoveZ);
             var flat = new Vector3(d.X, 0f, d.Z);
-            flat *= GameMath.InverseLength(flat);
-            if (!(0.1f < MathF.Sqrt(MoveX * MoveX + MoveZ * MoveZ))) continue;
-            if (!(0.5f < GameMath.Dot(ForwardAxis, flat))) continue;
+            flat = GameMath.Ps2Mul(flat, GameMath.InverseLength(flat));
+            if (!(0.1f < GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(input)))) continue;
+            var m = PlaceMatrix();
+            if (!(0.5f < GameMath.Ps2Dot(new Vector3(m.M31, m.M32, m.M33), flat))) continue;
             Pushed = owner;
-            PushDistance = GameMath.Length(d);
+            PushDistance = GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(d));
             WakeBody?.Invoke(owner);
         }
     }
 
     private void Keep_133CE8()
     {
-        if (BodyOf!(Pushed!) is { } body && !(GameMath.Length(body.Velocity) < 0.2f && GameMath.Length(Velocity) < 0.2f) && IsGrounded)
+        // 2026-12-13
+        if (BodyOf!(Pushed!) is { } body
+            && !(GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(body.Velocity)) < 0.2f && GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(Velocity)) < 0.2f)
+            && IsGrounded)
         {
-            var d = body.Position - Center_13F8C8();
-            d *= GameMath.InverseLength(d);
-            if (0f < GameMath.Dot(d, ForwardAxis) && GameMath.Length(d) < 4f)
+            var d = GameMath.Ps2Sub(body.Position, Center_13F8C8());
+            d = GameMath.Ps2Mul(d, GameMath.InverseLength(d));
+            var m = PlaceMatrix();
+            if (0f < GameMath.Ps2Dot(d, new Vector3(m.M31, m.M32, m.M33)) && GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(d)) < 4f)
             {
                 var input = new Vector3(MoveX, 0f, MoveZ);
                 var flat = new Vector3(d.X, 0f, d.Z);
-                flat *= GameMath.InverseLength(flat);
-                if (GameMath.Length(input) < 0.2f || -0.35f < GameMath.Dot(input, flat)) return;
+                flat = GameMath.Ps2Mul(flat, GameMath.InverseLength(flat));
+                if (GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(input)) < 0.2f || -0.35f < GameMath.Ps2Dot(input, flat)) return;
             }
         }
         Pushed = null;
@@ -131,21 +138,24 @@ public sealed partial class CharacterController
             return;
         }
         float r = IsSphere(body) ? body.Radius : 0.5f;
-        var m = _getMatrix();
+        // 2026-12-13
+        var centre = Center_13F8C8();
+        var m = PlaceMatrix();
         var fwd = new Vector3(m.M31, m.M32, m.M33);
-        var target = Center_13F8C8() + fwd * ((MotionFlagsHigh & 1u) != 0 ? r + 1.15f : PushDistance);
-        var dv = target - body.Position;
-        if (1.3f < GameMath.Length(dv))
+        var target = GameMath.Ps2Add(centre, GameMath.Ps2Mul(fwd, (MotionFlagsHigh & 1u) != 0 ? GameMath.Ps2Add(r, 1.15f) : PushDistance));
+        var dv = GameMath.Ps2Sub(target, body.Position);
+        if (1.3f < GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(dv)))
         {
             Pushed = null;
             return;
         }
-        var f = dv * 350f - (body.Velocity - Velocity) * 90f;
-        float lateral = GameMath.Dot(dv, new Vector3(m.M11, m.M12, m.M13));
-        float along = GameMath.Dot(dv, fwd);
+        var f = GameMath.Ps2Sub(GameMath.Ps2Mul(dv, 350f), GameMath.Ps2Mul(GameMath.Ps2Sub(body.Velocity, Velocity), 90f));
+        float lateral = GameMath.Ps2Dot(dv, new Vector3(m.M11, m.M12, m.M13));
+        float along = GameMath.Ps2Dot(dv, fwd);
         f.Y = 0f;
-        if (80f < MathF.Sqrt(f.X * f.X + f.Z * f.Z)) f = f * GameMath.InverseLength(f) * 80f;
-        if (r < 0.6f) f *= r * 1.6666666f;
+        if (80f < GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Mul(f.X, f.X), GameMath.Ps2Mul(f.Z, f.Z))))
+            f = GameMath.Ps2Mul(GameMath.Ps2Mul(f, GameMath.InverseLength(f)), 80f);
+        if (r < 0.6f) f = GameMath.Ps2Mul(f, GameMath.Ps2Mul(r, 1.6666666f));
         body.AddForce_2918B0(f, Vector3.Zero);
         if (look) Bones.Look.Push_15EE38(lateral, along, r, true);
     }
@@ -153,13 +163,17 @@ public sealed partial class CharacterController
     private void SpinKick_133B18()
     {
         if (BodyOf!(Pushed!) is not { } body) return;
-        body.AngularMomentum += new Vector3(0f, -1f, 0f);
+        // 2026-12-13
+        body.AngularMomentum = GameMath.Ps2Add(body.AngularMomentum, new Vector3(0f, -1f, 0f));
         body.Flags |= RigidBody.MomentumDirty;
-        var fwd = ForwardAxis;
-        float k = GameMath.Dot(fwd, Velocity) * 0.6f + 15f;
-        var j = new Vector3(fwd.X * k, (fwd.Y + MathF.Sqrt(fwd.X * fwd.X + fwd.Z * fwd.Z) * 0.1f) * k, fwd.Z * k);
-        var p = Center_13F8C8() + new Vector3(0f, 0.8f, 0f);
-        body.ApplyImpulse_289CC0(j, Vector3.Transform(p, body.Inverse));
+        var m = PlaceMatrix();
+        var fwd = new Vector3(m.M31, m.M32, m.M33);
+        float k = GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Dot(fwd, Velocity), 0.6f), 15f);
+        float flat = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Mul(fwd.X, fwd.X), GameMath.Ps2Mul(fwd.Z, fwd.Z)));
+        var j = new Vector3(GameMath.Ps2Mul(fwd.X, k), GameMath.Ps2Mul(GameMath.Ps2Add(fwd.Y, GameMath.Ps2Mul(flat, 0.1f)), k), GameMath.Ps2Mul(fwd.Z, k));
+        var p = Center_13F8C8();
+        p.Y = GameMath.Ps2Add(p.Y, 0.8f);
+        body.ApplyImpulse_289CC0(j, GameMath.Transform3(body.Inverse, p));
         SpinKickCooldown = 0.8f;
     }
 

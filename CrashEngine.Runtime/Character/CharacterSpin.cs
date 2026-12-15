@@ -17,6 +17,13 @@ public sealed class CharacterSpin
 
     public CharacterSpin(CharacterController c) => _c = c;
 
+    // 2026-12-14
+    public void Reset_15FF48()
+    {
+        SweepAngle = 0;
+        Flags = 0x40;
+    }
+
     public int Phase => (int)(Flags & 0xF);
 
     public void Update(float button, float len, int now)
@@ -50,7 +57,7 @@ public sealed class CharacterSpin
                     else
                     {
                         _c.SetOverride(CharacterController.ForwardOverride, ref _c.Forward, 0f);
-                        _c.SetTurn(0);
+                        _c.SetTurn(GameMath.FromValue_11BFA0(0f, 0)); // 2026-12-14
                     }
                     if (Phase == 1) Sweep_14E590(1.4f, -0.8f); // Amedo
                     else Sweep_14E590(1f, -1.3f);
@@ -72,8 +79,9 @@ public sealed class CharacterSpin
         if (0x10000 < SweepAngle) SweepAngle -= 0x10000;
         for (int i = 0; i < 4; i++)
         {
-            float a = (SweepAngle + (int)(i * 1.5707964f * 10430.378f)) * GameMath.UnitToRad;
-            _c.SweepRay_14E590(new System.Numerics.Vector3(MathF.Cos(a) * reach, 0f, MathF.Sin(a) * reach), push);
+            int angle = SweepAngle + (int)GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.CvtSW(i), 1.5707964f), 10430.378f); // 2026-12-14
+            var (cos, sin) = GameMath.CosSin_18B918(angle); // 2026-12-14
+            _c.SweepRay_14E590(new System.Numerics.Vector3(GameMath.Ps2Mul(cos, reach), 0f, GameMath.Ps2Mul(sin, reach)), push); // 2026-12-14
         }
     }
 
@@ -83,7 +91,7 @@ public sealed class CharacterSpin
         var link = _c.Link; // Amedo 2026-10-05
         if (link is not null && (_c.MotionFlagsHigh & 2u) != 0) return 0;
         _c.Trigger(0x12);
-        Duration = GameMath.Trunc(_c.Param(10) * TickRate);
+        Duration = GameMath.Trunc(GameMath.Ps2Mul(_c.Param(10), TickRate)); // 2026-12-14
         if (link is null) return 2; // Amedo 2026-10-05
         link.Follower_15FE98()?.Trigger(0x12);
         return 1;
@@ -103,7 +111,7 @@ public sealed class CharacterSpin
             var cleared = follower?.Link ?? link;
             cleared.Flags &= 0xFFFFFF0FFFFFFFFFUL; // Amedo
         }
-        Duration = GameMath.Trunc(_c.Param(11) * TickRate);
+        Duration = GameMath.Trunc(GameMath.Ps2Mul(_c.Param(11), TickRate)); // 2026-12-14
         if (Duration == 0) return 0;
         _c.Trigger(0x13);
         return 3;

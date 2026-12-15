@@ -164,7 +164,7 @@ public sealed partial class SceneSimulation
             }
             sim.GameCamera = Camera.RuntimeGameCamera.Create(world, sim.PlayerCameraValues); // Amedo 2026-11-29
             Mark("camera"); // Amedo 2026-10-02
-            sim.UpdateChunkDraw_1ECB58(); // Amedo 2026-10-06
+            sim.UpdateChunkDraw_1ECB58(cells: false); // Amedo 2026-12-14
         }
         log?.Invoke($"[play] startup ms: {string.Join(", ", times)}; linked: {string.Join(",", chunkHost?.StartupChunks ?? [])}"); // Amedo 2026-10-02
         return sim;
@@ -286,7 +286,7 @@ public sealed partial class SceneSimulation
             if (agent.OwnCharacter is not null || ReferenceEquals(agent, World.Player)) continue; // Amedo 2026-11-09
             if (!agent.IsCharacterObject || agent.Chunk.Collision is not { } collision) continue;
             var npc = BindCharacter(agent, collision);
-            _log?.Invoke($"[character] {agent.Entity.Name}: controller (kind {npc.Bones.Kind}, run {npc.RunSpeed}, walk {npc.WalkSpeed}, hp {npc.HitPoints})");
+            _log?.Invoke($"[character] {agent.Entity.Name}: controller (kind {npc.Bones.Kind}, run {npc.Param(7)}, walk {npc.Param(6)}, hp {npc.HitPoints})"); // Amedo 2026-12-15
         }
     }
 
@@ -306,6 +306,7 @@ public sealed partial class SceneSimulation
         c.SetVideoModel_29E988 = () => world.SetVideoModelInstance_29E988((ushort)((agent.GameObject is { OGISlots.Count: > 0 } go ? go.OGISlots[0] : 0xFFFF) & 0x7FFF), agent); // Amedo
         c.CellOf = InstanceCell.Of; // Amedo 2026-12-08
         c.PlaceOf = () => agent.Place; // Amedo 2026-12-12
+        c.PlaceOfOwner = owner => owner switch { AgentLabAgent a => a.Place, DynamicSceneryInstance d => d.Place, _ => null }; // Amedo 2026-12-14
         c.PlaceMoved = agent.PlaceMoved; // Amedo 2026-12-12
         c.SolveLeftOut_139964 = into => // 2026-12-08
         {
@@ -331,15 +332,18 @@ public sealed partial class SceneSimulation
         c.Collect = owner => { if (owner is AgentLabAgent picked) picked.CollectBy(agent); }; // Amedo 2026-10-06
         c.TriggerFrom = (slot, o) => agent.TriggerEventSlot(slot, o is Character.CharacterController ? agent : o as AgentLabAgent);
         c.SetVisible = on => agent.SetRendered(on);
-        c.SpawnParticle = (pid, at) => world.Particles?.Spawn(pid, 1, true, at, agent.Chunk.DrawnNow); // 2026-12-03
-        c.AddDecal = (at, n, d, type, group, flags, key) => world.Particles?.AddDecal_1ADC18(at, n, d, type, group, flags, key); // Amedo 2026-09-30
+        c.TouchWater_22EDD8 = agent.TouchWater; // Amedo 2026-12-14
+        c.LeftWater_134 = agent.LeftWater_134; // Amedo 2026-12-14
         c.SkidMarks = (ring, on) => world.Particles?.SkidMarks_13FEB8(ring, on); // Amedo
-        c.PlaySound = (id, at, volume) => world.Sounds?.PlayAt(id, agent.SoundPlaceAt(at), volume, -1f, $"{agent.Entity.Name} surface (0x2248C8)"); // 2026-12-11
         c.Log = _log;
         c.AutoDisplacement = () => agent.CharacterDisplacement;
         c.MotionPaused = () => agent.CharacterPaused;
         c.SetCollidable = agent.SetCollidable; // Amedo 2026-09-29
         c.SetInstanceBox = agent.SetBoxOverride_1F0168;
+        c.ReleaseInstanceHull_1EFF28 = () => agent.Cell.Collision_10.ReleaseCollisionHull_1EFF28(); // 2026-12-14
+        c.ReleaseParts_23CF38 = agent.ReleaseParts_23CF38; // 2026-12-14
+        c.StopRunners_23E498 = agent.StopRunners_23E498; // 2026-12-14
+        c.MarkMoved_197048 = agent.MarkMoved_197048; // 2026-12-14
         c.InstanceHullBounds_1EB158 = agent.CellBox_1EB158; // 2026-12-03
         c.TriggerForced = slot => agent.TriggerEventSlot(slot, null, true);
         c.TriggerOnChannel = (slot, channel) => agent.TriggerEventSlot(slot, null, false, channel);
@@ -403,6 +407,7 @@ public sealed partial class SceneSimulation
         c.SnapInstanceToGround = agent.SnapInstanceToGround_13D428; // Amedo
         c.Bones.Setup(agent.ParamInt_2619D8(0));
         c.IsActivePlayer = () => (int)(world.Progression >> 8 & 0xF) is var slot && slot != 6 && ReferenceEquals(world.PlayerSlot_570(slot), agent); // Amedo
+        c.ControlsLocked = () => world.CutsceneCamera?.ControlsLocked_162F68() == true; // Amedo 2026-12-14
         c.GunHolder = () => world.GunHolder_30A5B0 = agent; // Amedo
         c.HullHits = agent.HullHits_136B70; // Amedo
         c.Progression = () => world.Progression; // Amedo
@@ -470,9 +475,8 @@ public sealed partial class SceneSimulation
                 FocusPlayedCharacter_GameUpdate(); // 2026-12-04
                 StepStreaming();
                 UpdateLook_19B280(); // Amedo 2026-09-29
-                UpdateChunkDraw_1ECB58(); // Amedo 2026-10-06
             }
-            World.DrawScene_1F11D8(GameCamera); // Amedo
+            UpdateChunkDraw_1ECB58(); // Amedo 2026-12-14
         }
         StepAnimations_19FE38((int)Math.Round(World.Dt * 9000.0)); // Amedo
         int particleTicks = (int)World.Clocks.Clocks_08[0].Advance_08; // 2026-12-09
@@ -628,11 +632,15 @@ public sealed partial class SceneSimulation
     {
         var player = World.MoviePlayer_309720 is { Frame: not null } p ? p : null; // Amedo
         if (player is not null || !World.WorldShown) Screen.ScreenDraw.ClearFrame_19F1C8(list, origin, size); // Amedo
+        bool frameRate = GraphicsSettings.Current.ShowFrameRate; // Amedo 2026-12-14
         if (World.Screen is { } screen)
-            _screenDraw.Draw(screen, list, origin, size, World.Frame, SimulationClock.Active ? SimulationClock.Alpha : 1f, World.ScreenOffset_309728, GameViewBars); // Amedo
+            _screenDraw.Draw(screen, list, origin, size, World.Frame, SimulationClock.Active ? SimulationClock.Alpha : 1f, World.ScreenOffset_309728, GameViewBars, frameRate && player is null); // Amedo
         if (player is { Frame: { } movie }) // Amedo
+        {
             _screenDraw.DrawMovie_2AEB30(list, origin, size, World.ScreenOffset_309728, movie, player.FrameWidth, player.FrameHeight, player.FrameVersion, player.Wide,
                 Screen.ScreenFit.Frame_309744(World.Screen?.DiscLanguage ?? PlaySettings.AmericanLanguage));
+            if (frameRate && World.Screen is { } shown) _screenDraw.DrawFrameRate(shown, list, origin, size, World.ScreenOffset_309728); // Amedo 2026-12-14
+        }
     }
 
     // Amedo
@@ -712,7 +720,7 @@ public sealed partial class SceneSimulation
         _lookInstant = true; // Amedo 2026-09-29
         GameLightingDraw.SkipFades(); // Amedo 2026-09-30
         UpdateLook_19B280();
-        UpdateChunkDraw_1ECB58(); // Amedo 2026-10-06
+        UpdateChunkDraw_1ECB58(cells: false); // Amedo 2026-12-14
     }
 
     // Amedo 2026-09-28

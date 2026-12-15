@@ -14,6 +14,7 @@ public sealed partial class CharacterController
     {
         public Vector4 Source;
         public uint Kind;
+        public byte Amount; // 2026-12-14
     }
 
     public DamageRecord LastDamage = new() { Source = new Vector4(0f, 0f, 0f, 1f) }; // 2026-12-07
@@ -27,8 +28,9 @@ public sealed partial class CharacterController
     public bool Invincible => (MotionWord & 0x400) != 0;
     public bool Dead => (State70 & DeadFlag) != 0;
 
-    public void Damage(Vector3 source, uint kind, int amount, object? sender)
+    public void Damage(Vector4 point, uint kind, int amount, object? sender)
     {
+        var source = new Vector3(point.X, point.Y, point.Z); // Amedo 2026-12-14
         if (CutsceneMode) return; // Amedo 2026-09-28
         var primary = this; // Amedo 2026-09-29
         CharacterController? second = null;
@@ -41,7 +43,7 @@ public sealed partial class CharacterController
         if (hp == 0) return;
         if (primary.Invincible && (uint)amount < 50) return;
         int now = hp > amount ? hp - amount : 0;
-        var record = new DamageRecord { Source = new Vector4(source, 1f), Kind = kind };
+        var record = new DamageRecord { Source = point, Kind = kind, Amount = (byte)amount }; // 2026-12-14
         primary.LastDamage = record;
         primary.HitPoints = now;
         if (second is not null)
@@ -57,8 +59,8 @@ public sealed partial class CharacterController
             return;
         }
         if (now == hp) return;
-        primary.HurtAndGuard(source);
-        second?.HurtAndGuard(source);
+        primary.HurtAndGuard(sender, source); // 2026-12-14
+        second?.HurtAndGuard(sender, source); // 2026-12-14
     }
 
     // Amedo 2026-09-29
@@ -70,9 +72,9 @@ public sealed partial class CharacterController
         else _trigger(DeathSlot);
     }
 
-    private void HurtAndGuard(Vector3 source)
+    private void HurtAndGuard(object? sender, Vector3 source)
     {
-        Hurt(source);
+        Hurt(sender, source); // 2026-12-14
         if (Invincible) return;
         MotionWord |= 0x400;
         Duration78 = (int)(9000f + 9000f);
@@ -87,33 +89,41 @@ public sealed partial class CharacterController
         Duration78 = mode == 0 ? (int)(9000f * 2f) : (int)Math.Min(9000.0 * GoldenSeconds, int.MaxValue); // Amedo 2026-10-04
     }
 
-    private void Hurt(Vector3 source)
+    // 2026-12-14
+    private void Hurt(object? sender, Vector3 source)
     {
+        var m = PlaceMatrix();
         float gravity = Param(1);
-        var m = _getMatrix();
-        var from = m.Translation - Velocity * 0.25f;
-        var d = new Vector3(from.X - source.X, 0f, from.Z - source.Z);
+        var hit = SenderPosition(sender, source);
+        var back = GameMath.Ps2Mul(Velocity, 0.25f);
+        float x = GameMath.Ps2Sub(GameMath.Ps2Sub(m.M41, back.X), hit.X);
+        float z = GameMath.Ps2Sub(GameMath.Ps2Sub(m.M43, back.Z), hit.Z);
         int angle = 0;
-        if (d.X * d.X + d.Z * d.Z < 1e-6f) d = Vector3.Zero;
-        else
+        float lengthSquared = GameMath.Ps2Add(GameMath.Ps2Mul(x, x), GameMath.Ps2Mul(z, z));
+        if (!(lengthSquared < 1e-6f))
         {
-            d *= 5f / MathF.Sqrt(d.X * d.X + d.Z * d.Z);
-            angle = SignedAngle(new Vector3(m.M31, m.M32, m.M33), d, new Vector3(m.M21, m.M22, m.M23));
+            float scale = GameMath.Ps2Div(5f, GameMath.Ps2Sqrt(lengthSquared));
+            z = GameMath.Ps2Mul(z, scale);
+            x = GameMath.Ps2Mul(x, scale);
+            angle = GameMath.SignedAngleAboutY_18DDD0(new Vector4(m.M31, m.M32, m.M33, m.M34), new Vector4(x, 0f, z, m.M44));
         }
         int slot = angle < -0x6000 || 0x6000 < angle ? 0x51 : angle < -0x2000 ? 0x52 : 0x2000 < angle ? 0x53 : 0x50;
         MotionFlagsHigh |= Knocked;
-        Log?.Invoke($"[player] hurt: knockback ({d.X:0.##}, 12.5, {d.Z:0.##}) angle 0x{angle & 0xFFFF:X4} slot 0x{slot:X}");
-        Launch(new Vector3(d.X, 12.5f, d.Z), false, gravity, slot);
+        Log?.Invoke($"[player] hurt: knockback ({x:0.##}, 12.5, {z:0.##}) angle 0x{angle & 0xFFFF:X4} slot 0x{slot:X}");
+        Launch(new Vector3(x, 12.5f, z), false, gravity, slot);
     }
 
-    private static int SignedAngle(in Vector3 a, in Vector3 b, in Vector3 up)
+    public Func<object, PlaceTransform?>? PlaceOfOwner; // Amedo 2026-12-14
+
+    // Amedo 2026-12-14
+    private Vector3 SenderPosition(object? sender, Vector3 source)
     {
-        float la = GameMath.Length(a), lb = GameMath.Length(b);
-        if (la <= 0f || lb <= 0f) return 0;
-        float c = Math.Clamp(GameMath.Dot(a, b) / (la * lb), -1f, 1f);
-        float s = GameMath.Dot(Vector3.Cross(a, b), up);
-        float rad = MathF.Acos(c);
-        return (int)((s < 0f ? -rad : rad) * 10430.378f);
+        if (sender is null) return source;
+        if (sender is CharacterController c) return c.SyncedPosition();
+        if (ReferenceEquals(sender, Self)) return SyncedPosition();
+        if (PlaceOfOwner?.Invoke(sender) is not { } place) return source;
+        place.SyncPosition();
+        return new Vector3(place.Position.X, place.Position.Y, place.Position.Z);
     }
 
     private void InvincibilityTimer()
@@ -130,7 +140,7 @@ public sealed partial class CharacterController
             return;
         }
         int elapsed = Ticks - Timer74;
-        if ((MotionFlagsHigh & Knocked) != 0 && (int)(9000f * 0.3f) <= elapsed) MotionFlagsHigh &= ~Knocked;
+        if ((MotionFlagsHigh & Knocked) != 0 && GameMath.Trunc(GameMath.Ps2Mul(AnimationPlayback.ClockUnitsPerSecond, 0.3f)) <= elapsed) MotionFlagsHigh &= ~Knocked; // 2026-12-14
         if (Duration78 <= elapsed)
         {
             InvincibilityEnd_131760(); // Amedo
@@ -138,10 +148,10 @@ public sealed partial class CharacterController
         }
         if (HitPoints < 3)
         {
-            int period = (int)(9000f * 0.2f);
+            int period = GameMath.Trunc(GameMath.Ps2Mul(AnimationPlayback.ClockUnitsPerSecond, 0.2f)); // 2026-12-14
             int e = elapsed;
             while (period <= e) e -= period;
-            Visible(e * (1f / 9000f) * 5f <= 0.8f);
+            Visible(GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.CvtSW(e), AnimationPlayback.SecondsPerClockUnit), 5f) <= 0.8f); // 2026-12-14
         }
         else Visible(true);
     }
@@ -165,11 +175,11 @@ public sealed partial class CharacterController
         BaseVertical = 0f;
         State70 &= ~0xFFul;
         State70 &= ~0x3000ul;
-        GroundPoint = Position;
+        GroundPoint = SyncedPosition(); // 2026-12-14
         ClearTriggers_110?.Invoke();
-        Jump = new CharacterJump(this);
-        Crouch = new CharacterCrouch(this);
-        Spin = new CharacterSpin(this);
+        if (HasJump) Jump.Reset_149810(); // 2026-12-14
+        if (HasCrouch) Crouch.Reset_15EB20(); // 2026-12-14
+        if (HasSpin) Spin.Reset_15FF48(); // 2026-12-14
         ClearSharedTail();
         Pushed = null;
         if (InstanceInt_2619D8?.Invoke(0) != 4 && StandHull is not null) LiftOntoGround_136890(2f, 20f);
@@ -192,14 +202,64 @@ public sealed partial class CharacterController
         BaseVertical = 0f;
         State70 &= ~0x3000ul;
         HomeChunk_90 = null;
-        GroundPoint = Position;
-        DestroyComponents_1351A0(true); // 2026-12-10
-        CreateComponents_134F18(true); // 2026-12-04
+        GroundPoint = SyncedPosition(); // 2026-12-14
+        Remake_13F890(); // 2026-12-14
         ClearTriggers_110?.Invoke();
         ClearSharedTail();
+        ReleaseInstanceHull_1EFF28?.Invoke(); // 2026-12-14
         AltShape_1F0168(null);
         if (Self is { } owner) SetInstanceFlags?.Invoke(owner, 0x20000);
         Pushed = null;
+    }
+
+    // 2026-12-14
+    private void Remake_13F890()
+    {
+        DestroyComponents_1351A0(true); // 2026-12-10
+        CreateComponents_134F18(true); // 2026-12-04
+    }
+
+    public Action? ReleaseParts_23CF38; // 2026-12-14
+    public Action? StopRunners_23E498; // 2026-12-14
+    public Action? MarkMoved_197048; // 2026-12-14
+
+    // 2026-12-14
+    internal void ConstructContact_11C278()
+    {
+        LastDamage.Kind = 0;
+        LastDamage.Amount = 0;
+        LastDamage.Source = new Vector4(0f, 0f, 0f, 1f);
+    }
+
+    // 2026-12-14
+    public void Freeze_13C118()
+    {
+        ResetFall_13F820();
+        Release_132FB0();
+        ConstructContact_11C278();
+        if (Self is { } owner) ClearInstanceFlags?.Invoke(owner, 0x10);
+        MotionWord |= 0x100000;
+        ReleaseParts_23CF38?.Invoke();
+        StopRunners_23E498?.Invoke();
+    }
+
+    // 2026-12-14
+    public void Unfreeze_13C238()
+    {
+        var place = PlaceOf!();
+        place.RotateAndTranslate_18AFA8();
+        var facing = new Vector4(place.Matrix.M31, 0f, place.Matrix.M33, place.Matrix.M34);
+        if (GameMath.Ps2Add(GameMath.Ps2Mul(facing.X, facing.X), GameMath.Ps2Mul(facing.Z, facing.Z)) < 1e-6f)
+        {
+            place.RotateAndTranslate_18AFA8();
+            facing = new Vector4(place.Matrix.M21, 0f, place.Matrix.M23, place.Matrix.M24);
+        }
+        float k = GameMath.InvLength_11C030(2.4999998e-09f, facing);
+        var turn = GameMath.Along_185A40(new Vector3(GameMath.Ps2Mul(facing.X, k), GameMath.Ps2Mul(facing.Y, k), GameMath.Ps2Mul(facing.Z, k)));
+        place.SyncRotation();
+        if (place.TurnTo(PlaceTransform.AsVector(GameMath.MatrixToQuat_186900(turn)))) MarkMoved_197048?.Invoke();
+        MotionWord &= ~0x100000;
+        if (Self is { } owner) SetInstanceFlags?.Invoke(owner, 0x10);
     }
 
     // Amedo

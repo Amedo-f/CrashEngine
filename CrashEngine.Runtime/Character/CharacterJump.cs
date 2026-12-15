@@ -9,7 +9,6 @@ public sealed class CharacterJump
     public const uint SlideJumpBodySlamBit = 0x20000;
 
     private const float TickRate = 9000f;
-    private const float TickTime = 1f / 9000f;
 
     private readonly CharacterController _c;
 
@@ -25,13 +24,21 @@ public sealed class CharacterJump
     public int ApexTime;
     public int LandTime;
 
-    public CharacterJump(CharacterController c)
+    public CharacterJump(CharacterController c) => _c = c; // 2026-12-15
+
+    // 2026-12-14
+    public void Reset_149810()
     {
-        _c = c;
-        Gravity     = c.Param(1);
-        AirSpeed    = c.Param(15);
-        AirTurnRate = c.IntParam(6);
-        c.Gravity   = Gravity;
+        CrossTime   = 0;
+        CircleTime  = 0;
+        PhaseTime   = 0;
+        ApexTime    = 0;
+        Gravity     = _c.Param(1);
+        Speed       = 0f;
+        AirSpeed    = _c.Param(15);
+        AirTurnRate = _c.IntParam(6);
+        Flags       = 0x290;
+        _c.Gravity  = Gravity;
     }
 
     public int Phase => (int)(Flags & 0x1F);
@@ -103,11 +110,11 @@ public sealed class CharacterJump
             Flags |= 0x800000;
             _c.SetAirMode(1);
             ApexTime = 0;
-            float apex = Speed / Gravity;
-            float land = Landing(Gravity * -0.5f, Speed);
-            ApexTime = GameMath.Trunc(apex * TickRate);
-            LandTime = GameMath.Trunc(land * TickRate);
-            _c.SetParam(14, land * 0.95f);
+            float apex = GameMath.Ps2Div(Speed, Gravity); // 2026-12-14
+            float land = Landing(GameMath.Ps2Mul(Gravity, -0.5f), Speed); // 2026-12-14
+            ApexTime = GameMath.Trunc(GameMath.Ps2Mul(apex, TickRate)); // 2026-12-14
+            LandTime = GameMath.Trunc(GameMath.Ps2Mul(land, TickRate)); // 2026-12-14
+            _c.SetParam(14, GameMath.Ps2Mul(land, 0.95f)); // 2026-12-14
             next = 5;
         }
         else next = BeginFall(6, true);
@@ -122,7 +129,7 @@ public sealed class CharacterJump
         if (!_c.IsGrounded)
         {
             if (LeftGround == 0) LeftGround = now;
-            canJump = now - LeftGround < (int)(TickRate * 0.11f);
+            canJump = now - LeftGround < GameMath.Trunc(GameMath.Ps2Mul(TickRate, 0.11f)); // 2026-12-14
         }
         else
         {
@@ -160,8 +167,9 @@ public sealed class CharacterJump
                 if (slowed)
                 {
                     int e = now - PhaseTime;
-                    float f = e < ApexTime ? e * TickTime / (ApexTime * TickTime) : 1f;
-                    v *= 1f - f * 0.5f;
+                    float spt = AnimationPlayback.SecondsPerClockUnit; // 2026-12-14
+                    float f = e < ApexTime ? GameMath.Ps2Div(GameMath.Ps2Mul(GameMath.CvtSW(e), spt), GameMath.Ps2Mul(GameMath.CvtSW(ApexTime), spt)) : 1f; // 2026-12-14
+                    v = GameMath.Ps2Mul(v, GameMath.Ps2Sub(1f, GameMath.Ps2Mul(f, 0.5f))); // 2026-12-14
                 }
                 next = 3;
                 break;
@@ -197,31 +205,20 @@ public sealed class CharacterJump
         Flags |= 0x800000;
         _c.SetAirMode(1);
         ApexTime = 0;
-        float apex = Speed / Gravity;
-        float land = Landing(Gravity * -0.5f, Speed);
-        ApexTime = GameMath.Trunc(apex * TickRate);
-        LandTime = GameMath.Trunc(land * TickRate);
-        _c.SetParam(14, land * 0.95f);
+        float apex = GameMath.Ps2Div(Speed, Gravity); // 2026-12-14
+        float land = Landing(GameMath.Ps2Mul(Gravity, -0.5f), Speed); // 2026-12-14
+        ApexTime = GameMath.Trunc(GameMath.Ps2Mul(apex, TickRate)); // 2026-12-14
+        LandTime = GameMath.Trunc(GameMath.Ps2Mul(land, TickRate)); // 2026-12-14
+        _c.SetParam(14, GameMath.Ps2Mul(land, 0.95f)); // 2026-12-14
         return next;
     }
 
+    // 2026-12-14
     private static float Landing(float a, float b)
     {
-        const float c = 0f;
-        float disc = b * b - a * (c * 4f);
-        if (disc < 0f) return 0f;
-        float sign = b < 0f ? -1f : 1f;
-        float q = (b + sign * MathF.Sqrt(disc)) * -0.5f;
-        int n = 0;
-        float r0 = 0f, r1 = 0f;
-        if (a != 0f) { r0 = q / a; n = 1; }
-        if (q != 0f)
-        {
-            if (n == 0) r0 = c / q;
-            else r1 = c / q;
-            n++;
-        }
-        return n == 1 ? r0 : n == 2 ? MathF.Max(r1, r0) : 0f;
+        Span<float> roots = stackalloc float[2];
+        int n = GameMath.SolveQuadratic_18C2E8(a, b, 0f, roots);
+        return n == 1 ? roots[0] : n == 2 ? GameMath.Ps2Max(roots[1], roots[0]) : 0f;
     }
 
     private float GravityFor(int type, bool falling) => falling
@@ -271,7 +268,8 @@ public sealed class CharacterJump
         Speed = 0f;
         _c.Gravity = Gravity;
         _c.StartFall(trigger);
-        ApexTime = GameMath.Trunc((LandTime * TickTime - ApexTime * TickTime) * TickRate);
+        float spt = AnimationPlayback.SecondsPerClockUnit; // 2026-12-14
+        ApexTime = GameMath.Trunc(GameMath.Ps2Mul(GameMath.Ps2Sub(GameMath.Ps2Mul(GameMath.CvtSW(LandTime), spt), GameMath.Ps2Mul(GameMath.CvtSW(ApexTime), spt)), TickRate)); // 2026-12-14
         return type switch
         {
             2 => 0x10, 3 => 0xF, 4 => 0x11, 5 => 0x12, 6 => 0x13, 8 => 9, 9 => 0xB, 10 => 0xE, _ => -1,
@@ -292,8 +290,8 @@ public sealed class CharacterJump
         int start = PhaseTime;
         int doubleJump = 0;
         if ((Flags & 0x1000) != 0 && 5e-5f < MathF.Abs(_c.Param(20)))
-            doubleJump = PressWindow(frameTicks, CrossTime, GameMath.Trunc(TickRate * 0.15f));
-        int attack = (Flags & 0x2000) == 0 ? 0 : PressWindow(frameTicks, CircleTime, GameMath.Trunc(_c.Param(29) * TickRate));
+            doubleJump = PressWindow(frameTicks, CrossTime, GameMath.Trunc(GameMath.Ps2Mul(TickRate, 0.15f))); // 2026-12-14
+        int attack = (Flags & 0x2000) == 0 ? 0 : PressWindow(frameTicks, CircleTime, GameMath.Trunc(GameMath.Ps2Mul(_c.Param(29), TickRate))); // 2026-12-14
         if (attack == 0) Flags &= ~0x2000000u;
         if (doubleJump != 0) next = StartJump(now, 4, doubleJump == 2, false);
         else if (attack != 0 || (Flags & 0x2000000) != 0) next = AerialAttack(type);
@@ -312,13 +310,13 @@ public sealed class CharacterJump
         if ((Flags & 0x1000) != 0)
         {
             int t = frameTicks / 8;
-            int w = GameMath.Trunc(TickRate * 0.4f);
+            int w = GameMath.Trunc(GameMath.Ps2Mul(TickRate, 0.4f)); // 2026-12-14
             doubleJump = CrossTime < PhaseTime - t ? 0 : CrossTime < PhaseTime + w - t ? 1 : 2;
         }
         int attack = 0;
         if ((Flags & 0x2000) != 0)
         {
-            int w = GameMath.Trunc(_c.Param(30) * TickRate);
+            int w = GameMath.Trunc(GameMath.Ps2Mul(_c.Param(30), TickRate)); // 2026-12-14
             int t = frameTicks / 8;
             attack = CircleTime < PhaseTime - t ? 0 : CircleTime < PhaseTime + w - t ? 1 : 2;
         }
@@ -332,7 +330,7 @@ public sealed class CharacterJump
     {
         Flags &= ~0x3000u;
         if (type == 5 && (_c.JumpRules & SlideJumpBodySlamBit) == 0) return -1;
-        ApexTime = GameMath.Trunc(_c.Param(37) * TickRate); // Amedo
+        ApexTime = GameMath.Trunc(GameMath.Ps2Mul(_c.Param(37), TickRate)); // 2026-12-14
         if (type == 2 && _c.Gun is { } gun && ApexTime != 0)
         {
             if (gun.TakeAmmo_15EFE8(5))
@@ -343,13 +341,13 @@ public sealed class CharacterJump
             _c.Trigger(0x6C);
             return -1;
         }
-        ApexTime = GameMath.Trunc(_c.Param(34) * TickRate);
+        ApexTime = GameMath.Trunc(GameMath.Ps2Mul(_c.Param(34), TickRate)); // 2026-12-14
         if (type == 2 && ApexTime != 0)
         {
             _c.Trigger(0x1D);
             return 10;
         }
-        ApexTime = GameMath.Trunc(_c.Param(31) * TickRate);
+        ApexTime = GameMath.Trunc(GameMath.Ps2Mul(_c.Param(31), TickRate)); // 2026-12-14
         if (ApexTime == 0) return -1;
         if (_c.Fits(7, push: true)) // Amedo 2026-10-06
         {
@@ -380,7 +378,7 @@ public sealed class CharacterJump
             next = 7;
         }
         else if (type == 10) next = StartJump(now, 10, false, false);
-        _c.Locomotion.Force(air, air, 0);
+        _c.Locomotion.PushAtSpeed_1604B0(air, air, 0); // 2026-12-14
         _c.Gravity = Gravity;
         _c.SetOverride(CharacterController.VerticalOverride, ref _c.Vertical, Speed);
         _c.SetOverride(CharacterController.ForwardOverride, ref _c.Forward, 0f);
