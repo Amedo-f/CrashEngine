@@ -82,31 +82,90 @@ public sealed class NavGraph
         }
     }
 
-    public NavNode? Nearest_23BAF8(Vector3 point) // Amedo
+    // 2026-12-14
+    public void StampPositions_23BD88(uint stamp)
     {
-        NavNode? best = null;
-        float bestSq = 1e30f;
-        foreach (var n in Nodes)
-        {
-            float x = point.X - n.Position.X, y = point.Y - n.Position.Y, z = point.Z - n.Position.Z;
-            float dSq = x * x + y * y + z * z;
-            if (dSq < bestSq) { bestSq = dSq; best = n; }
-        }
-        return best;
+        for (ushort index = 0; index < (ushort)Nodes.Count; index++)
+            Nodes[index].Stamp = (int)(stamp & 0x7FFF);
     }
 
-    // Amedo 2026-10-05
-    public NavNode? Nearest_23BC80(Vector3 point, ushort require, ushort exclude)
+    // 2026-12-14
+    public NavNode? Nearest_23BAF8(Vector3 point)
     {
-        NavNode? best = null;
-        float bestSq = 1e30f;
-        foreach (var n in Nodes)
+        float best = 1e30f;
+        NavNode? nearest = null;
+        for (ushort index = 0; index < (ushort)Nodes.Count; index++)
         {
-            if (require != 0 && (n.Flags & require) == 0) continue;
-            if ((n.Flags & exclude) != 0) continue;
-            float dSq = GameMath.DistanceSq(point, n.Position);
-            if (dSq < bestSq) { bestSq = dSq; best = n; }
+            var position = Nodes[index];
+            float distance = GameMath.Ps2DistanceSq(point, position.Position);
+            if (distance < best)
+            {
+                best = distance;
+                nearest = position;
+            }
         }
-        return best;
+        return nearest;
+    }
+
+    // 2026-12-14
+    public NavNode? NearestIndex_23BBB8(Vector3 point, out ushort index)
+    {
+        float best = 1e30f;
+        ushort nearestIndex = 0xFFFF;
+        NavNode? nearest = null;
+        for (ushort at = 0; at < (ushort)Nodes.Count; at++)
+        {
+            var position = Nodes[at];
+            float distance = GameMath.Ps2DistanceSq(point, position.Position);
+            if (distance < best)
+            {
+                best = distance;
+                nearest = position;
+                nearestIndex = at;
+            }
+        }
+        index = nearestIndex;
+        return nearest;
+    }
+
+    // 2026-12-14
+    public NavNode? Nearest_23BC80(Vector3 point, out ushort index, uint required, uint ruledOut)
+    {
+        ushort requiredFlags = (ushort)required, ruledOutFlags = (ushort)ruledOut;
+        float best = 1e30f;
+        ushort nearestIndex = 0xFFFF;
+        NavNode? nearest = null;
+        for (ushort at = 0; at < (ushort)Nodes.Count; at++)
+        {
+            var position = Nodes[at];
+            ushort flags = position.Flags;
+            if (requiredFlags != 0 && (flags & requiredFlags) == 0) continue;
+            if ((flags & ruledOutFlags) != 0) continue;
+            float distance = GameMath.Ps2DistanceSq(point, position.Position);
+            if (distance < best)
+            {
+                best = distance;
+                nearest = position;
+                nearestIndex = at;
+            }
+        }
+        index = nearestIndex;
+        return nearest;
+    }
+
+    // 2026-12-14
+    public void CollectInside_23BEC0(uint chunkIndex, in Physics.MinMaxBox box, NavRoute route)
+    {
+        ushort chunk = (ushort)chunkIndex;
+        for (ushort index = 0; index < (ushort)Nodes.Count; index++)
+        {
+            var point = Nodes[index].Position;
+            if (Physics.CollisionWorld.InsideBox(new Vector3(box.Min.X, box.Min.Y, box.Min.Z), new Vector3(box.Max.X, box.Max.Y, box.Max.Z), point))
+            {
+                route.Nav[route.Count] = chunk;
+                route.Pos[route.Count] = index;
+                route.Count++;
+            }
+        }
     }
 }

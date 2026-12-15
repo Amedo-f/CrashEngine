@@ -40,14 +40,15 @@ public sealed partial class AgentLabAgent
         _route = null;
     }
 
-    // Amedo
+    // 2026-12-14
     private void ClearRoute_20EAD8()
     {
         _routeIndex = 0xFF;
         _keyCurrent = 0;
         if (_route is not null) World.PathFinder.Leave_253718(_route);
-        _route = null;
+        _pathAlong = 0f;
         _endReached = false;
+        _route = null;
         _routePath = null;
     }
 
@@ -108,8 +109,8 @@ public sealed partial class AgentLabAgent
         var nav = Chunk.Nav; // Amedo 2026-09-28
         ushort fromNeed = (ushort)(Arg(13) >> 16), fromSkip = (ushort)(Arg(14) & 0xFFFF); // Amedo
         ushort toNeed = (ushort)(Arg(12) >> 16), toSkip = (ushort)(Arg(13) & 0xFFFF);
-        var from = (fromNeed | fromSkip) != 0 ? nav.Nearest_23BC80(start, fromNeed, fromSkip) : nav.Nearest_23BAF8(start);
-        var to = (toNeed | toSkip) != 0 ? nav.Nearest_23BC80(dest, toNeed, toSkip) : nav.Nearest_23BAF8(dest);
+        var from = (fromNeed | fromSkip) != 0 ? nav.Nearest_23BC80(start, out _, fromNeed, fromSkip) : nav.NearestIndex_23BBB8(start, out _); // 2026-12-14
+        var to = (toNeed | toSkip) != 0 ? nav.Nearest_23BC80(dest, out _, toNeed, toSkip) : nav.NearestIndex_23BBB8(dest, out _); // 2026-12-14
         if (from is null || to is null) return;
         if (F(15) > 0f && MathF.Sqrt(GameMath.DistanceSq(from.Position, start)) - from.Radius > F(15)) return; // Amedo
         if (F(16) > 0f && MathF.Sqrt(GameMath.DistanceSq(to.Position, dest)) - to.Radius > F(16)) return;
@@ -218,7 +219,7 @@ public sealed partial class AgentLabAgent
 
     private void NowMoveForwards(uint valueWord)
     {
-        float step = GameMath.Ps2Mul(FloatValueOf(valueWord), World.FrameSeconds_309D04); // 2026-12-09
+        float step = GameMath.Ps2Mul(RootController().FloatValueOf(valueWord), World.FrameSeconds_309D04); // 2026-12-14
         if (Place.MovePlaceLocally_19A430(new Vector4(0f, 0f, step, 1f)) == 0) return; // 2026-12-07
         ShowPlace(); // Amedo 2026-12-07
         MarkMoved_197048(); // 2026-12-07

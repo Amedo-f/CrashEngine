@@ -66,19 +66,53 @@ public sealed class GamePathFinder
             if (PositionAt_253588(route, i) is { Occupancy: not 0 } node) node.Occupancy--;
     }
 
-    public void Link_22BB58(NavGraph nav)
+    // 2026-12-14
+    public byte CollectInside_251FF0(in Physics.MinMaxBox box, NavRoute route)
+    {
+        for (ushort index = 0; index < PathFinderChunks; index++)
+            if (_navs[index] is { } navigation)
+                navigation.CollectInside_23BEC0(index, box, route);
+        return route.Count;
+    }
+
+    public void Link(NavGraph nav)
     {
         int index = Array.IndexOf(_navs, null);
         if (index < 0) return;
-        nav.Index = index;
-        _navs[index] = nav;
+        Link_22BB58(nav, (uint)index); // 2026-12-13
+    }
+
+    // 2026-12-13
+    public void Link_22BB58(NavGraph nav, uint chunkIndex)
+    {
+        ushort chunk = (ushort)chunkIndex;
+        nav.Index = chunk;
+        _navs[chunk] = nav;
         NewSearch_252080();
-        foreach (var path in nav.AiPaths)
+        for (int index = 0; index < nav.AiPaths.Count; index++)
         {
-            path.NavA = path.NavB = (ushort)index;
-            if (path.A < nav.Nodes.Count) nav.Nodes[path.A].Paths.Add(path);
-            if (path.B < nav.Nodes.Count) nav.Nodes[path.B].Paths.Add(path);
+            var path = nav.AiPaths[index];
+            path.NavA = chunk;
+            path.NavB = chunk;
+            ushort positionA = path.A, positionB = path.B, chunkA = path.NavA, chunkB = path.NavB;
+            if (chunkA == chunk && chunkB == chunk)
+            {
+                AddLink(nav.Nodes[positionA], path);
+                AddLink(nav.Nodes[positionB], path);
+                continue;
+            }
+            var first = _navs[chunkA];
+            var second = _navs[chunkB];
+            if (first is not null) AddLink(first.Nodes[positionA], path);
+            if (second is not null) AddLink(second.Nodes[positionB], path);
         }
+    }
+
+    // 2026-12-13
+    private static void AddLink(NavNode position, NavPath path)
+    {
+        if (position.Paths.Count == 0x1F) position.Paths.Clear();
+        else position.Paths.Add(path);
     }
 
     public void Unlink(NavGraph nav)
@@ -93,7 +127,7 @@ public sealed class GamePathFinder
         if (Stamp != 0x8000) return;
         for (int index = 0; index < PathFinderChunks; index++) // Amedo 2026-12-11
             if (_navs[index] is { } nav)
-                foreach (var node in nav.Nodes) node.Stamp = 0;
+                nav.StampPositions_23BD88(0); // 2026-12-14
         Stamp = 1;
     }
 

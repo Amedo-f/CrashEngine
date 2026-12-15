@@ -11,10 +11,12 @@ public sealed partial class AgentLabAgent
         int code = (int)(arg0 & 0xFF);
         var target = code == SourceNone ? World.Player : Participant(code);
         if (target is null) return;
-        var pos = target.GamePosition;
-        var node = target.Chunk.Nav.Nearest_23BC80(pos, 0, 0x10);
-        if (node is null) pos.Z += 0.1f;
-        else if ((node.Flags & 4) != 0 || GameMath.Distance(node.Position, pos) < 30f) pos = node.Position + new Vector3(0f, 0.5f, 0f);
+        var place = target.Place; // 2026-12-13
+        place.SyncPosition(); // 2026-12-13
+        var pos = new Vector3(place.Position.X, place.Position.Y, place.Position.Z); // 2026-12-13
+        var node = target.Chunk.Nav.Nearest_23BC80(pos, out _, 0, 0x10); // 2026-12-14
+        if (node is null) pos.Z = GameMath.Ps2Add(pos.Z, 0.1f); // 2026-12-13
+        else if ((node.Flags & 4) != 0 || GameMath.Ps2Distance(node.Position, pos) < 30f) pos = new Vector3(node.Position.X, GameMath.Ps2Add(node.Position.Y, 0.5f), node.Position.Z); // 2026-12-13
         FocusAt(pos);
     }
 
@@ -36,7 +38,7 @@ public sealed partial class AgentLabAgent
     private float NavDistance_225450()
     {
         var pos = GamePosition;
-        if (Chunk.Nav.Nearest_23BAF8(pos) is not { } node) return 1e30f;
+        if (Chunk.Nav.NearestIndex_23BBB8(pos, out _) is not { } node) return 1e30f; // 2026-12-14
         float d = GameMath.Distance(pos, node.Position) - node.Radius;
         Trace($"nav distance² {d * d:0.##} (node {node.Id} at {node.Position} r {node.Radius:0.##}, {Chunk.Nav.Nodes.Count} nodes)");
         return d * d;
@@ -78,11 +80,23 @@ public sealed partial class AgentLabAgent
 
     private void WarpToPlayerChunk_11A928()
     {
-        if (OwnCharacter is null || World.Player is not { } player || ReferenceEquals(Chunk, player.Chunk)) return;
+        if (OwnCharacter is null || World.Player is not { } player) return; // 2026-12-13
+        player.Place.SyncPosition(); // 2026-12-13
+        if (ReferenceEquals(Chunk, player.Chunk)) return; // 2026-12-13
         if (World.ChunkLink_1F1CC0?.Invoke(Chunk, player.Chunk) is not { Wall: { } wall } link || (link.Flags & Streaming.StreamLink.TargetReady) == 0) return;
-        var center = (wall.Corners[0] + wall.Corners[1] + wall.Corners[2] + wall.Corners[3]) * 0.25f;
-        var pos = center + new Vector3(wall.Plane.X, wall.Plane.Y, wall.Plane.Z) * 0.5f;
-        if (pos != GamePosition) SetLocalPosition(pos);
+        float mx = 0f, my = 0f, mz = 0f; // 2026-12-13
+        for (int i = 0; i < 4; i++) // 2026-12-13
+        {
+            mx = GameMath.Ps2Add(mx, wall.Corners[i].X); // 2026-12-13
+            my = GameMath.Ps2Add(my, wall.Corners[i].Y); // 2026-12-13
+            mz = GameMath.Ps2Add(mz, wall.Corners[i].Z); // 2026-12-13
+        }
+        mx = GameMath.Ps2Mul(mx, 0.25f); // 2026-12-13
+        my = GameMath.Ps2Mul(my, 0.25f); // 2026-12-13
+        mz = GameMath.Ps2Mul(mz, 0.25f); // 2026-12-13
+        var pos = new Vector3(GameMath.Ps2Add(GameMath.Ps2Mul(wall.Plane.X, 0.5f), mx), GameMath.Ps2Add(GameMath.Ps2Mul(wall.Plane.Y, 0.5f), my), // 2026-12-13
+                              GameMath.Ps2Add(GameMath.Ps2Mul(wall.Plane.Z, 0.5f), mz)); // 2026-12-13
+        SetLocalPosition(pos); // 2026-12-13
         KeepWarp(pos);
         Trace($"warp to the {player.Chunk.Name} wall at {pos}");
     }
