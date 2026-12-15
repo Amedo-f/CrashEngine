@@ -13,7 +13,7 @@ public sealed class TriangleCache
     public Vector3 Min { get; private set; }
     public Vector3 Max { get; private set; }
     public float Margin { get; set; } = 1f;
-    public uint Mask { get; }
+    public uint Mask { get; set; } // 2026-12-13
     public List<CollisionWorld.Triangle> Triangles { get; } = new();
     public CollisionWorld? World { get; private set; } // Amedo 2026-12-12
 

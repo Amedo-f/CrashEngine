@@ -164,7 +164,7 @@ public sealed class ConvexHull
         {
             var a = GameMath.Transform_18E4F0(matrix, new Vector4(Points[first], 1f));
             var b = GameMath.Transform_18E4F0(matrix, new Vector4(Points[second], 1f));
-            float nearer = MathF.Min(GameMath.Ps2Dot(new Vector3(b.X, b.Y, b.Z), along), GameMath.Ps2Dot(new Vector3(a.X, a.Y, a.Z), along));
+            float nearer = GameMath.Ps2Min(GameMath.Ps2Dot(new Vector3(b.X, b.Y, b.Z), along), GameMath.Ps2Dot(new Vector3(a.X, a.Y, a.Z), along)); // 2026-12-14
             if (!(best < nearer)) continue;
             start = a;
             end = b;
@@ -225,12 +225,8 @@ public sealed class ConvexHull
     public (Vector3 Min, Vector3 Max) Bounds(in Matrix4x4 m)
     {
         GetHullBoundingBox_2001C0(m, out var min, out var max);
-        return (Xyz(min), Xyz(max));
+        return (GameMath.Xyz(min), GameMath.Xyz(max));
     }
-
-    private static Vector3 Xyz(in Vector4 v) => new(v.X, v.Y, v.Z);
-
-    internal readonly record struct Axis(Vector3 Dir, int Type);
 
     // Amedo 2026-09-27
     public static bool Overlaps(ConvexHull a, Matrix4x4 ma, ConvexHull b, Matrix4x4 mb)
@@ -265,97 +261,91 @@ public sealed class ConvexHull
         return aMax < bMin || bMax < aMin;
     }
 
-    [ThreadStatic] private static List<Axis>? _collideAxes;
-
-    internal void Axes(in CollisionWorld.Triangle tri, Matrix4x4 m, List<Axis> axes)
+    // 2026-12-13
+    public bool HullTriangleContact_282C18(in CollisionWorld.Triangle tri, in Matrix4x4 m, ref Vector3 push, ref Vector3 contact)
     {
-        axes.Clear();
-        var e1 = tri.B - tri.A;
-        var e2 = tri.C - tri.B;
-        var e3 = tri.A - tri.C;
-        var n = Vector3.Cross(e1, e2);
-        axes.Add(new Axis(n * GameMath.InverseLength(n), 0));
-        foreach (var normal in Normals) axes.Add(new Axis(Vector3.TransformNormal(normal, m), 1));
-        Span<Vector3> edges = [e1, e2, e3];
-        foreach (var dir in EdgeDirs)
-        {
-            var d = Vector3.TransformNormal(dir, m);
-            foreach (var e in edges)
-            {
-                var c = Vector3.Cross(e, d);
-                if (!(9.999999e-09f < c.X * c.X + c.Y * c.Y + c.Z * c.Z)) continue; // Amedo
-                axes.Add(new Axis(c * GameMath.InverseLength(c), 2));
-            }
-        }
-    }
-
-    public bool Collide(in CollisionWorld.Triangle tri, Matrix4x4 m, out Vector3 push, out Vector3 contact)
-    {
-        push = default;
+        if (HullSideOfPlane_2003E0(m, HullQueries.PlaneFrom3_18D0A0(tri.A, tri.B, tri.C)) != 0) return false;
         contact = new Vector3(-Far);
-        CollisionWorld.Plane(tri.A, tri.B, tri.C, out var plane, out float planeW);
-        if (HullSideOfPlane_2003E0(m, new Vector4(plane, planeW)) != 0) return false; // 2026-12-07
-
-        var world = new Vector3[Points.Length];
-        for (int j = 0; j < Points.Length; j++) world[j] = Vector3.Transform(Points[j], m);
-        int count = 3 * Points.Length / 4 * 4;
-        var diffs = new Vector3[count];
-        Span<Vector3> corners = [tri.A, tri.B, tri.C];
-        for (int i = 0, k = 0; i < 3; i++)
-            for (int j = 0; j < world.Length && k < count; j++, k++)
-                diffs[k] = corners[i] - world[j];
-
-        var axes = _collideAxes ??= new List<Axis>();
-        Axes(tri, m, axes);
+        var scratch = (_pairScratch ??= new Vector4[PairMoved + PairDifferences + PairAxes + 4]).AsSpan();
+        ReadOnlySpan<Vector3> corners = [tri.A, tri.B, tri.C];
+        Character.CharacterCollision.MakeVertexDifferences_292C04(Matrix4x4.Identity, corners, m, Points, scratch, PairMoved);
+        var differences = scratch.Slice(PairMoved, PairDifferences);
+        var axes = scratch[(PairMoved + PairDifferences)..];
+        int count = Character.CharacterCollision.TriangleHullAxes_2823D8(tri, this, m, axes);
+        int groups = 3 * Points.Length / 4;
+        Character.CharacterCollision.GroupPoints_292CE8(differences, groups);
+        if ((count & 3) != 0)
+            for (int at = count, left = 4 - (count & 3); left > 0; left--, at++) axes[at] = axes[count - 1];
         float best = -Far;
-        int bestIndex = -1;
-        var bestDir = Vector3.Zero;
-        for (int a = 0; a < axes.Count; a++)
+        int chosen = -1;
+        var dir = Vector3.Zero;
+        for (int k = 0; k < count; k++)
         {
-            var dir = axes[a].Dir;
-            float lo = 3.689349e19f, hi = -3.689349e19f;
-            foreach (var d in diffs)
-            {
-                float v = GameMath.Dot(d, dir);
-                if (v < lo) lo = v;
-                if (hi < v) hi = v;
-            }
-            if (0f < lo || hi < 0f) return false;
-            if (best < lo) { best = lo; bestIndex = a; push = dir * lo; bestDir = -dir; }
-            if (best < -hi) { best = -hi; bestIndex = a; push = dir * hi; bestDir = dir; }
+            var axis = axes[k];
+            Character.CharacterCollision.GroupsRange_292D44(differences, groups, axis, out float low, out float high);
+            if (0f < low) return false;
+            if (high < 0f) return false;
+            KeepDeepest(axis, low, high, k, ref best, ref chosen, ref dir, ref push);
         }
-        if (bestIndex < 0) return true;
-
+        if (chosen < 0) return true; // Amedo 2026-12-13
         var moved = m;
-        moved.Translation += push;
-        switch (axes[bestIndex].Type)
+        moved.M41 = GameMath.Ps2Add(m.M41, push.X);
+        moved.M42 = GameMath.Ps2Add(m.M42, push.Y);
+        moved.M43 = GameMath.Ps2Add(m.M43, push.Z);
+        var back = new Vector4(-dir.X, -dir.Y, -dir.Z, 1f);
+        uint type = BitConverter.SingleToUInt32Bits(axes[chosen].W);
+        if (type == 0) contact = GameMath.Xyz(HullSupportPoint_200648(moved, back));
+        if (type == 1)
         {
-            case 0:
-                contact = Xyz(HullSupportPoint_200648(moved, new Vector4(-bestDir, 1f))); // 2026-12-07
-                break;
-            case 1:
-                if (Faces.Length > 0)
-                {
-                    contact = tri.A;
-                    float d = GameMath.Dot(tri.A, bestDir);
-                    if (d < GameMath.Dot(tri.B, bestDir)) { contact = tri.B; d = GameMath.Dot(tri.B, bestDir); }
-                    if (d < GameMath.Dot(tri.C, bestDir)) contact = tri.C;
-                }
-                break;
-            case 2:
+            float least = Far;
+            foreach (var face in Faces)
             {
-                float d0 = GameMath.Dot(tri.A, bestDir), d1 = GameMath.Dot(tri.B, bestDir), d2 = GameMath.Dot(tri.C, bestDir);
-                Vector3 a0, a1;
-                if (d0 < d1 && d0 < d2) { a0 = tri.B; a1 = tri.C; }
-                else if (d1 < d0 && d1 < d2) { a0 = tri.A; a1 = tri.C; }
-                else { a0 = tri.A; a1 = tri.B; }
-                Vector4 p = default, q = default; // 2026-12-07
-                HullSupportEdge_200730(moved, new Vector4(-bestDir, 1f), ref p, ref q);
-                contact = NearestPointOfSegment_283640(a0, a1, Xyz(p), Xyz(q)); // 2026-12-13
-                break;
+                var turned = GameMath.Rotate3_18E4B8(moved, face);
+                float facing = GameMath.Ps2Dot(dir, new Vector3(turned.X, turned.Y, turned.Z));
+                if (!(facing < least)) continue;
+                least = facing;
+                contact = tri.A;
+                float along = GameMath.Ps2Dot(tri.A, dir), second = GameMath.Ps2Dot(tri.B, dir);
+                if (along < second)
+                {
+                    along = second;
+                    contact = tri.B;
+                }
+                if (along < GameMath.Ps2Dot(tri.C, dir)) contact = tri.C;
             }
+        }
+        else if (type == 2)
+        {
+            float d0 = GameMath.Ps2Dot(tri.A, dir), d1 = GameMath.Ps2Dot(tri.B, dir), d2 = GameMath.Ps2Dot(tri.C, dir);
+            Vector3 from, to;
+            if (d0 < d1 && d0 < d2) { from = tri.B; to = tri.C; }
+            else if (d1 < d0 && d1 < d2) { from = tri.A; to = tri.C; }
+            else { from = tri.A; to = tri.B; }
+            Vector4 p = default, q = default;
+            HullSupportEdge_200730(moved, back, ref p, ref q);
+            contact = NearestPointOfSegment_283640(from, to, GameMath.Xyz(p), GameMath.Xyz(q));
         }
         return true;
+    }
+
+    // 2026-12-13
+    private static void KeepDeepest(in Vector4 axis, float low, float high, int index, ref float best, ref int chosen, ref Vector3 dir, ref Vector3 push)
+    {
+        if (best < low)
+        {
+            chosen = index;
+            best = low;
+            dir = new Vector3(-axis.X, -axis.Y, -axis.Z);
+            push = new Vector3(GameMath.Ps2Mul(axis.X, low), GameMath.Ps2Mul(axis.Y, low), GameMath.Ps2Mul(axis.Z, low));
+        }
+        float under = -high;
+        if (best < under)
+        {
+            chosen = index;
+            best = under;
+            dir = new Vector3(axis.X, axis.Y, axis.Z);
+            push = new Vector3(GameMath.Ps2Mul(axis.X, high), GameMath.Ps2Mul(axis.Y, high), GameMath.Ps2Mul(axis.Z, high));
+        }
     }
 
     private const int PairMoved = 32, PairDifferences = 256, PairAxes = 256; // 2026-12-13
@@ -387,21 +377,7 @@ public sealed class ConvexHull
             else Character.CharacterCollision.GroupsRange_292D44(differences, groups, axis, out low, out high);
             if (0f < low) return false;
             if (high < 0f) return false;
-            if (best < low)
-            {
-                chosen = k;
-                best = low;
-                dir = new Vector3(-axis.X, -axis.Y, -axis.Z);
-                push = new Vector3(GameMath.Ps2Mul(axis.X, low), GameMath.Ps2Mul(axis.Y, low), GameMath.Ps2Mul(axis.Z, low));
-            }
-            float under = -high;
-            if (best < under)
-            {
-                chosen = k;
-                best = under;
-                dir = new Vector3(axis.X, axis.Y, axis.Z);
-                push = new Vector3(GameMath.Ps2Mul(axis.X, high), GameMath.Ps2Mul(axis.Y, high), GameMath.Ps2Mul(axis.Z, high));
-            }
+            KeepDeepest(axis, low, high, k, ref best, ref chosen, ref dir, ref push);
         }
         if (chosen < 0) return true; // Amedo 2026-12-13
         var moved = mb;
@@ -409,14 +385,14 @@ public sealed class ConvexHull
         moved.M42 = GameMath.Ps2Add(mb.M42, push.Y);
         moved.M43 = GameMath.Ps2Add(mb.M43, push.Z);
         uint type = BitConverter.SingleToUInt32Bits(axes[chosen].W);
-        if (type == 0) contact = Xyz(b.HullSupportPoint_200648(moved, new Vector4(-dir.X, -dir.Y, -dir.Z, 1f)));
-        else if (type == 1) contact = Xyz(a.HullSupportPoint_200648(ma, new Vector4(dir, 1f)));
+        if (type == 0) contact = GameMath.Xyz(b.HullSupportPoint_200648(moved, new Vector4(-dir.X, -dir.Y, -dir.Z, 1f)));
+        else if (type == 1) contact = GameMath.Xyz(a.HullSupportPoint_200648(ma, new Vector4(dir, 1f)));
         else if (type == 2)
         {
             Vector4 a0 = default, a1 = default, b0 = default, b1 = default;
             a.HullSupportEdge_200730(ma, new Vector4(dir, 1f), ref a0, ref a1);
             b.HullSupportEdge_200730(moved, new Vector4(-dir.X, -dir.Y, -dir.Z, 1f), ref b0, ref b1);
-            contact = NearestPointOfSegment_283640(Xyz(a0), Xyz(a1), Xyz(b0), Xyz(b1));
+            contact = NearestPointOfSegment_283640(GameMath.Xyz(a0), GameMath.Xyz(a1), GameMath.Xyz(b0), GameMath.Xyz(b1));
         }
         return true;
     }

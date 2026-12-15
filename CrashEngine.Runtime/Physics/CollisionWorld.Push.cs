@@ -15,7 +15,8 @@ public sealed partial class CollisionWorld
         Vector3 a = triangle.A, b = triangle.B, c = triangle.C;
         var sphereMin = new Vector3(Ps2Sub(centre.X, radius), Ps2Sub(centre.Y, radius), Ps2Sub(centre.Z, radius));
         var sphereMax = new Vector3(Ps2Add(centre.X, radius), Ps2Add(centre.Y, radius), Ps2Add(centre.Z, radius));
-        if (!Overlap(Vector3.Min(Vector3.Min(a, b), c), Vector3.Max(Vector3.Max(a, b), c), sphereMin, sphereMax)) return false;
+        TriangleBounds_201400(out var tmin, out var tmax, a, b, c); // 2026-12-14
+        if (!Overlap(tmin, tmax, sphereMin, sphereMax)) return false;
         var plane = HullQueries.PlaneFrom3_18D0A0(a, b, c);
         float distance = PlaneAt(plane, centre);
         if (radius < distance) return false;

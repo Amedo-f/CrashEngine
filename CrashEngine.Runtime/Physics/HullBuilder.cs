@@ -48,15 +48,21 @@ public sealed class HullBuilder
     public void AddQuad_1FB450(in Vector4 a, in Vector4 b, in Vector4 c, in Vector4 d)
     {
         byte ia = AddPoint_1FFF80(a), ib = AddPoint_1FFF80(b), ic = AddPoint_1FFF80(c), id = AddPoint_1FFF80(d);
-        AddFace_2000B8([ia, ib, ic, id]);
+        AddQuadFace_200078(ia, ib, ic, id); // 2026-12-14
     }
 
     // Amedo
     public void AddTriangle_1FB1F8(in Vector4 a, in Vector4 b, in Vector4 c)
     {
         byte ia = AddPoint_1FFF80(a), ib = AddPoint_1FFF80(b), ic = AddPoint_1FFF80(c);
-        AddFace_2000B8([ia, ib, ic]);
+        AddTriangleFace_200040(ia, ib, ic); // 2026-12-14
     }
+
+    // 2026-12-14
+    public void AddTriangleFace_200040(byte first, byte second, byte third) => AddFace_2000B8([first, second, third]);
+
+    // 2026-12-14
+    public void AddQuadFace_200078(byte first, byte second, byte third, byte fourth) => AddFace_2000B8([first, second, third, fourth]);
 
     // Amedo
     public bool BuildTriangle_1FBB20(in Vector4 a, in Vector4 b, in Vector4 c, ConvexHull hull)

@@ -12,6 +12,11 @@ public sealed partial class AgentLabAgent
     private static readonly int[] ControllerTypes = [12, 14, 13, 15, 16, 17, 18, 19, 20];
 
     public int ControllerType { get; private set; } = -1;
+    internal byte ClockNumber_153 = 0xFF; // 2026-12-14
+
+    // 2026-12-14
+    internal TimeClock ContextClock_197618() =>
+        World.Clocks.Clocks_08[ClockNumber_153 < GameClocks.Count ? ClockNumber_153 : GameClocks.ObjectClock]; // Amedo 2026-12-14
     private uint _controllerNode; // Amedo
     public uint ComponentMask => _controllerNode // Amedo
         | (HasMotionComponent ? 1u : 0u)
@@ -24,6 +29,7 @@ public sealed partial class AgentLabAgent
     public uint Motion10 { get; set; } = 3 | 0xFE000; // 2026-12-05
     public int LastHitType { get; private set; }
     public double LastHitTime { get; private set; } // 2026-12-09
+    internal float CreatureGravity_18; // 2026-12-13
 
     private PS2AnyOGI? _hullOgi;
     private List<ConvexHull>? _localHulls;
@@ -41,6 +47,7 @@ public sealed partial class AgentLabAgent
         int type = GameObject is { } go ? (int)go.Type : -1;
         if (type < 0 || type >= ControllerTypes.Length) return;
         ControllerType = ControllerTypes[type];
+        ClockNumber_153 = type is 2 or 8 ? (byte)1 : (byte)2; // 2026-12-14
         _controllerNode = 1u << ControllerType; // Amedo
         if (ControllerType == 19) // Amedo
         {
@@ -74,7 +81,11 @@ public sealed partial class AgentLabAgent
         if (ControllerType is 17 or 20) return;
         ResetBasicPart_141838();
         if (ControllerType == 13) CratePartReset_140898();
-        if (ControllerType == 15) _motion14 = 2;
+        if (ControllerType == 15) // 2026-12-13
+        {
+            CreatureGravity_18 = 0f; // 2026-12-13
+            _motion14 = 2;
+        }
     }
 
     // 2026-12-05

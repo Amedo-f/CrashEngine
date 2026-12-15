@@ -28,7 +28,8 @@ public sealed partial class CollisionWorld
                 var t = _tris[ti];
                 if ((SurfaceMask(t.Surface) & mask) == 0) continue;
                 Vector3 v1 = _verts[t.A], v2 = _verts[t.B], v3 = _verts[t.C]; // 2026-12-07
-                if (!Overlap(Vector3.Min(Vector3.Min(v1, v2), v3), Vector3.Max(Vector3.Max(v1, v2), v3), min, max)) continue; // 2026-12-07
+                TriangleBounds_201400(out var tmin, out var tmax, v1, v2, v3); // 2026-12-14
+                if (!Overlap(tmin, tmax, min, max)) continue; // 2026-12-07
                 if (!TriangleTouchesBox_2805C8(ti, v1, v2, v3, min, max)) continue; // 2026-12-07
                 result.Add(ti);
                 if (result.Count == limit) return result.Count;
@@ -168,6 +169,27 @@ public sealed partial class CollisionWorld
                                     (corner & 4) != 0 ? old.Min.Z : old.Max.Z, 1f);
             point = Transform_18E4F0(matrix, point);
             GrowBoxByPoint_1FF678(ref box, point); // Amedo 2026-12-07
+        }
+    }
+
+    // 2026-12-14
+    public static void TriangleBounds_201400(out Vector3 min, out Vector3 max, in Vector3 first, in Vector3 second, in Vector3 third)
+    {
+        min = new Vector3(Ps2Min(first.X, second.X), Ps2Min(first.Y, second.Y), Ps2Min(first.Z, second.Z));
+        max = new Vector3(Ps2Max(first.X, second.X), Ps2Max(first.Y, second.Y), Ps2Max(first.Z, second.Z));
+        min = new Vector3(Ps2Min(min.X, third.X), Ps2Min(min.Y, third.Y), Ps2Min(min.Z, third.Z));
+        max = new Vector3(Ps2Max(max.X, third.X), Ps2Max(max.Y, third.Y), Ps2Max(max.Z, third.Z));
+    }
+
+    // 2026-12-14
+    public static void BoxCorners_1F9B78(in MinMaxBox box, Span<Vector4> corners, in Matrix4x4 matrix)
+    {
+        for (int corner = 0; corner < 8; corner++)
+        {
+            int around = corner & 3;
+            var point = new Vector4(around == 1 || around == 2 ? box.Max.X : box.Min.X, corner >= 4 ? box.Max.Y : box.Min.Y,
+                                    around >= 2 ? box.Max.Z : box.Min.Z, 1f);
+            corners[corner] = Transform_18E4F0(matrix, point);
         }
     }
 

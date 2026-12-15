@@ -18,6 +18,8 @@ public sealed class StreamLink
     public IReadOnlyList<ConvexHull> Boxes { get; }
     public WallHull? Wall { get; }
     public bool ViewerInside { get; set; }
+    public Matrix4x4 ObjectMatrix_10 { get; } // 2026-12-14
+    public Matrix4x4 ChunkMatrix_50 { get; } // 2026-12-14
 
     public StreamLink(TwinChunkLink source)
     {
@@ -26,6 +28,8 @@ public sealed class StreamLink
         uint file = (source.IsRendered ? 1u : 0u) | ((uint)(source.UnkNum & 0x3F) << 1) | (source.KeepLoaded ? 0x80u : 0u)
                   | (source.IsLoadWallActive ? 0x100u : 0u) | (source.LoadingWall is not null ? 0x80000u : 0u);
         Flags  = file | 0x10000;
+        ObjectMatrix_10 = CrashEngine.Importer.MeshDecoder.TwinMatToSys(source.ObjectMatrix); // Amedo 2026-12-14
+        ChunkMatrix_50 = CrashEngine.Importer.MeshDecoder.TwinMatToSys(source.ChunkMatrix); // Amedo 2026-12-14
         Boxes  = source.ChunkLinksCollisionData.Select(b => ConvexHull.From(b.BondingBoxBuilder)).ToArray();
         if (source.LoadingWall is { } lw)
         {

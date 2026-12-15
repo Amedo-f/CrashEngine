@@ -81,7 +81,7 @@ public sealed partial class CollisionWorld
     }
 
     // 2026-12-07
-    private static bool InsideBox(in Vector3 min, in Vector3 max, in Vector3 p) =>
+    internal static bool InsideBox(in Vector3 min, in Vector3 max, in Vector3 p) => // 2026-12-14
         !(p.X < min.X || p.Y < min.Y || p.Z < min.Z) && !(max.X < p.X || max.Y < p.Y || max.Z < p.Z);
 
     // 2026-12-07

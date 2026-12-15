@@ -4,9 +4,28 @@ using CrashEngine.Core;
 namespace CrashEngine.Runtime.AgentLab;
 
 // Amedo
-public sealed partial class AgentLabWorld
+public sealed partial class AgentLabWorld : IInstanceNodes
 {
     private readonly List<InstanceCell> _moved_323540 = new();
+
+    public Func<AgentLabAgent, int>? ReleaseInstance_197570 { get; set; } // Amedo 2026-12-14
+
+    // Amedo 2026-12-14
+    void IInstanceNodes.AddNodes_198730(InstanceCell instance)
+    {
+        if (instance is not AgentCell { Agent: var agent } || agent.NodesListed) return;
+        agent.NodesListed = true;
+        Reregister_198730(agent);
+    }
+
+    // Amedo 2026-12-14
+    void IInstanceNodes.RemoveNodes_198888(InstanceCell instance)
+    {
+        if (instance is AgentCell { Agent: var agent }) agent.NodesListed = false;
+    }
+
+    // Amedo 2026-12-14
+    bool IInstanceNodes.FreeOne_1986A8() => false;
     public int MovedProcessed { get; private set; }
 
     // Amedo
@@ -97,13 +116,155 @@ public sealed partial class AgentLabWorld
         collision.Cell_14 = InstanceHulls.NoCell; // Amedo 2026-12-07
     }
 
-    // Amedo
-    internal void MoveToChunk_1ED188(AgentLabAgent agent, WorldChunk from)
+    // 2026-12-14
+    public static int SortIntoCells_1EB020(InstanceCell instance, SceneryTree? tree, InstanceCell?[] grid)
     {
-        if (!agent.InChunk_A0 || agent.Asleep) return;
-        Reregister_198730(agent); // Amedo
-        agent.LeaveTree();
-        agent.SortIntoCells_1EB020();
+        var collision = instance.Collision_10;
+        if (collision.HullMatrix_1C is null) instance.BoundsFromPlace();
+        if (collision.SceneryCell_C is not null) return 0;
+        if (tree?.Root is { } root) // Amedo
+        {
+            var cell = tree.Find(instance.BoxMin_40, instance.BoxMax_50) ?? root;
+            collision.SceneryCell_C = cell;
+            if ((instance.Flags_4 & 0x40000) == 0x40000) InstanceCell.CellListAdd_1EFC10(ref cell.DynamicInstances_24, instance);
+            else InstanceCell.CellListAdd_1EFC10(ref cell.Instances_20, instance);
+        }
+        CellsSort_1EB020(instance, grid);
+        return 1;
+    }
+
+    // 2026-12-14
+    public static WorldChunk? MoveToCell_1F0418(InstanceCell instance, SceneryTree.Node cell)
+    {
+        var collision = instance.Collision_10;
+        if (collision.SceneryCell_C is { } old)
+        {
+            if ((instance.Flags_4 & 0x40000) == 0x40000) InstanceCell.CellListRemove_1EFC40(ref old.DynamicInstances_24, instance);
+            else InstanceCell.CellListRemove_1EFC40(ref old.Instances_20, instance);
+        }
+        if ((instance.Flags_4 & 0x40000) == 0x40000) InstanceCell.CellListAdd_1EFC10(ref cell.DynamicInstances_24, instance);
+        else InstanceCell.CellListAdd_1EFC10(ref cell.Instances_20, instance);
+        collision.SceneryCell_C = cell;
+        return cell.Chunk_30;
+    }
+
+    // 2026-12-14
+    internal static void LeaveCells(InstanceCell instance)
+    {
+        var collision = instance.Collision_10;
+        if (collision.SceneryCell_C is { } cell)
+        {
+            if ((instance.Flags_4 & 0x40000) == 0x40000) InstanceCell.CellListRemove_1EFC40(ref cell.DynamicInstances_24, instance);
+            else InstanceCell.CellListRemove_1EFC40(ref cell.Instances_20, instance);
+            collision.SceneryCell_C = null;
+        }
+        CellsLeave(instance);
+    }
+
+    // 2026-12-14
+    public static int ChunkAddInstance_1F1940(WorldChunk chunk, InstanceCell instance)
+    {
+        if (instance.Chunk_A0 is not null) return 0;
+        instance.Chunk_A0 = chunk;
+        if ((instance.Flags_4 & 1) != 1) SortIntoCells_1EB020(instance, chunk.Tree, CellsOf_160(chunk));
+        return chunk.Instances_15C is { } instances ? instances.AddInstance_198B30(instance) & 0xFF : 0; // Amedo
+    }
+
+    // 2026-12-14
+    public static int ChunkRemoveInstance_1ED0A8(WorldChunk chunk, InstanceCell instance)
+    {
+        if (instance.Chunk_A0 is null) return 0;
+        if ((instance.Flags_4 & 1) != 1) LeaveCells(instance);
+        instance.Chunk_A0 = null;
+        return chunk.Instances_15C is { } instances ? instances.RemoveInstance_198B90(instance) & 0xFF : 0; // Amedo
+    }
+
+    [ThreadStatic] private static bool _changingChunk_309C53; // Amedo 2026-12-14
+    public static bool ChangingChunk_309C53 { get => _changingChunk_309C53; private set => _changingChunk_309C53 = value; } // 2026-12-14
+
+    // 2026-12-14
+    public static int MoveToChunk_1ED188(WorldChunk target, InstanceCell instance)
+    {
+        ChangingChunk_309C53 = false;
+        bool awake = (instance.Flags_4 & 1) == 0;
+        if (instance.Chunk_A0 is { } from)
+        {
+            ChangingChunk_309C53 = true;
+            if (awake) LeaveCells(instance);
+            instance.Chunk_A0 = null;
+            int removed = from.Instances_15C is { } old ? old.RemoveInstance_198B90(instance) : 0; // Amedo
+            if ((removed & 0xFF) == 0) return 0;
+            ChangingChunk_309C53 = false;
+        }
+        if (target.Instances_15C is not { } instances) return instance.Release_A4_20();
+        instance.Chunk_A0 = target;
+        if (awake) SortIntoCells_1EB020(instance, target.Tree, CellsOf_160(target));
+        return instances.AddInstance_198B30(instance) & 0xFF;
+    }
+
+    // 2026-12-14
+    public static int ChunkSleepInstance_1ED368(WorldChunk chunk, InstanceCell instance)
+    {
+        if (instance.Chunk_A0 is null) return 0;
+        if ((instance.Flags_4 & 1) != 1) LeaveCells(instance);
+        return chunk.Instances_15C is { } instances ? instances.SleepInstance_198AD0(instance) : 0; // Amedo
+    }
+
+    // 2026-12-14
+    public static int ChunkWakeInstance_1F19F8(WorldChunk chunk, InstanceCell instance)
+    {
+        if (instance.Chunk_A0 is null) return 0;
+        int woke = chunk.Instances_15C is { } instances ? instances.WakeInstance_198A70(instance) : 0; // Amedo
+        if ((instance.Flags_4 & 1) == 0) return woke;
+        SortIntoCells_1EB020(instance, chunk.Tree, CellsOf_160(chunk));
+        return woke;
+    }
+
+    // 2026-12-14
+    internal static bool Releasing_120(WorldChunk chunk)
+    {
+        uint state = chunk.Flags_120 & 0x3C0000;
+        return state == 0x80000 || state == 0xC0000;
+    }
+
+    // 2026-12-14
+    public static int ChunkMakeGlobal_1F1B40(WorldChunk chunk, int checkState, int way, InstanceCell instance)
+    {
+        if (checkState != 0 && Releasing_120(chunk)) return 0;
+        if ((instance.Flags_4 & 1) != 1) instance.Sleep_A4_18();
+        chunk.Instances_15C?.MakeGlobal_198D78(way, instance);
+        return 1;
+    }
+
+    // 2026-12-14
+    public static int ChunkMakeGlobalWhere_1F1BF0(WorldChunk chunk, int checkState, int way, in InstanceFilter filter)
+    {
+        if (checkState != 0 && Releasing_120(chunk)) return 0;
+        chunk.RigidBodies_164?.Release_2524F8();
+        chunk.Tree?.Root?.SleepInstances_1F0A20(filter);
+        chunk.Instances_15C?.MakeGlobalWhere_198DC8(way, filter);
+        return 1;
+    }
+
+    // 2026-12-14
+    public static void ChunkListMakeGlobalWhere_1F1038(WorldChunk? current, IReadOnlyList<WorldChunk> chunks, int way, in InstanceFilter filter)
+    {
+        if (current is not null) ChunkMakeGlobalWhere_1F1BF0(current, 1, way, filter);
+        for (int i = 0; i < chunks.Count; i++)
+            if (!ReferenceEquals(chunks[i], current)) ChunkMakeGlobalWhere_1F1BF0(chunks[i], 1, way, filter);
+    }
+
+    // 2026-12-14
+    public static int LinkedChunkTakeInstance_1EF9A0(WorldChunk? target, InstanceCell instance) =>
+        target is not null ? MoveToChunk_1ED188(target, instance) : 0;
+
+    // 2026-12-14
+    public static void MoveThroughLink_1EF9D0(in Matrix4x4 link, InstanceCell instance)
+    {
+        var place = instance.Place_8;
+        place.RotateAndTranslate_18AFA8();
+        var moved = GameMath.Mul_18E5A0(place.Matrix, link);
+        if (place.SetPlaceMatrix_18AF40(moved) != 0) instance.QueueObject_197048();
     }
 
     // Amedo
@@ -126,6 +287,7 @@ public sealed partial class AgentLabWorld
     }
 
     private readonly InstanceSearch _query = new(new InstanceCell?[0x100]); // Amedo 2026-12-07
+    internal readonly InstanceSearch PairsQuery_246D00 = new(new InstanceCell?[0x40]); // Amedo 2026-12-14
 
     // Amedo 2026-12-07
     internal InstanceSearch StartQuery(int most, uint unwanted, uint wanted, bool allWanted, AgentLabAgent? skip)

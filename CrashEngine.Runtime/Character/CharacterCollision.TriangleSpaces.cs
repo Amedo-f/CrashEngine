@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.Intrinsics; // Amedo 2026-12-14
 using CrashEngine.Core;
 using CrashEngine.Runtime.Physics;
 
@@ -42,7 +43,7 @@ public sealed partial class CharacterCollision
     private readonly Vector4[] _support = new Vector4[18]; // Amedo 2026-12-08
 
     // 2026-12-08
-    private static Vector4 TagAxis(in Vector4 axis, uint tag) => new(axis.X, axis.Y, axis.Z, BitConverter.UInt32BitsToSingle(tag));
+    private static Vector4 TagAxis(in Vector4 axis, uint tag) => axis.AsVector128().AsUInt32().WithElement(3, tag).AsSingle().AsVector4(); // Amedo 2026-12-14
 
     // 2026-12-08
     private static Vector4 Cross(in Vector4 a, in Vector4 b) =>
@@ -59,7 +60,15 @@ public sealed partial class CharacterCollision
     }
 
     // 2026-12-08
-    public static int TriangleHullAxes_2823D8(in CollisionWorld.Triangle triangle, ConvexHull hull, Span<Vector4> axes)
+    public static int TriangleHullAxes_2823D8(in CollisionWorld.Triangle triangle, ConvexHull hull, Span<Vector4> axes) =>
+        TriangleHullAxes_2823D8(triangle, hull, false, default, axes);
+
+    // 2026-12-13
+    public static int TriangleHullAxes_2823D8(in CollisionWorld.Triangle triangle, ConvexHull hull, in Matrix4x4 matrix, Span<Vector4> axes) =>
+        TriangleHullAxes_2823D8(triangle, hull, true, matrix, axes);
+
+    // 2026-12-13
+    private static int TriangleHullAxes_2823D8(in CollisionWorld.Triangle triangle, ConvexHull hull, bool turned, in Matrix4x4 matrix, Span<Vector4> axes)
     {
         Span<Vector4> vertices = [new Vector4(triangle.A, 1f), new Vector4(triangle.B, 1f), new Vector4(triangle.C, 1f)];
         Span<Vector4> edges = stackalloc Vector4[3];
@@ -73,10 +82,18 @@ public sealed partial class CharacterCollision
         float inverse = GameMath.InvLength_11C030(LengthEpsilon, normal);
         axes[0] = TagAxis(new Vector4(GameMath.Ps2Mul(normal.X, inverse), GameMath.Ps2Mul(normal.Y, inverse), GameMath.Ps2Mul(normal.Z, inverse), normal.W), FirstNormal);
         int count = 1;
-        foreach (var faceNormal in hull.Normals) axes[count++] = TagAxis(new Vector4(faceNormal, 0f), SecondNormal);
+        foreach (var faceNormal in hull.Normals)
+        {
+            var own = new Vector4(faceNormal, 0f);
+            axes[count++] = TagAxis(turned ? GameMath.Rotate3_18E4B8(matrix, own) : own, SecondNormal);
+        }
         foreach (var direction in hull.EdgeDirs)
+        {
+            var own = new Vector4(direction, 0f);
+            if (turned) own = GameMath.Rotate3_18E4B8(matrix, own);
             foreach (var edge in edges)
-                AddCrossAxis(Cross(edge, new Vector4(direction, 0f)), axes, ref count);
+                AddCrossAxis(Cross(edge, own), axes, ref count);
+        }
         return count;
     }
 

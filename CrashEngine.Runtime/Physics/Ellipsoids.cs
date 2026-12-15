@@ -263,7 +263,7 @@ public static class Ellipsoids
         s = Ps2Mul(s, ut);
         a = Ps2Sub(a, s);
         a = Ps2Mul(a, k);
-        S(e, 0xA0, a.X); S(e, 0xA4, a.Y); S(e, 0xA8, a.Z);
+        S(e, 0xA0, a.X); S(e, 0xA4, a.Y); S(e, 0xA8, a.Z); S(e, 0xAC, 1f);
         float dot = Ps2Add(Ps2Mul(a.X, dir.X), Ps2Mul(a.Y, dir.Y));
         dot = Ps2Add(dot, Ps2Mul(a.Z, dir.Z));
         return Ps2Mul(dot, t);

@@ -36,12 +36,25 @@ public sealed class WallHull
     }
 
     // 2026-12-06
-    public bool Contains_1EC0C8(Vector3 p)
+    public bool Contains_1EC0C8(in Vector4 p) // 2026-12-14
     {
         float d = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(Plane.X, p.X), GameMath.Ps2Mul(Plane.Y, p.Y)), GameMath.Ps2Mul(Plane.Z, p.Z)), Plane.W);
         if (!(d < 2f) || !(0f < d)) return false;
-        if (GameMath.PlaneSideOf_18D1D8(Plane, p) != 1) return false;
-        var sides = GameMath.TransformByRows_18E530(Edges, new Vector4(p, 1f));
+        if (GameMath.PlaneSideOf_18D1D8(Plane, new Vector3(p.X, p.Y, p.Z)) != 1) return false; // 2026-12-14
+        var sides = GameMath.TransformByRows_18E530(Edges, p); // 2026-12-14
         return 0f <= sides.X && 0f <= sides.Y && 0f <= sides.Z && 0f <= sides.W;
+    }
+
+    // 2026-12-06
+    public static void PortalPlanes_1EBF38(WallHull wall, Vector3 eye, Span<Vector4> planes)
+    {
+        var c = wall.Corners;
+        var center = c[0];
+        for (int i = 1; i < 4; i++) center = new Vector3(GameMath.Ps2Add(center.X, c[i].X), GameMath.Ps2Add(center.Y, c[i].Y), GameMath.Ps2Add(center.Z, c[i].Z)); // 2026-12-06
+        center = new Vector3(GameMath.Ps2Mul(center.X, 0.25f), GameMath.Ps2Mul(center.Y, 0.25f), GameMath.Ps2Mul(center.Z, 0.25f)); // 2026-12-06
+        planes[0] = GameMath.FacePlaneTowards_200E98(GameMath.PlaneFromTriangle_185DC0(c[0], c[1], c[2]), center);
+        for (int i = 0; i < 4; i++)
+            planes[i + 1] = GameMath.FacePlaneTowards_200E98(GameMath.PlaneFromTriangle_185DC0(eye, c[i], c[(i + 1) % 4]), center);
+        planes[5] = GameMath.PlaneFromTriangle_185DC0(eye, c[3], c[0]);
     }
 }
