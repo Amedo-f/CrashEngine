@@ -1,6 +1,7 @@
 using System.Numerics;
 using CrashEngine.Runtime.AgentLab;
 using CrashEngine.Runtime.Character;
+using CrashEngine.Runtime.Game;
 using CrashEngine.Runtime.Physics;
 using Twinsanity.TwinsanityInterchange.Common.CameraSubtypes;
 using Twinsanity.TwinsanityInterchange.Enumerations;
@@ -11,19 +12,34 @@ using CrashEngine.Core;
 namespace CrashEngine.Runtime.Camera;
 
 // Amedo 2026-09-28
-public sealed class RuntimeGameCamera : ICutsceneCamera
+public sealed class RuntimeGameCamera : ICutsceneCamera, ICameraZones
 {
     private sealed record Zone(uint Address, ConvexHull Hull, Matrix4x4 Matrix, (Vector3 Min, Vector3 Max) Bounds, uint Priority, uint Id,
-                               Vector4 Position, Vector4 Rotation, Vector4 Scale); // Amedo 2026-11-30
+                               Vector4 Position, Vector4 Rotation, Vector4 Scale, ZoneCell Cell, WorldChunk Chunk, PS2AnyCamera Cam); // Amedo 2026-12-15
     private readonly Dictionary<PS2AnyCamera, int> _zoneIndex = new(ReferenceEqualityComparer.Instance); // Amedo 2026-11-30
 
-    private static readonly int[][] AxisSources = [[2], [3], [], [1, 5], [0, 4]];
-    private static readonly int[] ButtonSources = [19, 20, 16, 17];
-    private const float DeadZone = 0.3f;
+    private static readonly ButtonBindings RigBindings = MakeRigBindings(); // 2026-12-14
+
+    // 2026-12-14
+    private static ButtonBindings MakeRigBindings()
+    {
+        var b = new ButtonBindings(5, 3);
+        b.AddAxis_2B3B58(0.3f, 0, 2);
+        b.AddAxis_2B3B58(0.3f, 1, 3);
+        b.AddAxis_2B3B58(0.3f, 3, 1);
+        b.AddAxis_2B3B58(0.3f, 3, 5);
+        b.AddAxis_2B3B58(0.3f, 4, 0);
+        b.AddAxis_2B3B58(0.3f, 4, 4);
+        b.SetDigitalBind_2B3B00(0, 19);
+        b.SetDigitalBind_2B3B00(0, 20);
+        b.SetDigitalBind_2B3B00(0, 16);
+        b.SetDigitalBind_2B3B00(0, 17);
+        return b;
+    }
 
     private readonly AgentLabWorld _world;
     private readonly List<Zone> _zones = new();
-    private readonly List<(AgentLabAgent Agent, uint Node)> _zoneTargets = new(); // Amedo 2026-09-29
+    private readonly List<(AgentLabAgent Agent, uint Node, uint Zone)> _zoneTargets = new(); // Amedo 2026-12-15
     private readonly uint _inst, _node, _c, _motion;
     private uint _comp, _c9; // Amedo 2026-10-30
     private readonly record struct FollowKey(BaseTwinSection Section, uint Id); // Amedo 2026-12-04
@@ -206,7 +222,7 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
         Memory.U(_inst + 8, _node);
         Memory.B(_inst + 0x153, 2);
         Memory.U(_c + 0x10, _motion);
-        LoadZones(world);
+        world.CameraZones = this; // 2026-12-15
         Sync(c, crash);
         Camera.SetTime((uint)world.NowTicks, 0);
         _comp = Camera.CreatePlayerCamera(_inst, _c);
@@ -279,8 +295,8 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
         if (_world.PlayerCharacter is { } c && _world.Player is { } player) Sync(c, player.GameMatrix); // Amedo 2026-12-04
         for (int i = 0; i < _zoneTargets.Count; i++) // Amedo 2026-12-04
         {
-            var (agent, node) = _zoneTargets[i];
-            if (_world.Find(agent.Instance.Section, agent.Instance.Source.GetID()) is { } now) _zoneTargets[i] = (now, node);
+            var (agent, node, zone) = _zoneTargets[i];
+            if (_world.Find(agent.Instance.Section, agent.Instance.Source.GetID()) is { } now) _zoneTargets[i] = (now, node, zone); // Amedo 2026-12-15
         }
         _bound = null; // Amedo 2026-12-04
     }
@@ -337,17 +353,44 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
     public float ActiveFov => ActiveCamera is var a && a != 0 && a != Camera.Handle(_comp + 0x20)
         ? Memory.I(Camera.CameraComponent(a) + 0x1C) * 360f / 65536f : ShownFov;
 
-    private void LoadZones(AgentLabWorld world)
+    // 2026-12-15
+    public void LoadZonesOf_26DF60(WorldChunk chunk, BaseTwinSection cameras, BaseTwinSection? instances, long order)
     {
-        for (int lid = Constants.LEVEL_LAYOUT_1_SECTION; lid <= Constants.LEVEL_LAYOUT_8_SECTION; lid++)
+        for (int i = 0; i < cameras.GetItemsAmount(); i++)
+            if (cameras.GetItem(i) is PS2AnyCamera cam) AddZone(cam, instances, chunk, order + i);
+    }
+
+    // Amedo 2026-12-15
+    public void DropZonesOf(WorldChunk? chunk)
+    {
+        for (int i = _zones.Count - 1; i >= 0; i--)
         {
-            var layout = world.Rm2.GetItem<BaseTwinSection>((uint)lid); // Amedo 2026-09-29
-            var section = layout?.GetItem<BaseTwinSection>((uint)Constants.LAYOUT_CAMERAS_SECTION);
-            if (section is null) continue;
-            var instances = layout!.GetItem<BaseTwinSection>((uint)Constants.LAYOUT_INSTANCES_SECTION);
-            for (int i = 0; i < section.GetItemsAmount(); i++)
-                if (section.GetItem(i) is PS2AnyCamera cam) AddZone(cam, instances);
+            var z = _zones[i];
+            if (chunk is not null && !ReferenceEquals(z.Chunk, chunk)) continue;
+            _world.RemoveZoneCell(z.Cell);
+            _zoneTargets.RemoveAll(t => t.Zone == z.Address);
+            _overlapping.Remove(z.Address);
+            _zones.RemoveAt(i);
         }
+        _zoneIndex.Clear();
+        for (int i = 0; i < _zones.Count; i++) _zoneIndex[_zones[i].Cam] = i;
+    }
+
+    // 2026-12-15
+    public void TakeChosenCamera_15E9D8()
+    {
+        if (_comp == 0) return; // Amedo
+        Camera.ZoneRequestReset_15E9D8(_comp + 0x30);
+        _overlapping.Clear(); // Amedo
+    }
+
+    // 2026-12-15
+    public void OfferCamera(ZoneCell zone)
+    {
+        if (_comp == 0) return; // Amedo
+        if (((Memory.Q(zone.Address + 0x18) >> 20) & 1) == 0) return;
+        _overlapping.Add(zone.Address); // Amedo
+        Camera.ZoneRequest_15E9F0(_comp + 0x30, zone.Address, zone.Priority, _c);
     }
 
     // 2026-12-04
@@ -358,7 +401,7 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
         return flags | 0x40000u;
     }
 
-    private void AddZone(PS2AnyCamera cam, BaseTwinSection? instances)
+    private void AddZone(PS2AnyCamera cam, BaseTwinSection? instances, WorldChunk chunk, long order)
     {
         uint zd = Camera.Alloc(0x90, "zone data");
         var m = Memory;
@@ -378,7 +421,7 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
                 uint inst = Camera.Alloc(0x160, "zone target instance");
                 uint node = Camera.Alloc(0x70, "zone target node");
                 m.U(inst + 8, node);
-                _zoneTargets.Add((agent, node));
+                _zoneTargets.Add((agent, node, obj)); // Amedo 2026-12-15
                 m.U(obj + 0xE4 + (uint)count * 4, inst);
                 count++;
             }
@@ -387,8 +430,11 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
         var rotation = new Vector4(t.Rotation.X, t.Rotation.Y, t.Rotation.Z, t.Rotation.W);
         var scale = new Vector4(t.Scale.X, t.Scale.Y, t.Scale.Z, t.Scale.W);
         var (hull, matrix) = ZoneBox(position, rotation, scale);
+        var bounds = hull.Bounds(matrix);
+        var cell = new ZoneCell { Address = obj, Priority = m.U(obj + 0x18) & 0xFF, Hull = hull, Matrix = matrix, Order = order }; // 2026-12-15
+        _world.PlaceZoneCell(cell, chunk, bounds.Min, bounds.Max); // 2026-12-15
         _zoneIndex[cam] = _zones.Count;
-        _zones.Add(new Zone(obj, hull, matrix, hull.Bounds(matrix), m.U(obj + 0x18) & 0xFF, cam.GetID(), position, rotation, scale)); // Amedo 2026-09-29
+        _zones.Add(new Zone(obj, hull, matrix, bounds, cell.Priority, cam.GetID(), position, rotation, scale, cell, chunk, cam)); // Amedo 2026-12-15
     }
 
     // Amedo 2026-11-30
@@ -418,11 +464,16 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
         {
             Memory.B(z.Address + 0x18, (byte)priority);
             _zones[i] = z = z with { Priority = priority };
+            z.Cell.Priority = priority; // Amedo 2026-12-15
         }
         if (position == z.Position && rotation == z.Rotation && scale == z.Scale) return;
         var (hull, matrix) = ZoneBox(position, rotation, scale);
         Memory.V(z.Address + 0x40, new Vector4(position.X, position.Y, position.Z, 1f));
-        _zones[i] = z with { Hull = hull, Matrix = matrix, Bounds = hull.Bounds(matrix), Position = position, Rotation = rotation, Scale = scale };
+        var bounds = hull.Bounds(matrix); // Amedo 2026-12-15
+        _zones[i] = z with { Hull = hull, Matrix = matrix, Bounds = bounds, Position = position, Rotation = rotation, Scale = scale };
+        z.Cell.Hull = hull; // Amedo 2026-12-15
+        z.Cell.Matrix = matrix;
+        _world.PlaceZoneCell(z.Cell, z.Chunk, bounds.Min, bounds.Max);
     }
 
     // Amedo 2026-12-09
@@ -501,7 +552,7 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
         m.F(_c + 0x300, 0f);
         m.I(_motion + 0x14, c.MotionFlags);
         SyncFollowed(); // Amedo
-        foreach (var (agent, node) in _zoneTargets) // Amedo 2026-09-29
+        foreach (var (agent, node, _) in _zoneTargets) // Amedo 2026-12-15
         {
             var g = agent.GameMatrix;
             m.M(node, g);
@@ -690,28 +741,9 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
         _world.Log?.Invoke($"{Tag(args, op)} follow node: positioner flags 0x{Memory.Q(_comp + 0x380):X} target flags 0x{Memory.Q(_comp + 0x1A0):X} 0x630 0x{Memory.Q(_comp + 0x630):X}");
     }
 
-    private static float Axis(CharacterPad pad, int slot)
-    {
-        float scale = 1f / (1f - DeadZone), result = 0f;
-        foreach (int s in AxisSources[slot])
-        {
-            float v = pad.Axis(s);
-            float r = v < 0f ? (v < -DeadZone ? (v + DeadZone) * scale : 0f) : (DeadZone < v ? (v - DeadZone) * scale : 0f);
-            if (MathF.Abs(r) <= 5e-5f) continue;
-            if (MathF.Abs(result) <= 5e-5f) result = r;
-        }
-        return result;
-    }
+    private static float Axis(CharacterPad pad, int slot) => RigBindings.AxisValue_2B32C0(pad, slot); // 2026-12-14
 
-    private static float Button(CharacterPad pad)
-    {
-        foreach (int s in ButtonSources)
-        {
-            float v = pad.GetButtonPressure_2B19D0(s);
-            if (5e-5f < MathF.Abs(v)) return v;
-        }
-        return 0f;
-    }
+    private static float Button(CharacterPad pad) => RigBindings.Pressure_2B3128(pad, 0); // 2026-12-14
 
     public void Update(CharacterPad pad, uint dtTicks)
     {
@@ -728,7 +760,6 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
         }
         if (_c9 == 0 || Camera.Handle(_comp + 0x20) == 0) return; // Amedo 2026-12-04
         Camera.SetTime((uint)_world.NowTicks, dtTicks);
-        RequestZones_131320(c, player);
         if (play) PlayUpdate(pad, c);
         else Camera.PlayerCameraUpdate_172A48(_comp, GameCamera.TimeStruct, _inst, _c); // Amedo 2026-11-09
         FinishUpdate(Memory.U(Camera.Handle(_comp + 0x20) + 8));
@@ -747,6 +778,9 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
         _c9 = Camera.CameraComponent(Camera.Handle(_comp + 0x20));
         Memory.U(_inst + 0xD8 + 0x16 * 4, _comp);
     }
+
+    // 2026-12-14
+    public bool ControlsLocked_162F68() => Camera.Component_192118(_inst, 0x16) is var comp && comp != 0 && ((Memory.Q(comp + 0x30) >> 4) & 1) != 0;
 
     // Amedo 2026-12-04
     public void SwitchPlayerCamera_177A90()
@@ -782,23 +816,6 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
         c.LookStickX = Axis(pad, 0); // Amedo 2026-09-29
         c.LookStickY = Axis(pad, 1);
         Camera.PlayerCameraUpdate_172A48(_comp, GameCamera.TimeStruct, _inst, _c);
-    }
-
-    private void RequestZones_131320(CharacterController c, AgentLabAgent player)
-    {
-        uint p = _comp + 0x30;
-        Camera.ZoneRequestReset_15E9D8(p);
-        var hullMatrix = player.GameMatrix;
-        var (min, max) = c.TriggerHull.Bounds(hullMatrix);
-        _overlapping.Clear(); // Amedo 2026-09-29
-        foreach (var z in _zones)
-        {
-            if (((Memory.Q(z.Address + 0x18) >> 20) & 1) == 0) continue;
-            if (!CollisionWorld.Overlap(min, max, z.Bounds.Min, z.Bounds.Max)) continue;
-            if (!ConvexHull.Overlaps(c.TriggerHull, hullMatrix, z.Hull, z.Matrix)) continue;
-            _overlapping.Add(z.Address);
-            Camera.ZoneRequest_15E9F0(p, z.Address, z.Priority, _c);
-        }
     }
 
     // Amedo 2026-09-29
@@ -869,11 +886,5 @@ public sealed class RuntimeGameCamera : ICutsceneCamera
     }
 
     // Amedo 2026-09-28
-    public void ReloadZones()
-    {
-        _zones.Clear();
-        _zoneIndex.Clear(); // Amedo 2026-11-30
-        _zoneTargets.Clear(); // Amedo 2026-09-29
-        LoadZones(_world);
-    }
+    public void ReloadZones() => _world.ReloadCameraZones(); // Amedo 2026-12-15
 }

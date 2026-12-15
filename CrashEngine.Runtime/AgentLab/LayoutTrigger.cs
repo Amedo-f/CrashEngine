@@ -37,6 +37,7 @@ public sealed class LayoutTrigger
     public Matrix4x4 Matrix { get; }
     public (Vector3 Min, Vector3 Max) Bounds { get; }
     public int Index { get; init; }
+    public long Order { get; init; } // Amedo 2026-12-15
     public int LastCheck;
     public bool KeepsTime; // Amedo 2026-12-02
     public Vector4 Force = new(0f, 0f, 0f, 1f); // Amedo 2026-09-29

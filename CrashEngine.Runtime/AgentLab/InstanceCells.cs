@@ -15,9 +15,13 @@ public abstract partial class InstanceCell
     private static readonly int[] Base_3B4640 = [0, 0x100, 0x200, 0x300];
     private static readonly int[] Mask_2FBB70 = [0xF, 0xF, 0xF, 0];
 
-    internal InstanceCell? Prev_148;
-    internal InstanceCell? Next_14C;
+    public InstanceCell? Prev_140; // 2026-12-14
+    public InstanceCell? Next_144; // 2026-12-14
+    public InstanceCell? Prev_148; // Amedo 2026-12-14
+    public InstanceCell? Next_14C; // Amedo 2026-12-14
     internal bool Queued_4;
+    private WorldChunk? _chunk_A0; // 2026-12-14
+    public virtual WorldChunk? Chunk_A0 { get => _chunk_A0; set => _chunk_A0 = value; } // 2026-12-14
 
     // Amedo 2026-12-07
     internal Vector3 BoxMin_40
@@ -114,43 +118,93 @@ public abstract partial class InstanceCell
     }
 
     // Amedo
-    public static void Insert_1999B0(InstanceCell?[] grid, int index, InstanceCell item)
+    private static ref InstanceCell? Previous(InstanceCell item, bool cellLinks) => ref cellLinks ? ref item.Prev_140 : ref item.Prev_148;
+
+    // Amedo
+    private static ref InstanceCell? Next(InstanceCell item, bool cellLinks) => ref cellLinks ? ref item.Next_144 : ref item.Next_14C;
+
+    // 2026-12-14
+    internal static void InstanceListPushFront_1999B0(InstanceCell item, ref InstanceCell? list, bool cellLinks)
     {
-        var head = grid[index];
+        var head = list;
         if (head is null)
         {
-            grid[index] = item;
-            item.Prev_148 = null;
-            item.Next_14C = null;
+            list = item;
+            Previous(item, cellLinks) = null;
+            Next(item, cellLinks) = null;
             return;
         }
-        head.Prev_148 = item;
-        item.Next_14C = head;
-        grid[index] = item;
+        Previous(head, cellLinks) = item;
+        Next(item, cellLinks) = list;
+        list = item;
+    }
+
+    // 2026-12-14
+    internal static void ListRemove_199938(InstanceCell item, ref InstanceCell? list, bool cellLinks)
+    {
+        var previous = Previous(item, cellLinks);
+        if (previous is null)
+        {
+            var next = Next(item, cellLinks);
+            if (next is null) list = null;
+            else
+            {
+                Previous(next, cellLinks) = null;
+                list = Next(item, cellLinks);
+            }
+        }
+        else
+        {
+            var next = Next(item, cellLinks);
+            if (next is null) Next(previous, cellLinks) = null;
+            else
+            {
+                Next(previous, cellLinks) = next;
+                Previous(next, cellLinks) = Previous(item, cellLinks);
+            }
+        }
+        Next(item, cellLinks) = null;
+        Previous(item, cellLinks) = null;
     }
 
     // Amedo
-    public static void Remove_199938(InstanceCell?[] grid, int index, InstanceCell item)
+    public static void Insert_1999B0(InstanceCell?[] grid, int index, InstanceCell item) => InstanceListPushFront_1999B0(item, ref grid[index], false);
+
+    // Amedo
+    public static void Remove_199938(InstanceCell?[] grid, int index, InstanceCell item) => ListRemove_199938(item, ref grid[index], false);
+
+    // 2026-12-14
+    internal static void CellListAdd_1EFC10(ref InstanceCell? list, InstanceCell instance) => InstanceListPushFront_1999B0(instance, ref list, true);
+
+    // 2026-12-14
+    internal static void CellListRemove_1EFC40(ref InstanceCell? list, InstanceCell instance) => ListRemove_199938(instance, ref list, true);
+
+    // 2026-12-14
+    public virtual void BoundsFromPlace()
     {
-        var prev = item.Prev_148;
-        var next = item.Next_14C;
-        if (prev is null)
-        {
-            if (next is null) grid[index] = null;
-            else
-            {
-                next.Prev_148 = null;
-                grid[index] = next;
-            }
-        }
-        else if (next is null) prev.Next_14C = null;
-        else
-        {
-            prev.Next_14C = next;
-            next.Prev_148 = prev;
-        }
-        item.Next_14C = null;
-        item.Prev_148 = null;
+        var place = Place_8;
+        place.RotateAndTranslate_18AFA8();
+        Collision_10.GetInstanceHullBounds_1EB158(place.Matrix, ref Collision_10.Box_30);
+    }
+
+    // 2026-12-14
+    public virtual void Sleep_A4_18()
+    {
+        Flags_4 |= 1;
+    }
+
+    // 2026-12-14
+    public virtual int Release_A4_20()
+    {
+        if ((Flags_4 >> 2 & 1) != 0) return 0;
+        Flags_4 |= 4;
+        return 1;
+    }
+
+    // 2026-12-14
+    public virtual void MakeGlobal_198EA0(int way)
+    {
+        Chunk_A0 = null;
     }
 }
 
@@ -167,6 +221,26 @@ public sealed class AgentCell : InstanceCell
     public override object Owner => Agent; // Amedo 2026-12-08
     public override bool Gone => Agent.Destroyed || !Agent.Entity.Active; // Amedo 2026-12-08
     public override Vector4? SphereBody_E0 => Agent.Component5 is { IsBox: false } body ? new Vector4(body.Position, body.Radius) : null; // Amedo 2026-12-08
+    public override void BoundsFromPlace() => Agent.CellBoxFromPlace(); // Amedo 2026-12-14
+    public override void Sleep_A4_18() => Agent.Sleep_197508(); // Amedo 2026-12-14
+    public override int Release_A4_20() => Agent.World.ReleaseInstance_197570?.Invoke(Agent) ?? 0; // Amedo 2026-12-14
+
+    // Amedo 2026-12-14
+    public override void MakeGlobal_198EA0(int way)
+    {
+        if (!Agent.Destroyed) Agent.MakeGlobal_198EA0(way);
+    }
+
+    // Amedo 2026-12-14
+    public override WorldChunk? Chunk_A0
+    {
+        get => Agent.InChunk_A0 ? Agent.Chunk : null;
+        set
+        {
+            Agent.InChunk_A0 = value is not null;
+            if (value is not null) Agent.Chunk = value;
+        }
+    }
 }
 
 // Amedo
@@ -188,6 +262,32 @@ public sealed class TriggerCell : InstanceCell
             if (_place is not null) return _place;
             _place = new PlaceTransform().Construct_18AE40();
             _place.SetPlaceMatrix_18AF40(Trigger.Matrix);
+            return _place;
+        }
+    }
+}
+
+// 2026-12-15
+public sealed class ZoneCell : InstanceCell
+{
+    public const uint ZoneComponent_100 = 0x100;
+    public uint Address; // Amedo 2026-12-15
+    public uint Priority;
+    public Physics.ConvexHull Hull = null!;
+    public Matrix4x4 Matrix;
+    public long Order; // Amedo 2026-12-15
+    public override uint Flags_4 { get; set; }
+    public override uint Components_D4 => ZoneComponent_100;
+    private PlaceTransform? _place;
+
+    // Amedo 2026-12-15
+    public override PlaceTransform Place_8
+    {
+        get
+        {
+            if (_place is not null) return _place;
+            _place = new PlaceTransform().Construct_18AE40();
+            _place.SetPlaceMatrix_18AF40(Matrix);
             return _place;
         }
     }

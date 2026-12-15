@@ -13,5 +13,6 @@ public interface ICutsceneCamera
     void Prepare_27DEC0(); // Amedo
     void PlayerCameraReset_15E538(); // Amedo
     void SwitchPlayerCamera_177A90(); // Amedo 2026-11-11
+    bool ControlsLocked_162F68(); // Amedo 2026-12-14
     System.Numerics.Matrix4x4 Pose { get; } // Amedo
 }

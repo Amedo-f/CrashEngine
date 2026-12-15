@@ -10,7 +10,7 @@ public sealed partial class CharacterController
     private const int TriggerBoxPoints = 11;
 
     public ConvexHull TriggerHull { get; private set; } = ConvexHull.Box(new Vector3(-1f), new Vector3(1f));
-    internal readonly List<AgentLab.LayoutTrigger> Triggers_110 = new(); // 2026-12-04
+    internal readonly List<AgentLab.InstanceCell> Triggers_110 = new(); // 2026-12-15
 
     // Amedo
     private void MakeBoxOfExitPoints_1395A0()
