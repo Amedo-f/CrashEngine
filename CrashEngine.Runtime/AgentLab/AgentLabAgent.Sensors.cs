@@ -62,7 +62,7 @@ public sealed partial class AgentLabAgent
         int now = World.NowTicks;
         foreach (var s in list)
         {
-            if (!s.Enabled || !(SensorF(s.Args, 11) <= (now - s.Last) * GameMath.TickToSec)) continue;
+            if (!s.Enabled || !(GameMath.ZeroDenormal(SensorF(s.Args, 11)) <= GameMath.Ps2Mul(now - s.Last, World.Clocks.SecondsPerClockUnit_3097E0))) continue; // 2026-12-14
             s.Last = now;
             switch (SensorArg(s.Args, 0) & 7)
             {

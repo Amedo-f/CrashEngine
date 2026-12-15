@@ -39,8 +39,8 @@ public sealed partial class AgentLabAgent
 
     private void UpdateChase(float dt)
     {
-        var here = LocalMatrix.Translation;
-        if (_sqrTolerance != 0f && GameMath.DistanceSq(here, _moveTarget) < _sqrTolerance)
+        var here = PlacePosition(); // 2026-12-14
+        if (_sqrTolerance != 0f && GameMath.Ps2DistanceSq(here, _moveTarget) < _sqrTolerance) // 2026-12-14
         {
             _translationDone = _rotationDone = true;
             return;
@@ -57,25 +57,19 @@ public sealed partial class AgentLabAgent
         }
 
         var tracking = !_chaseAir && _physics is { } physics && physics.Has(PhysicsController.Airborne) ? physics : null; // Amedo 2026-09-27
-        float turn = _chaseAir || tracking is not null ? SteerBodyTowards_22C330(_moveTarget, _homePower * dt, _chaseAir, _banking)
-                                                       : SteerTowards_22CD68(_moveTarget, _homePower * dt, _banking, _maxBank);
-
-        float speed = _chaseSpeed;
-        if (0f < _damping) // Amedo
-        {
-            float slow = dt * turn * (_damping * 100f);
-            if (0.9f < slow) slow = 0.9f;
-            speed -= speed * slow;
-        }
-        _chaseCurrentSpeed = speed;
+        float rate = GameMath.Ps2Mul(_homePower, dt); // 2026-12-14
+        float turn = _chaseAir || tracking is not null ? SteerBodyTowards_22C330(_moveTarget, rate, _chaseAir, _banking) // 2026-12-14
+                                                       : SteerTowards_22CD68(_moveTarget, rate, _banking, _maxBank); // 2026-12-14
+        float speed = ChaseSpeed_20F1C0(GameMath.Ps2Mul(dt, turn)); // 2026-12-14
 
         if (tracking is not null) GroundTrack(tracking, dt);
         var m = LocalMatrix;
-        var velocity = new Vector3(m.M31, m.M32, m.M33) * speed;
+        var velocity = GameMath.Ps2Mul(new Vector3(m.M31, m.M32, m.M33), speed); // 2026-12-14
         if (!_chaseAir) RecordGroundVelocity(velocity, tracking);
-        var move = ClampToRadius(velocity * dt);
-        if (MathF.Abs(move.X) <= 5e-5f && MathF.Abs(move.Y) <= 5e-5f && MathF.Abs(move.Z) <= 5e-5f) return;
-        SetLocalPosition(m.Translation + move);
+        var move = ClampToRadius(GameMath.Ps2Mul(velocity, dt)); // 2026-12-14
+        if (!(MathF.Abs(move.X) <= 5e-5f && MathF.Abs(move.Y) <= 5e-5f && MathF.Abs(move.Z) <= 5e-5f)) // 2026-12-14
+            SetLocalPosition(GameMath.Ps2Add(PlacePosition(), move)); // 2026-12-14
+        _keep88 |= 0x10; // 2026-12-14
     }
 
     private void RecordGroundVelocity(Vector3 velocity, PhysicsController? tracking) // Amedo 2026-09-27
@@ -89,7 +83,7 @@ public sealed partial class AgentLabAgent
         }
         float oldY = _velocity.Y;
         _velocity = velocity;
-        _velocity.Y += oldY;
+        _velocity.Y = GameMath.Ps2Add(_velocity.Y, oldY); // 2026-12-14
     }
 
     // Amedo
@@ -113,74 +107,87 @@ public sealed partial class AgentLabAgent
         body.Force = GameMath.Ps2Add(body.Force, GameMath.Ps2Mul(GameMath.Ps2Mul(forward, push), body.Mass));
     }
 
-    // Amedo
+    // 2026-12-14
     internal float SteerBodyTowards_22C330(Vector3 target, float rate, bool upright, float banking)
     {
-        var m = LocalMatrix;
-        var d = target - m.Translation;
+        var place = Place;
+        place.SyncPosition();
+        var p = place.Position;
+        var d = new Vector3(GameMath.Ps2Sub(target.X, p.X), GameMath.Ps2Sub(target.Y, p.Y), GameMath.Ps2Sub(target.Z, p.Z));
         float inv = GameMath.InverseLength(d);
-        var dir = new Vector3(d.X * inv, d.Y * inv, d.Z * inv);
-        float t = MathF.Min(rate, 1f);
-        var forward = new Vector3(m.M31, m.M32, m.M33);
-        var up = new Vector3(m.M21, m.M22, m.M23);
-        Vector3 wanted = up;
+        float t = GameMath.Ps2Min(rate, 1f);
+        d = GameMath.Ps2Mul(d, inv);
+        place.RotateAndTranslate_18AFA8();
+        var forward = new Vector3(place.Matrix.M31, place.Matrix.M32, place.Matrix.M33);
+        Vector3 next;
+        Matrix4x4 rot;
         if (banking != 0f)
         {
-            wanted = new Vector3(dir.X * banking, dir.Y * banking + 1.5f, dir.Z * banking);
-            wanted = new Vector3(wanted.X + up.X * 1.25f, wanted.Y + up.Y * 1.25f, wanted.Z + up.Z * 1.25f);
-            float iw = GameMath.InverseLength(wanted);
-            wanted = new Vector3(wanted.X * iw, wanted.Y * iw, wanted.Z * iw);
+            var wanted = new Vector3(GameMath.Ps2Mul(d.X, banking), GameMath.Ps2Add(GameMath.Ps2Mul(d.Y, banking), 1.5f), GameMath.Ps2Mul(d.Z, banking));
+            place.RotateAndTranslate_18AFA8();
+            var up = new Vector3(place.Matrix.M21, place.Matrix.M22, place.Matrix.M23);
+            wanted = GameMath.Ps2Add(wanted, GameMath.Ps2Mul(up, 1.25f));
+            wanted = GameMath.Ps2Mul(wanted, GameMath.InverseLength(wanted));
+            next = GameMath.Slerp_188300(t, forward, d);
+            next = GameMath.Ps2Mul(next, GameMath.InverseLength(next));
+            rot = FacingRows_22C330(wanted, next);
         }
-        var next = GameMath.Slerp_188300(t, forward, dir);
-        float k = GameMath.InverseLength(next);
-        next = new Vector3(next.X * k, next.Y * k, next.Z * k);
-        float turn = 1f - (forward.X * next.X + forward.Y * next.Y + forward.Z * next.Z);
-        Matrix4x4 rot;
-        if (banking == 0f && upright) rot = GameMath.Along_185A40(next);
         else
         {
-            var right = Vector3.Cross(wanted, next);
-            var newUp = Vector3.Cross(next, right);
-            rot = new Matrix4x4(right.X, right.Y, right.Z, 0f,
-                                newUp.X, newUp.Y, newUp.Z, 0f,
-                                next.X, next.Y, next.Z, 0f,
-                                0f, 0f, 0f, 1f);
+            place.RotateAndTranslate_18AFA8();
+            var up = new Vector3(place.Matrix.M21, place.Matrix.M22, place.Matrix.M23);
+            next = GameMath.Slerp_188300(t, forward, d);
+            next = GameMath.Ps2Mul(next, GameMath.InverseLength(next));
+            rot = upright ? GameMath.Along_185A40(next) : FacingRows_22C330(up, next);
         }
-        var q = GameMath.MatrixToQuat_186900(rot);
-        if (q != LocalRotation) SetLocalRotation(q);
+        float turn = GameMath.Ps2Sub(1f, GameMath.Ps2Dot(forward, next));
+        place.SyncRotation();
+        if (place.TurnTo(PlaceTransform.AsVector(GameMath.MatrixToQuat_186900(rot)))) PlaceMoved();
         return turn;
     }
 
-    // Amedo
-    private float SteerTowards_22CD68(Vector3 target, float rate, float roll, float maxRoll)
+    // 2026-12-14
+    private static Matrix4x4 FacingRows_22C330(Vector3 wanted, Vector3 next)
+    {
+        var right = -GameMath.Ps2Cross(next, wanted);
+        var up = GameMath.Ps2Cross(next, right);
+        return new Matrix4x4(right.X, right.Y, right.Z, 1f,
+                             up.X, up.Y, up.Z, 1f,
+                             next.X, next.Y, next.Z, 0f,
+                             0f, 0f, 0f, 1f);
+    }
+
+    // 2026-12-14
+    internal float SteerTowards_22CD68(Vector3 target, float rate, float roll, float maxRoll)
     {
         bool rolls = roll != 0f;
-        float t = MathF.Min(rate, 1f);
-        var m = LocalMatrix;
-        var d = target - m.Translation;
-        d.Y = 0f;
-        float id = GameMath.InverseLength(d); // Amedo
-        var dir = new Vector3(d.X * id, d.Y * id, d.Z * id);
-        if (dir.X == 0f && dir.Z == 0f) return 0f;
-        var forward = new Vector3(m.M31, 0f, m.M33);
-        if (0.99999f < forward.X * dir.X + forward.Y * dir.Y + forward.Z * dir.Z) return 0f;
-        var next = GameMath.Slerp_188300(t, forward, dir);
-        float inext = GameMath.InverseLength(next); // Amedo
-        next = new Vector3(next.X * inext, next.Y * inext, next.Z * inext);
-        float turn = 1f - (forward.X * next.X + forward.Y * next.Y + forward.Z * next.Z);
+        var place = Place;
+        float t = GameMath.Ps2Min(rate, 1f);
+        place.SyncPosition();
+        var d = new Vector3(GameMath.Ps2Sub(target.X, place.Position.X), 0f, GameMath.Ps2Sub(target.Z, place.Position.Z));
+        d = GameMath.Ps2Mul(d, GameMath.InverseLength(d));
+        if (d.X == 0f && d.Z == 0f) return 0f;
+        place.RotateAndTranslate_18AFA8();
+        var forward = new Vector3(place.Matrix.M31, 0f, place.Matrix.M33);
+        if (0.99999f < GameMath.Ps2Dot(forward, d)) return 0f;
+        var next = GameMath.Slerp_188300(t, forward, d);
+        next = GameMath.Ps2Mul(next, GameMath.InverseLength(next));
+        float turn = GameMath.Ps2Sub(1f, GameMath.Ps2Dot(forward, next));
         float side = 1f;
-        if (rolls && 0f < next.Z * dir.X - next.X * dir.Z) side = -1f;
+        if (rolls && 0f < GameMath.Ps2Sub(GameMath.Ps2Mul(next.Z, d.X), GameMath.Ps2Mul(next.X, d.Z))) side = -1f;
         GameMath.Frame_1879D0(next, out var right, out var up);
-        SetLocalRotation(GameMath.MatrixToQuat_186900(new Matrix4x4(right.X, right.Y, right.Z, 0f,
-                                                                    up.X, up.Y, up.Z, 0f,
-                                                                    next.X, next.Y, next.Z, 0f,
-                                                                    0f, 0f, 1f, 1f)));
+        var q = GameMath.MatrixToQuat_186900(new Matrix4x4(right.X, right.Y, right.Z, 0f,
+                                                           up.X, up.Y, up.Z, 0f,
+                                                           next.X, next.Y, next.Z, 0f,
+                                                           0f, 0f, 1f, 1f));
+        place.SyncRotation();
+        if (place.TurnTo(PlaceTransform.AsVector(q))) PlaceMoved();
         if (!rolls) return turn;
-        float angle = turn * side * roll;
+        float angle = GameMath.Ps2Mul(GameMath.Ps2Mul(turn, side), roll);
         if (maxRoll < angle) angle = maxRoll;
         else if (angle < -maxRoll) angle = -maxRoll;
         int units = GameMath.FromValue_11BFA0(angle, 1);
-        if (units != 0) SetLocalRotation(GameMath.Mul_18D558(LocalRotation, GameMath.RotationZ_18D6B0(units)));
+        if (units != 0 && place.TurnPlaceAboutZ_19A8F8(units) != 0) PlaceMoved();
         return turn;
     }
 

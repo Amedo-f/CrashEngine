@@ -10,6 +10,7 @@ internal sealed class SplineFollower_121F48
     public Vector4 Offset = new(0f, 0f, 0f, 1f);
     public float Gain = 1f;
     public float Turn = 1f;
+    public float Unused28; // 2026-12-14
     public float Slope;
 }
 
@@ -22,10 +23,12 @@ public sealed partial class AgentLabAgent
     {
         if (_spline is not { } f) return;
         uint Arg(int i) => i < a.Count ? a[i] : 0u;
-        f.Offset = new Vector4(FloatValueOf(Arg(0)), FloatValueOf(Arg(1)), FloatValueOf(Arg(2)), 1f);
-        f.Gain = FloatValueOf(Arg(3));
-        f.Turn = FloatValueOf(Arg(4));
-        f.Slope = FloatValueOf(Arg(6));
+        var root = RootController(); // 2026-12-14
+        f.Offset = new Vector4(root.FloatValueOf(Arg(0)), root.FloatValueOf(Arg(1)), root.FloatValueOf(Arg(2)), 1f); // 2026-12-14
+        f.Gain = root.FloatValueOf(Arg(3)); // 2026-12-14
+        f.Turn = root.FloatValueOf(Arg(4)); // 2026-12-14
+        f.Unused28 = root.FloatValueOf(Arg(5)); // 2026-12-14
+        f.Slope = root.FloatValueOf(Arg(6)); // 2026-12-14
     }
 
     private void SplineUpdate_118E48(SplineFollower_121F48 f, float dt)
@@ -63,7 +66,7 @@ public sealed partial class AgentLabAgent
     private float SplineGap_225338()
     {
         if (AwakeSlot118() is not { } t || CurrentPath is not { } path) return -1f;
-        float along = Clamp_18C2A0(path.Closest(t.GamePosition, out _), 0f, 1f);
-        return MathF.Abs((along - _pathAlong) * path.TotalLength);
+        float along = Clamp_18C2A0(path.Closest(t.SyncedPlacePosition(), out _), 0f, 1f); // 2026-12-14
+        return MathF.Abs(GameMath.Ps2Mul(GameMath.Ps2Sub(along, _pathAlong), path.TotalLength)); // 2026-12-14
     }
 }

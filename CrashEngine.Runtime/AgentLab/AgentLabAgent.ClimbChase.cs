@@ -78,7 +78,11 @@ public sealed partial class AgentLabAgent
     private float ChaseSpeed_20F1C0(float turn)
     {
         float speed = _chaseSpeed;
-        if (0f < _damping) speed -= speed * MathF.Min(0.9f, turn * (_damping * 100f));
+        if (0f < _damping)
+        {
+            float share = GameMath.Ps2Mul(turn, GameMath.Ps2Mul(_damping, 100f)); // 2026-12-14
+            speed = GameMath.Ps2Sub(speed, GameMath.Ps2Mul(speed, 0.9f < share ? 0.9f : share)); // 2026-12-14
+        }
         _chaseCurrentSpeed = speed;
         return speed;
     }
