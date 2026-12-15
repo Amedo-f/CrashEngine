@@ -18,6 +18,44 @@ public static class DynamicScenerySampler
         return (p, q);
     }
 
+    // 2026-12-13
+    public static bool ReadFrame_1FDEB0(TwinDynamicSceneryAnimation anim, int frameCount, float framePos, out Vector3 position, out Quaternion rotation, out float w)
+    {
+        position = default;
+        rotation = Quaternion.Identity;
+        w = 1f;
+        if (anim.ModelSettings.Count == 0 || anim.AnimatedTransformations.Count < frameCount) return false; // Amedo
+        var m = anim.ModelSettings[0];
+        int cur = GameMath.Trunc(framePos) & 0xFFFF;
+        float frac = GameMath.Ps2Sub(framePos, GameMath.CvtSW(cur));
+        int next = (cur + 1) & 0xFFFF;
+        if (GameMath.CvtSW(frameCount) <= GameMath.CvtSW(next)) next = (next - frameCount) & 0xFFFF;
+        int si = m.StaticTransformationIndex, ai = m.AnimationTransformationIndex;
+        var curVals = anim.AnimatedTransformations[cur].TransformationValues;
+        var nextVals = anim.AnimatedTransformations[next].TransformationValues;
+
+        float Value(TransformType t)
+        {
+            if (t == TransformType.Static) return anim.StaticTransformations[si++].Value;
+            int k = ai++;
+            return GameMath.Ps2Add(GameMath.Ps2Mul(nextVals[k], frac), GameMath.Ps2Mul(curVals[k], GameMath.Ps2Sub(1f, frac)));
+        }
+
+        int Angle(TransformType t)
+        {
+            if (t == TransformType.Static) return ReadTrackAngle_201098(true, anim.StaticTransformations[si++].Value, 0f, 0f);
+            int k = ai++;
+            return ReadTrackAngle_201098(false, curVals[k], nextVals[k], frac);
+        }
+
+        float x = Value(m.TranslateX), y = Value(m.TranslateY), z = Value(m.TranslateZ);
+        int ax = Angle(m.RotateX), ay = Angle(m.RotateY), az = Angle(m.RotateZ);
+        w = Value(m.RotateW);
+        position = new Vector3(x, y, z);
+        rotation = GameMath.Euler_186780(ax, ay, az);
+        return true;
+    }
+
     // Amedo
     public static (Vector3 Position, Quaternion Rotation, float W) SampleWithW(TwinDynamicSceneryAnimation anim, int frameCount, float framePos)
     {

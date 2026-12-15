@@ -186,7 +186,7 @@ public static class GameShadowDefs
         return new GameShadowShape
         {
             MaxDistance = 30f, LengthNear = 16f, LengthFar = 0f,
-            Rect = new() { Type = type, SizeX = (mx.X - mn.X) * 0.5f, SizeZ = (mx.Z - mn.Z) * 0.5f, Offset = new(0f, 0.1f, 0f) },
+            Rect = new() { Type = type, SizeX = GameMath.Ps2Mul(GameMath.Ps2Sub(mx.X, mn.X), 0.5f), SizeZ = GameMath.Ps2Mul(GameMath.Ps2Sub(mx.Z, mn.Z), 0.5f), Offset = new(0f, 0.1f, 0f) }, // 2026-12-15
         };
     }
 
@@ -311,6 +311,8 @@ public sealed class GameShadowCasters : Component
     private bool _uploaded;
 
     public int LastCasterCount { get; private set; }
+    public bool? ChunkDrawn { get; set; } // Amedo 2026-12-14
+    public int Candidates => _instances.Count; // Amedo 2026-12-14
 
     public void Refresh() => _refreshIn = 0; // Amedo
 
@@ -335,6 +337,11 @@ public sealed class GameShadowCasters : Component
             _ogis.Clear();
             _skeletons.Clear();
             Collect(Entity);
+        }
+        if (ChunkDrawn == false) // Amedo 2026-12-14
+        {
+            LastCasterCount = 0;
+            return;
         }
 
         var cam = RenderPipeline.Instance?.Camera;

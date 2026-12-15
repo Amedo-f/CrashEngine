@@ -11,14 +11,31 @@ public sealed class WorldChunk
     public PS2AnyTwinsanityRM2 Rm2 { get; private set; }
     public PS2AnyTwinsanitySM2? Sm2 { get; private set; }
     public NavGraph Nav { get; private set; }
-    public SceneryTree? Tree { get; set; }
+    private SceneryTree? _tree; // Amedo 2026-12-14
+
+    // Amedo 2026-12-14
+    public SceneryTree? Tree
+    {
+        get => _tree;
+        set
+        {
+            _tree = value;
+            value?.Own(this);
+        }
+    }
+
+    public ChunkInstances? Instances_15C = new(); // 2026-12-14
+    public uint Flags_120 = 0xFFFF; // Amedo 2026-12-14
+    public const uint HasRoot = 0x400000, Drew = 0x800000, StateBits = 0x3C0000, Shown = 0x40000, Released = 0xC0000; // 2026-12-14
+    public Matrix4x4 CameraMatrix_10 = Matrix4x4.Identity; // 2026-12-14
+    public Matrix4x4 DrawMatrix_90 = Matrix4x4.Identity; // 2026-12-14
     public Physics.CollisionWorld? Collision { get; set; }
     public Matrix4x4 ToRoot { get; set; } = Matrix4x4.Identity;
     public Matrix4x4 ToAnchor { get; set; } = Matrix4x4.Identity;
     public Entity? Host { get; set; }
     public readonly SceneSound[] Sounds = [SceneSound.Default, SceneSound.Default]; // Amedo 2026-10-05
     public int DrawFrame { get; set; } = -1; // Amedo
-    public bool Drew_800000 { get; set; } // 2026-12-03
+    public bool Drew_800000 { get => (Flags_120 & Drew) != 0; set => Flags_120 = (Flags_120 & ~Drew) | (value ? Drew : 0u); } // 2026-12-14
     public int SteppedKinds_158 { get; set; } = -1; // 2026-12-06
     public Func<bool>? DrawnNow { get; set; } // 2026-12-03
     public Physics.ChunkRigidBodies? RigidBodies_164; // Amedo
@@ -35,6 +52,7 @@ public sealed class WorldChunk
         Host = null;
         RigidBodies_164 = null;
         Cells_160 = null;
+        Instances_15C = null; // 2026-12-14
     }
 
     // Amedo

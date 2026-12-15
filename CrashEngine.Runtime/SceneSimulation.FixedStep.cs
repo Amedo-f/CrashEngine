@@ -42,6 +42,7 @@ public sealed partial class SceneSimulation
 
     public void Tick(double dt)
     {
+        FloatMode.UseEeMode(); // Amedo 2026-12-14
         PollRecordKey(); // Amedo 2026-10-01
         CrashEngine.Renderer.SunShadowPass.FocusEntity = World.Player?.Entity; // Amedo
         if (!FixedLogicStep)

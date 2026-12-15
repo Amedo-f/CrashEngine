@@ -44,6 +44,7 @@ public sealed class DynamicSceneryInstance
         _frames = animator.FrameCount;
         _hulls = model.BoundingBoxBuilders.Select(ConvexHull.From).ToArray();
         Body = new CharacterBody(this) { StateFlags = uint.MaxValue };
+        Cell.Collision_10.Bits_20 |= InstanceHulls.StopsBodies; // 2026-12-14
         animator.LogicDriven = true;
         Update_1FDEB0(0f);
         _shownFrom = _matrix;
@@ -67,7 +68,7 @@ public sealed class DynamicSceneryInstance
     public Vector3 MotionVelocity_192438()
     {
         var (prev, cur, dt) = MotionFrames_192360();
-        return (cur.Translation - prev.Translation) * (1f / dt);
+        return GameMath.MovementVelocity_192438(prev, cur, dt); // 2026-12-13
     }
 
     public (Matrix4x4 Prev, Matrix4x4 Cur, float Dt) MotionFrames_192360()
@@ -81,15 +82,22 @@ public sealed class DynamicSceneryInstance
         _shownFrom = _matrix;
         if (_frames > 0)
         {
-            _time += dt;
-            float framePos = _time * FramesPerSecond;
-            while (_frames <= framePos)
+            _time = GameMath.Ps2Add(_time, dt); // 2026-12-13
+            float framePos = GameMath.Ps2Mul(_time, FramesPerSecond); // 2026-12-13
+            while (GameMath.CvtSW(_frames) <= framePos) // 2026-12-13
             {
-                _time -= _frames * SecondsPerFrame;
-                framePos = _time * FramesPerSecond;
+                _time = GameMath.Ps2Sub(_time, GameMath.Ps2Mul(_frames, SecondsPerFrame)); // 2026-12-13
+                framePos = GameMath.Ps2Mul(_time, FramesPerSecond); // 2026-12-13
             }
-            var (pos, rot, w) = DynamicScenerySampler.SampleWithW(_animator.Animation, _frames, framePos); // Amedo
-            _matrix = Matrix4x4.CreateFromQuaternion(rot) * Matrix4x4.CreateTranslation(pos);
+            float w = 1f;
+            if (DynamicScenerySampler.ReadFrame_1FDEB0(_animator.Animation, _frames, framePos, out var pos, out var rot, out w)) // 2026-12-13
+            {
+                Place.SyncPosition(); // 2026-12-13
+                Place.MoveTo(new Vector4(pos, 1f)); // 2026-12-13
+                Place.SyncRotation(); // 2026-12-13
+                Place.TurnTo(PlaceTransform.AsVector(rot)); // 2026-12-13
+                _matrix = Place.Rebuilt(); // Amedo 2026-12-13
+            }
             _animator.Frame = framePos;
             if (0.5f < w) AgentFlags |= 0x400; // Amedo
             else if (w < 0.5f) AgentFlags &= ~0x400u;
@@ -97,14 +105,13 @@ public sealed class DynamicSceneryInstance
         Body.Collidable = (AgentFlags & 0x10) != 0;
         Body.Parts.Clear();
         foreach (var hull in _hulls) Body.Parts.Add((hull, _matrix));
-        Place.SetPlaceMatrix_18AF40(_matrix); // Amedo 2026-12-07
+        if (_frames <= 0) Place.SetPlaceMatrix_18AF40(_matrix); // Amedo 2026-12-07
     }
 
     // Amedo
     internal void ChunkAddInstance_1F1940()
     {
-        CollisionBox(); // Amedo 2026-12-07
-        AgentLabWorld.CellsSort_1EB020(Cell, AgentLabWorld.CellsOf_160(Chunk));
+        AgentLabWorld.ChunkAddInstance_1F1940(Chunk, Cell); // 2026-12-14
     }
 
     // Amedo
