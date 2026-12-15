@@ -19,11 +19,14 @@ public sealed partial class AgentLabAgent
         public List<uint> Config = new();
         public float Pitch, Yaw, PitchSpeed, YawSpeed, PitchMax, PitchMin, YawMax;
         public int PitchUnits, YawUnits;
+        public int RollUnits; // 2026-12-14
         private int _prevPitchUnits, _prevYawUnits, _unitsFrame = int.MinValue;
         public Matrix4x4 Basis = Matrix4x4.Identity;
+        public Vector4 Toward = new(0f, 0f, -1f, 1f), Ahead = new(0f, 0f, -1f, 1f); // 2026-12-14
         public ulong A0 = 0xFFFFFF;
         public float Rate, Damping = 1f;
         public AgentLabAgent? Target, Default, Last;
+        public uint Time; // 2026-12-14
         public float Weight, DefaultWeight;
         public ulong D0;
         private Quaternion _before;
@@ -36,7 +39,6 @@ public sealed partial class AgentLabAgent
         public int Joint2 => (int)((A0 >> 8) & 0xFF);
         public int Ref => (int)((A0 >> 16) & 0xFF);
         public bool LooksAway => ((D0 >> 5) & 1) != 0;
-        public bool Active => ((D0 >> 1) & 1) != 0;
 
         public void Setup_236B68(List<uint> config)
         {
@@ -99,6 +101,7 @@ public sealed partial class AgentLabAgent
             Target = source;
             Last = Target;
             Weight = loudness;
+            Time = source.ContextClock_197618().Time_04; // 2026-12-14
             if ((Arg(15) & WholeBody) == 0) A0 &= ~Returning;
             ulong old = D0;
             D0 = (old & ~4UL) | 8;
@@ -117,6 +120,7 @@ public sealed partial class AgentLabAgent
             Target = target;
             Last = target;
             Weight = weight;
+            Time = target?.ContextClock_197618().Time_04 ?? 0u; // Amedo 2026-12-14
             D0 |= 8;
             Enable_237530();
         }
@@ -137,13 +141,14 @@ public sealed partial class AgentLabAgent
                 if (Alive(ref Last) is not { } last || (last.AgentFlags & 0x400) == 0) return;
                 return;
             }
-            Weight *= 0.97f;
+            Weight = GameMath.Ps2Mul(Weight, 0.97f); // 2026-12-14
             var tgt = Alive(ref Target);
             var def = Alive(ref Default);
             if (def is not null && Weight < DefaultWeight)
             {
                 if (!ReferenceEquals(Target, def)) Target = def;
                 Weight = DefaultWeight;
+                Time = def.ContextClock_197618().Time_04; // 2026-12-14
             }
             if (whole || (D0 & 0x10) != 0 || (A0 & Returning) == 0)
             {
@@ -155,12 +160,13 @@ public sealed partial class AgentLabAgent
                     var pos = tgt.LookPoint_262DD8();
                     if (whole)
                     {
-                        float t = 1f - MathF.Pow(1f - MathF.Min(BitConverter.UInt32BitsToSingle(Arg(2)), 1f), (float)agent.World.Dt * 60f);
-                        if (((Arg(15) >> 25) & 1) != 0) agent.SteerBodyTowards_22C330(pos, t, true, 0f);
-                        else agent.SteerTowards_22CD68(pos, t, 0f, 90f);
+                        float t = BitConverter.UInt32BitsToSingle(Arg(2)); // 2026-12-14
+                        var at = new Vector3(pos.X, pos.Y, pos.Z); // 2026-12-14
+                        if (((Arg(15) >> 25) & 1) != 0) agent.SteerBodyTowards_22C330(at, t, true, 0f); // 2026-12-14
+                        else agent.SteerTowards_22CD68(at, t, 0f, 90f); // 2026-12-14
                         return;
                     }
-                    if ((A0 & Attached) != 0) Head_236658(pos);
+                    if ((A0 & Attached) != 0) TurnHead_236658((int)agent.ContextClock_197618().Advance_08, pos); // 2026-12-14
                     return;
                 }
                 if (def is not null)
@@ -168,6 +174,7 @@ public sealed partial class AgentLabAgent
                     Target = def;
                     Last = def;
                     Weight = DefaultWeight;
+                    Time = def.ContextClock_197618().Time_04; // 2026-12-14
                     D0 |= 8;
                     return;
                 }
@@ -178,7 +185,7 @@ public sealed partial class AgentLabAgent
             }
             if (!(MathF.Abs(Pitch) < 0.005f && MathF.Abs(Yaw) < 0.005f))
             {
-                if ((A0 & Attached) != 0) Head_236658(default);
+                if ((A0 & Attached) != 0) TurnHead_236658((int)agent.ContextClock_197618().Advance_08, default); // 2026-12-14
                 return;
             }
             Weight = 0f;
@@ -188,29 +195,41 @@ public sealed partial class AgentLabAgent
             if ((D0 & 4) != 0) D0 &= ~0xEUL;
         }
 
-        private void Head_236658(Vector3 pos)
+        // 2026-12-14
+        internal void TurnHead_236658(int advance, in Vector4 pos)
         {
             A0 &= ~0x1F000000UL;
-            float dt = (float)_owner.World.Dt;
-            if ((A0 & Returning) == 0)
+            float seconds = GameMath.Ps2Mul(GameMath.CvtSW(advance), AnimationPlayback.SecondsPerClockUnit);
+            if ((A0 & Returning) != 0)
             {
-                var d = new Vector4(pos.X - Basis.M41, pos.Y - Basis.M42, pos.Z - Basis.M43, 1f);
-                float k1 = Rate * 2000f;
-                float k2 = Rate * Damping * 166f;
-                float inv = GameMath.InvLength_11C030(Eps, d);
-                float dx = d.X * inv, dy = d.Y * inv, dz = d.Z * inv;
-                PitchSpeed += ((Basis.M21 * dx + Basis.M22 * dy + Basis.M23 * dz) * -k1 - PitchSpeed * k2) * dt;
-                YawSpeed += ((Basis.M11 * dx + Basis.M12 * dy + Basis.M13 * dz) * k1 - YawSpeed * k2) * dt;
+                float pull = GameMath.Ps2Mul(Rate, 1000f);
+                float drag = GameMath.Ps2Mul(Rate, GameMath.Ps2Mul(Damping, 250f));
+                float pitchTurn = GameMath.Ps2Sub(GameMath.Ps2Mul(-Pitch, pull), GameMath.Ps2Mul(PitchSpeed, drag));
+                float yawTurn = GameMath.Ps2Sub(GameMath.Ps2Mul(-Yaw, pull), GameMath.Ps2Mul(YawSpeed, drag));
+                PitchSpeed = GameMath.Ps2Add(PitchSpeed, GameMath.Ps2Mul(pitchTurn, seconds));
+                YawSpeed = GameMath.Ps2Add(YawSpeed, GameMath.Ps2Mul(yawTurn, seconds));
             }
             else
             {
-                float k1 = Rate * 1000f;
-                float k2 = Rate * Damping * 250f;
-                PitchSpeed += (-Pitch * k1 - PitchSpeed * k2) * dt;
-                YawSpeed += (-Yaw * k1 - YawSpeed * k2) * dt;
+                Toward = pos;
+                Toward.X = GameMath.Ps2Sub(Toward.X, Basis.M41);
+                float pull = GameMath.Ps2Mul(Rate, 2000f);
+                float drag = GameMath.Ps2Mul(Rate, GameMath.Ps2Mul(Damping, 166f));
+                Toward.Y = GameMath.Ps2Sub(Toward.Y, Basis.M42);
+                Toward.Z = GameMath.Ps2Sub(Toward.Z, Basis.M43);
+                float inv = GameMath.InvLength_11C030(Eps, Toward);
+                Toward.X = GameMath.Ps2Mul(Toward.X, inv);
+                Toward.Y = GameMath.Ps2Mul(Toward.Y, inv);
+                Toward.Z = GameMath.Ps2Mul(Toward.Z, inv);
+                float up = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(Basis.M21, Toward.X), GameMath.Ps2Mul(Basis.M22, Toward.Y)), GameMath.Ps2Mul(Basis.M23, Toward.Z));
+                float side = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(Basis.M11, Toward.X), GameMath.Ps2Mul(Basis.M12, Toward.Y)), GameMath.Ps2Mul(Basis.M13, Toward.Z));
+                float pitchTurn = GameMath.Ps2Sub(GameMath.Ps2Mul(up, -pull), GameMath.Ps2Mul(PitchSpeed, drag));
+                float yawTurn = GameMath.Ps2Sub(GameMath.Ps2Mul(side, pull), GameMath.Ps2Mul(YawSpeed, drag));
+                PitchSpeed = GameMath.Ps2Add(PitchSpeed, GameMath.Ps2Mul(pitchTurn, seconds));
+                YawSpeed = GameMath.Ps2Add(YawSpeed, GameMath.Ps2Mul(yawTurn, seconds));
             }
-            Pitch += PitchSpeed * dt;
-            Yaw += YawSpeed * dt;
+            Pitch = GameMath.Ps2Add(Pitch, GameMath.Ps2Mul(PitchSpeed, seconds));
+            Yaw = GameMath.Ps2Add(Yaw, GameMath.Ps2Mul(YawSpeed, seconds));
             if (Pitch < PitchMin)
             {
                 Pitch = PitchMin;
@@ -231,15 +250,16 @@ public sealed partial class AgentLabAgent
                 Yaw = YawMax;
                 A0 |= YawHigh | Limited;
             }
-            PitchUnits = GameMath.Trunc(Pitch * GameMath.RadToUnit);
-            YawUnits = GameMath.Trunc(Yaw * GameMath.RadToUnit);
+            RollUnits = 0;
+            PitchUnits = GameMath.Trunc(GameMath.Ps2Mul(Pitch, GameMath.RadToUnit));
+            YawUnits = GameMath.Trunc(GameMath.Ps2Mul(Yaw, GameMath.RadToUnit));
         }
 
         private bool Mine(int reactId) => (A0 & Attached) != 0 && (reactId == Joint || (Joint2 != 0xFF && reactId == Joint2));
 
-        public void Rotate(int reactId, ref Quaternion rot, bool hasRotation)
+        public bool Rotate(int reactId, ref Quaternion rot, bool hasRotation) // 2026-12-15
         {
-            if (!Mine(reactId)) return;
+            if (!Mine(reactId)) return false; // 2026-12-15
             _before = rot;
             int pitch = PitchUnits, yaw = YawUnits;
             if (!AnimatedObject.InLogicCompose && _unitsFrame == _owner.World.Frame && SimulationClock.Active)
@@ -249,8 +269,9 @@ public sealed partial class AgentLabAgent
                 yaw = (int)MathF.Round(_prevYawUnits + (YawUnits - _prevYawUnits) * a);
             }
             var q = GameMath.EulerXY_1862A8(pitch, yaw);
-            rot = hasRotation ? Quaternion.Multiply(q, rot) : q;
+            rot = hasRotation ? GameMath.Mul_18D558(q, rot) : q; // 2026-12-14
             if (AnimatedObject.InLogicCompose && Ref != 0xFF) Basis = _owner.ExitAnchor_293B70(Ref); // Amedo
+            return true; // 2026-12-15
         }
 
         public bool Transform(int reactId, ref Matrix4x4 model) => false;
@@ -261,7 +282,13 @@ public sealed partial class AgentLabAgent
             return AnimatedObject.InLogicCompose && Ref == 0xFF && Mine(reactId);
         }
 
-        public void PreWorld(int reactId, in Matrix4x4 world) => Basis = world * _owner.GameMatrix;
+        // 2026-12-15
+        public void PreWorld(int reactId, in Matrix4x4 world)
+        {
+            var place = _owner.Place;
+            place.RotateAndTranslate_18AFA8();
+            Basis = GameMath.Mul_18E5A0(place.Matrix, world);
+        }
     }
 
     private LookAt_236570? _lookAt;
@@ -269,7 +296,7 @@ public sealed partial class AgentLabAgent
     // Amedo 2026-10-02
     public string? LookAtDescription => _lookAt is not { } l ? null : FormattableString.Invariant(
         $"{(l.Whole ? "body" : (l.D0 & 0x10) != 0 ? "char" : "joint")} j{l.Joint}/{l.Ref} d0 0x{l.D0:X} a0 0x{l.A0 >> 24:X} p {l.Pitch * 57.29578f:0.0} y {l.Yaw * 57.29578f:0.0} w {l.Weight:0.00} tgt {l.Target?.Entity.Name.Split("_act_").Last() ?? "-"} def {l.Default?.Entity.Name.Split("_act_").Last() ?? "-"}") +
-        (OwnCharacter is { } oc ? FormattableString.Invariant($" | B {(oc.Bones.Look.HasTarget ? "target" : "-")} a {oc.Bones.Look.AngleA * 57.29578f:0.0} b {oc.Bones.Look.AngleB * 57.29578f:0.0} facing {oc.Bones.Look.TargetFacing:0.00} exits {Ogi?.ExitPoints.Count}") : "");
+        (OwnCharacter is { } oc ? FormattableString.Invariant($" | B {(oc.Bones.Look.LooksAtPoint_30 ? "target" : "-")} a {oc.Bones.Look.Pitch_50 * 57.29578f:0.0} b {oc.Bones.Look.Yaw_54 * 57.29578f:0.0} exits {Ogi?.ExitPoints.Count}") : "");
 
     internal bool HasCharacterController => OwnCharacter is not null || IsCharacterObject;
 
@@ -313,19 +340,26 @@ public sealed partial class AgentLabAgent
     private void UpdateLookAt() => _lookAt?.Update_236CB8();
 
     // Amedo 2026-10-02
-    internal Vector3 LookPoint_262DD8()
+    internal Vector4 LookPoint_262DD8()
     {
-        if (HasCharacterController && JointPosition_22DA00(1, out var head)) return head; // Amedo
-        var (min, max) = WorldBox();
-        return (max - min) * 0.5f + min;
+        if (HasCharacterController && JointPosition_22DA00(1, out var head)) return new Vector4(head, 1f); // Amedo 2026-12-14
+        var (min, max) = CommittedBox; // 2026-12-14
+        return new Vector4(GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(max.X, min.X), 0.5f), min.X),
+                           GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(max.Y, min.Y), 0.5f), min.Y),
+                           GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(max.Z, min.Z), 0.5f), min.Z),
+                           InChunk_A0 ? Cell.Collision_10.Box_30.Max.W : 1f); // 2026-12-14
     }
 
-    internal Vector3? CharacterLookTarget_130958()
+    internal Vector4? CharacterLookTarget_130958()
     {
-        if (_lookAt is not { } look || look.LooksAway || !look.Active) return null;
+        if (_lookAt is not { } look || look.LooksAway) return null; // 2026-12-14
         if (Alive(ref look.Target) is not { } t) return null;
-        if (t.HasCharacterController && t.JointPosition_22DA00(1, out var head)) return head; // 2026-12-02
-        var (min, max) = t.WorldBox();
-        return (min + max) * 0.5f;
+        if (t.HasCharacterController && t.ExitPoint_293B70(1) is { } head) return new Vector4(head.M41, head.M42, head.M43, head.M44); // 2026-12-14
+        var (min, max) = t.CommittedBox; // 2026-12-14
+        return new Vector4(GameMath.Ps2Mul(GameMath.Ps2Add(min.X, max.X), 0.5f), GameMath.Ps2Mul(GameMath.Ps2Add(min.Y, max.Y), 0.5f), GameMath.Ps2Mul(GameMath.Ps2Add(min.Z, max.Z), 0.5f),
+                           t.InChunk_A0 ? t.Cell.Collision_10.Box_30.Min.W : 1f); // 2026-12-14
     }
+
+    // 2026-12-14
+    internal bool HeadTrackingFollowed_146E28() => _lookAt is { } look && !look.LooksAway && (look.D0 & 2) != 0;
 }

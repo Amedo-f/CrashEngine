@@ -139,8 +139,9 @@ public sealed class CharacterLimbs
     // Amedo 2026-09-30
     private Vector3 Smooth_13CA60()
     {
-        Smoothed = Smoothed * 0.5f + Accumulated * 0.5f;
-        if (MathF.Sqrt(GameMath.Dot(Smoothed, Smoothed)) < 0.1f) Smoothed = Vector3.Zero;
+        Smoothed = GameMath.Ps2Add(GameMath.Ps2Mul(Smoothed, 0.5f), GameMath.Ps2Mul(Accumulated, 0.5f)); // 2026-12-14
+        float length = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(Smoothed.X, Smoothed.X), GameMath.Ps2Mul(Smoothed.Y, Smoothed.Y)), GameMath.Ps2Mul(Smoothed.Z, Smoothed.Z))); // 2026-12-14
+        if (length < 0.1f) Smoothed = Vector3.Zero; // 2026-12-14
         return Smoothed;
     }
 

@@ -5,435 +5,169 @@ using CrashEngine.Core;
 namespace CrashEngine.Runtime.Character;
 
 // Amedo 2026-09-28
-public sealed class CharacterBones : MeshDecoder.IJointControllers
+public sealed class CharacterBones : MeshDecoder.IJointControllers, ILookAgent, IProceduralAgent
 {
-    public const int Spring = 1, Leg = 2, Hips = 3, Nose = 4;
-
-    private const float Far = 1e30f;
-
-    public sealed class Record
-    {
-        public int Mode;
-        public Vector3 Tip, Velocity, Smoothed;
-        public readonly int[] Angles = new int[3];
-        public Vector3 Normal = Vector3.UnitY;
-        public float Step;
-        public int Source = -1;
-        public int Joint;
-        public float HalfLife, HalfLife2, GainA, GainB, LimitA, LimitB;
-        public int AxisA, AxisB, SlotA, SlotB;
-        public bool Started;
-        public readonly int[] PrevAngles = new int[3]; // Amedo 2026-09-30
-        public Vector3 FrameTip;
-        public bool HasFrameTip;
-    }
-
-    public const int SpringStepTicks = 150; // Amedo 2026-09-30
-    private const int MaxSpringSteps = 10;
-    private int _springTicks;
-
     private readonly CharacterController _c;
 
-    public readonly List<Record> Records = new();
-    public float LegLeft = 1f, LegRight = 1f, PitchLeft, PitchRight;
-    public bool LegsOn, NoseOn;
-    public float NoseScale = 1f, NoseVelocity;
     public int Kind { get; private set; } = -1;
 
     public CharacterBones(CharacterController c) => _c = c;
 
     public readonly CharacterLook Look = new(); // Amedo 2026-09-29
 
-    // Amedo 2026-09-29
-    public void Transfer_15F500(Matrix4x4 obj)
+    public readonly ProceduralJoints Joints = new(); // Amedo 2026-12-14
+
+    // 2026-12-14
+    public void Transfer_15F500(in Matrix4x4 obj) => Joints.ChangeChunk(1UL << 0x12, obj); // Amedo 2026-12-14
+
+    // 2026-12-14
+    public void SpinEnd_15F860(in Matrix4x4 node)
     {
-        foreach (var r in Records)
-        {
-            r.Tip = Vector3.Transform(r.Tip, obj);
-            r.Velocity = Vector3.TransformNormal(r.Velocity, obj);
-            r.Smoothed = Vector3.TransformNormal(r.Smoothed, obj);
-            r.Normal = Vector3.TransformNormal(r.Normal, obj);
-            r.FrameTip = Vector3.Transform(r.FrameTip, obj); // Amedo 2026-09-30
-        }
+        for (int i = 0; i < Joints.Count_8; i++) Joints.Elements_C[i].Settle(this);
     }
 
-    // Amedo 2026-10-05
-    public void SpinEnd_15F860(Matrix4x4 node)
-    {
-        var right = Vector3.TransformNormal(Vector3.UnitX, node);
-        foreach (var r in Records)
-        {
-            r.Velocity = right;
-            r.Smoothed = Vector3.Zero;
-        }
-    }
+    // 2026-12-14
+    public void Warped_15F398() => Joints.Still();
 
-    public void Warped_15F398()
-    {
-        foreach (var r in Records)
-        {
-            r.Velocity = Vector3.Zero;
-            r.Smoothed = Vector3.Zero;
-            r.HasFrameTip = false; // Amedo 2026-09-30
-        }
-    }
+    private bool _lookMade; // 2026-12-14
 
     public void Setup(int kind)
     {
         Kind = kind;
-        Look.Kind = kind; // Amedo 2026-09-29
-        Look.Reset_147410();
-        Records.Clear();
-        _springTicks = 0; // Amedo 2026-09-30
-        LegsOn = NoseOn = false;
-        switch (kind)
-        {
-            case 0:
-                AddSpring(0.05f, 0.1f, -165f, -70f, 3.3f, 2.1f, 1.6f, 1, 0x14, 2, 0, 0, 2);
-                AddSpring(0.05f, 0.1f, -165f, -70f, 3.3f, 2.1f, 1.6f, 0, 0x15, 2, 0, 0, 2);
-                AddSpring(0.05f, 0.1f, -23f, 25f, 3.2f, 1.1f, 1.1f, 9, 0x1A, 1, 2, 0, 1);
-                AddSpring(0.05f, 0.1f, -23f, -25f, 3.2f, 1.1f, 1.1f, 10, 0x1B, 1, 2, 0, 1);
-                AddLegs();
-                Records.Add(new Record { Mode = Hips, Step = 1.3f, Joint = 5 });
-                Records.Add(new Record { Mode = Nose, Joint = 0x1C });
-                NoseOn = LegsOn = true;
-                break;
-            case 1:
-                AddLegs();
-                AddSpring(0.05f, 0.1f, -23f, 45f, 5.2f, 2f, 1.1f, 9, 0x1A, 1, 2, 0, 1);
-                AddSpring(0.05f, 0.1f, -23f, -45f, 5.2f, 2f, 1.1f, 10, 0x1B, 1, 2, 0, 1);
-                LegsOn = true;
-                break;
-            case 2:
-            case 3:
-                LegsOn = true;
-                AddLegs();
-                break;
-        }
-        NoseScale = 1f;
-        NoseVelocity = 0f;
-        LegRight = LegLeft = 1f;
-        PitchRight = PitchLeft = 0f;
+        _lookMade = kind != 4; // 2026-12-14
+        Look.Construct_1473A0(this); // 2026-12-14
+        Joints.Construct_15F238(this); // 2026-12-14
+        Joints.SubstepsDangling = true; // Amedo 2026-09-30
     }
 
-    // Amedo 2026-10-04
-    public void SetNose_15F388(float scale)
-    {
-        NoseScale = scale;
-        NoseVelocity = 0f;
-    }
+    // 2026-12-14
+    public void SetNose_15F388(float scale) => Joints.SetSquash(scale);
 
-    // Amedo 2026-09-30
-    public void Squash_15F350(float scale)
-    {
-        float current = NoseScale;
-        if (!(scale < current)) return;
-        NoseScale = scale;
-        NoseVelocity = (scale - current) * 20f;
-    }
+    // 2026-12-14
+    public void Squash_15F350(float scale) => Joints.Squash(scale);
 
-    private void AddSpring(float halfLife, float halfLife2, float gainA, float gainB, float reserved, float limitA, float limitB,
-                           int source, int joint, int slotA, int slotB, int axisA, int axisB) => Records.Add(new Record
-    {
-        Mode = Spring, Source = source, Joint = joint, HalfLife = halfLife, HalfLife2 = halfLife2, GainA = gainA, GainB = gainB, LimitA = limitA, LimitB = limitB, SlotA = slotA, SlotB = slotB, AxisA = axisA, AxisB = axisB,
-    });
+    private bool HasLook => _c.Limbs.Anim is not null && _lookMade; // Amedo 2026-12-14
 
-    private void AddLegs()
-    {
-        foreach (int j in new[] { 6, 9, 7, 10, 8, 11 }) Records.Add(new Record { Mode = Leg, Joint = j });
-    }
+    private int _lookAdvance;
 
-    private bool HasLook => _c.Limbs.Anim is not null && Kind is >= 0 and not 4; // Amedo
+    private static int TicksOf(float dt) => (int)MathF.Round(dt * 9000f); // Amedo 2026-12-14
 
-    // Amedo
+    // 2026-12-14
     public void LookFrame_130958(float dt)
     {
         if (!HasLook) return;
-        bool crouched = (_c.MotionFlagsHigh & 1) != 0;
-        bool look = _c.Vehicle is not { AllowsLook: false };
-        Look.Input_130958(look ? _c.LookStickX : 0f, look ? _c.LookStickY : 0f, _c.MotionState, crouched, _c.LookTarget?.Invoke());
-        var game = _c.GameMatrix;
-        Look.Update_1476A8(dt, _c.CutsceneMode, crouched, Look.HasTarget ? _c.Limbs.ExitMatrix(1, game) : null, new Vector3(game.M31, game.M32, game.M33));
+        _lookAdvance = TicksOf(dt);
+        var point = _c.LookTarget?.Invoke();
+        Look.SetLookPoint_15EE50(point ?? new Vector4(0f, 0f, 0f, 1f), point is not null); // 2026-12-14
+        float lookX = 0f, lookY = 0f;
+        bool follows = (_c.MotionFlagsHigh & 1) == 0;
+        if (_c.MotionState == 7 || _c.MotionState == 0xB) follows = false;
+        if (_c.Vehicle is { AllowsLook: false }) follows = false;
+        if (follows)
+        {
+            lookX = _c.LookStickX;
+            lookY = _c.LookStickY;
+        }
+        Look.FreeLookX_34 = lookX;
+        Look.FreeLookY_38 = lookY;
+        Look.Update_1476A8(_lookAdvance);
     }
 
-    // Amedo
+    // 2026-12-14
     public void LookRelax_147B18(float dt)
     {
-        if (HasLook) Look.Death_147B18(dt);
+        _lookAdvance = TicksOf(dt);
+        if (HasLook) Look.Death_147B18(_lookAdvance);
     }
 
+    int ILookAgent.Kind() => Kind; // Amedo 2026-12-14
+    bool ILookAgent.LookingNowhere() => _c.CutsceneMode; // Amedo 2026-12-14
+    bool ILookAgent.HeadTrackingFollowed() => _c.Self is AgentLab.AgentLabAgent agent && agent.HeadTrackingFollowed_146E28(); // 2026-12-14
+    bool ILookAgent.Crouching() => (_c.MotionFlagsHigh & 1) != 0; // Amedo 2026-12-14
+    Matrix4x4 ILookAgent.HeadMatrix() => _c.Limbs.ExitMatrix(1, _c.GameMatrix) ?? _c.GameMatrix; // Amedo 2026-12-14
+    Matrix4x4 ILookAgent.PlaceMatrix() => _c.GameMatrix; // Amedo 2026-12-14
+    int ILookAgent.ContextAdvance() => _lookAdvance; // Amedo 2026-12-14
+
+    // 2026-12-14
     public void Joints_14B6D0(float dt)
     {
-        if (_c.Limbs.Anim is not null)
-        {
-            StepSprings(dt); // Amedo 2026-09-30
-            foreach (var rec in Records)
-                if (rec.Mode != Spring) UpdateRecord(dt, rec);
-        }
-        if (LegsOn) LegProbes(dt);
-        if (!NoseOn) return;
-        float x = NoseScale, v = NoseVelocity;
-        float nx = x + v * dt;
-        NoseScale = nx;
-        NoseVelocity = v + ((x - 1f) * -300f + v * -9f) * dt;
-        if (1.3f < nx) NoseScale = 1.3f;
-        else if (nx < 0.5f) NoseScale = 0.5f;
+        if (Joints.Agent_4 is null) return; // Amedo 2026-12-14
+        Joints.Frame(TicksOf(dt)); // Amedo 2026-12-14
     }
-
-    private static int Slot(int i) => i is 1 or 2 ? i : 0;
-
-    private static float Axis(Vector4 v, int i) => i switch { 1 => v.Y, 2 => v.Z, 3 => v.W, _ => v.X };
 
     // Amedo
-    public void HoldSprings()
-    {
-        foreach (var rec in Records)
-            if (rec.Mode == Spring) Array.Copy(rec.Angles, rec.PrevAngles, 3);
-    }
+    public void HoldSprings() => Joints.HoldDangling();
 
-    // Amedo 2026-09-30
-    private void StepSprings(float dt)
-    {
-        int frameTicks = (int)MathF.Round(dt * GameMath.SecToTick);
-        if (frameTicks < 0) frameTicks = 0;
-        _springTicks += frameTicks;
-        int steps = _springTicks / SpringStepTicks;
-        _springTicks -= steps * SpringStepTicks;
-        if (steps > MaxSpringSteps) steps = MaxSpringSteps;
-        var game = _c.GameMatrix;
-        foreach (var rec in Records)
-        {
-            if (rec.Mode != Spring) continue;
-            Matrix4x4 src;
-            if (rec.Source == -1) src = game;
-            else if (_c.Limbs.ExitMatrix(rec.Source, game) is { } m) src = m;
-            else continue;
-            var now = src.Translation;
-            for (int i = 0; i < steps; i++)
-            {
-                int before = _springTicks + (steps - 1 - i) * SpringStepTicks;
-                var p = before <= 0 || !rec.HasFrameTip || frameTicks <= 0
-                    ? now
-                    : Vector3.Lerp(now, rec.FrameTip, (float)before / frameTicks);
-                Array.Copy(rec.Angles, rec.PrevAngles, 3);
-                StepSpring(rec, src, p, SpringStepTicks * GameMath.TickToSec);
-            }
-            rec.FrameTip = now;
-            rec.HasFrameTip = true;
-        }
-    }
+    int IProceduralAgent.Kind() => Kind; // Amedo 2026-12-14
+    bool IProceduralAgent.Animated() => _c.Limbs.Anim is not null; // Amedo 2026-12-14
+    Matrix4x4 IProceduralAgent.PlaceMatrix() => _c.GameMatrix; // Amedo 2026-12-14
+    Vector4 IProceduralAgent.PlacePosition() => _c.SyncedPoint(); // 2026-12-15
+    Matrix4x4 IProceduralAgent.ExitMatrix(int exit) => _c.Limbs.ExitMatrix(exit, _c.GameMatrix) ?? _c.GameMatrix; // Amedo 2026-12-14
+    CharacterLink? IProceduralAgent.Link() => _c.Link; // Amedo 2026-12-14
+    ulong IProceduralAgent.MoveBits() => ((ulong)_c.MotionFlagsHigh << 32) | (uint)_c.MotionFlags; // Amedo 2026-12-14
+    bool IProceduralAgent.FootHit(in Vector4 from, in Vector4 to, out Vector4 hit) => Segment(from, to, out hit); // Amedo 2026-12-14
 
-    private void StepSpring(Record rec, Matrix4x4 src, Vector3 p, float dt)
-    {
-        if (!rec.Started)
-        {
-            rec.Started = true;
-            rec.Tip = p;
-        }
-        var delta = p - rec.Tip;
-        rec.Tip = p;
-        float k1 = GameMath.HalfLifeShare_18C900(rec.HalfLife, dt), k2 = GameMath.HalfLifeShare_18C900(rec.HalfLife2, dt); // Amedo 2026-12-06
-        rec.Velocity = rec.Velocity * k1 + delta * (1f - k1);
-        rec.Smoothed = rec.Smoothed * k2 + rec.Velocity * (1f - k2);
-        var diff = rec.Velocity - rec.Smoothed;
-        var local = GameMath.Rotate3_18E4B8(GameMath.RigidInverse_18E808(src), new Vector4(diff, 1f));
-        if (_c.Link is { } link) // Amedo
-            local = GameMath.Rotate3_18E4B8(GameMath.RotY_18BBC0(GameMath.FromValue_11BFA0(-(link.Scale40 * 0.25f * 3f), 0)), local);
-        float a = -Axis(local, rec.AxisA) * rec.GainA;
-        float b = Axis(local, rec.AxisB) * rec.GainB;
-        if (rec.LimitA < a) a = rec.LimitA;
-        if (a < -rec.LimitA) a = -rec.LimitA;
-        if (rec.LimitB < b) b = rec.LimitB;
-        if (b < -rec.LimitB) b = -rec.LimitB;
-        int sa = Slot(rec.SlotA);
-        rec.Angles[sa] = GameMath.Scale_15DE90(k1, rec.Angles[sa]) + GameMath.Trunc((1f - k1) * a * GameMath.RadToUnit);
-        int sb = Slot(rec.SlotB);
-        rec.Angles[sb] = GameMath.Scale_15DE90(k1, rec.Angles[sb]) + GameMath.Trunc((1f - k1) * b * GameMath.RadToUnit);
-        rec.Angles[Slot(3 - rec.SlotB - rec.SlotA)] = 0;
-    }
+    bool IProceduralAgent.FootNormal(out Vector4 normal) => FootNormal_1383D8(out normal); // 2026-12-15
 
-    private void UpdateRecord(float dt, Record rec)
+    // 2026-12-15
+    internal bool FootNormal_1383D8(out Vector4 normal)
     {
-        if (rec.Mode == Hips)
-        {
-            if ((_c.MotionFlagsHigh & ((1u << 9) | 1u)) == 0)
-            {
-                rec.Normal = Vector3.UnitY;
-                return;
-            }
-            var target = SurfaceNormal(out var n) ? n : Vector3.UnitY;
-            var d = target - rec.Normal;
-            float max = rec.Step * dt;
-            if (max < MathF.Sqrt(d.X * d.X + d.Y * d.Y + d.Z * d.Z))
-            {
-                float inv = GameMath.InverseLength(d);
-                d = new Vector3(d.X * inv * max, d.Y * inv * max, d.Z * inv * max);
-            }
-            rec.Normal += d;
-        }
-    }
-
-    private static bool TrianglePlane(in Vector3 a, in Vector3 b, in Vector3 c, out Vector3 n, out float d)
-    {
-        n = Vector3.Cross(b - a, c - a);
-        float len = MathF.Sqrt(GameMath.Dot(n, n));
-        n *= 1f / len;
-        d = -GameMath.Dot(n, a);
-        return 5e-5f < len;
-    }
-
-    private bool SurfaceNormal(out Vector3 normal)
-    {
-        normal = Vector3.Zero;
+        normal = GameMath.DefaultBoxMin_3234D0;
+        normal.W = 1f;
         float count = 0f;
-        var m = _c.GameMatrix;
-        var pos = m.Translation;
-        var right = new Vector3(m.M11, m.M12, m.M13);
-        var up = new Vector3(m.M21, m.M22, m.M23);
-        var fwd = new Vector3(m.M31, m.M32, m.M33);
         for (int i = 0; i < 4; i++)
         {
-            var start = pos + right * ((i & 1) != 0 ? 0.3f : -0.3f) + fwd * (i / 2 != 0 ? 0.3f : -0.3f);
-            var end = start + up * -0.3f;
-            if (!Physics.CollisionWorld.TriangleListRayCast_2928E8(_c.Triangles2B0, start, end, out _, out _, out var tri)) continue; // Amedo
-            TrianglePlane(tri.A, tri.B, tri.C, out var n, out _);
-            if (0f < n.Y) n = -n;
-            count += 1f;
-            normal += n;
+            var at = _c.PlaceMatrix();
+            var m = _c.PlaceMatrix();
+            float side = (i & 1) != 0 ? 0.3f : -0.3f;
+            var beside = new Vector3(GameMath.Ps2Add(at.M41, GameMath.Ps2Mul(m.M11, side)), GameMath.Ps2Add(at.M42, GameMath.Ps2Mul(m.M12, side)), GameMath.Ps2Add(at.M43, GameMath.Ps2Mul(m.M13, side)));
+            m = _c.PlaceMatrix();
+            float ahead = i / 2 != 0 ? 0.3f : -0.3f;
+            var start = new Vector3(GameMath.Ps2Add(beside.X, GameMath.Ps2Mul(m.M31, ahead)), GameMath.Ps2Add(beside.Y, GameMath.Ps2Mul(m.M32, ahead)), GameMath.Ps2Add(beside.Z, GameMath.Ps2Mul(m.M33, ahead)));
+            m = _c.PlaceMatrix();
+            var end = new Vector3(GameMath.Ps2Add(start.X, GameMath.Ps2Mul(m.M21, -0.3f)), GameMath.Ps2Add(start.Y, GameMath.Ps2Mul(m.M22, -0.3f)), GameMath.Ps2Add(start.Z, GameMath.Ps2Mul(m.M23, -0.3f)));
+            if (!Physics.CollisionWorld.TriangleListRayCast_2928E8(_c.Triangles2B0, start, end, out _, out _, out var tri)) continue;
+            var n = Physics.HullQueries.PlaneFrom3_18D0A0(tri.A, tri.B, tri.C);
+            if (0f < n.Y)
+            {
+                n.Y = -n.Y;
+                n.X = -n.X;
+                n.Z = -n.Z;
+            }
+            count = GameMath.Ps2Add(count, 1f);
+            normal.X = GameMath.Ps2Add(normal.X, n.X);
+            normal.Y = GameMath.Ps2Add(normal.Y, n.Y);
+            normal.Z = GameMath.Ps2Add(normal.Z, n.Z);
         }
         if (count == 0f) return false;
-        float k = 1f / count;
-        normal = new Vector3(-(normal.X * k), -(normal.Y * k), -(normal.Z * k));
+        float k = GameMath.Ps2Div(1f, count);
+        normal.X = -GameMath.Ps2Mul(normal.X, k);
+        normal.Z = -GameMath.Ps2Mul(normal.Z, k);
+        normal.Y = -GameMath.Ps2Mul(normal.Y, k);
         return true;
     }
 
-    private void LegProbes(float dt)
-    {
-        var m = _c.GameMatrix;
-        var pos = m.Translation;
-        var right = new Vector3(m.M11, m.M12, m.M13);
-        var fwd = new Vector3(m.M31, m.M32, m.M33);
-        var l = pos + right * -0.23f;
-        var r = pos + right * 0.23f;
-        float hl = Probe(l), hr = Probe(r);
-        float fl = hl == Far ? 1f : 1f - Math.Clamp(hl, -0.3f, 0.3f) * 0.8333333f;
-        float fr = hr == Far ? 1f : 1f - Math.Clamp(hr, -0.3f, 0.3f) * 0.8333333f;
-        float k = dt * 5f;
-        if (1f < k) k = 1f;
-        LegRight = (1f - k) * LegRight + k * fr;
-        LegLeft = (1f - k) * LegLeft + k * fl;
-        float hlf = Probe(pos + right * -0.23f + fwd * 0.15f);
-        float hrf = Probe(pos + right * 0.23f + fwd * 0.15f);
-        float k2 = dt * 14f;
-        if (1f < k2) k2 = 1f;
-        float pl = hl == Far || hlf == Far ? 0f : Math.Clamp((hl - hlf) * 6.4f, -0.25f, 0.25f);
-        PitchLeft = (1f - k2) * PitchLeft + k2 * pl;
-        float pr = hr == Far || hrf == Far ? 0f : Math.Clamp((hr - hrf) * 6.4f, -0.25f, 0.25f);
-        PitchRight = (1f - k2) * PitchRight + k2 * pr;
-    }
-
-    private float Probe(Vector3 p)
-    {
-        var from = new Vector3(p.X, p.Y + 0.5f, p.Z);
-        var to = new Vector3(p.X, p.Y - 0.5f, p.Z);
-        return Segment(from, to, out var hit) ? hit.Y - p.Y : Far;
-    }
-
-    private bool Segment(Vector3 from, Vector3 to, out Vector3 hit)
+    private bool Segment(in Vector4 from, in Vector4 to, out Vector4 hit)
     {
         var query = _c.StartQuery?.Invoke(0x20, 1, 0, true) ?? new Runtime.AgentLab.InstanceSearch([]); // 2026-12-07
         var cast = new Physics.CollisionWorld.CastOut { WantPoint = true }; // 2026-12-07
-        bool found = Physics.CollisionWorld.SegmentHitsTrianglesOrInstances_281090(_c.ChunkCells?.Invoke(), _c.Triangles2B0, new Vector4(from, 1f),
-                                                                                     new Vector4(to, 1f), query, 0x5A010, ref cast); // 2026-12-07
-        hit = new Vector3(cast.Point.X, cast.Point.Y, cast.Point.Z); // 2026-12-07
+        bool found = Physics.CollisionWorld.SegmentHitsTrianglesOrInstances_281090(_c.ChunkCells?.Invoke(), _c.Triangles2B0, from, to, query, 0x5A010, ref cast); // 2026-12-07
+        hit = cast.Point; // 2026-12-14
         return found;
     }
 
-    private Record? Find(int reactId)
+    public bool Rotate(int reactId, ref Quaternion rot, bool hasRotation) // 2026-12-15
     {
-        foreach (var rec in Records)
-            if (rec.Joint == reactId) return rec;
-        return null;
+        if (Look.Rotate_148148(reactId, ref rot, hasRotation)) return true; // 2026-12-15
+        return Joints.PoseRotation_14B860(reactId, ref rot, hasRotation); // 2026-12-15
     }
 
-    public void Rotate(int reactId, ref Quaternion rot, bool hasRotation)
-    {
-        if (Look.Rotate_148148(reactId, ref rot, hasRotation)) return; // Amedo 2026-09-29
-        if (Find(reactId) is not { Mode: Spring } rec) return;
-        float alpha = DisplayAlpha; // Amedo 2026-09-30
-        var q = GameMath.Euler_186780(Shown(rec, 0, alpha), Shown(rec, 1, alpha), Shown(rec, 2, alpha));
-        rot = hasRotation ? Quaternion.Multiply(q, rot) : q;
-    }
-
-    // Amedo 2026-09-30
-    private static int Shown(Record rec, int i, float alpha) =>
-        alpha <= 0f ? rec.PrevAngles[i] : (int)MathF.Round(rec.PrevAngles[i] + (rec.Angles[i] - rec.PrevAngles[i]) * alpha);
-
-    public int ShownAngle(int reactId, int i) => Find(reactId) is { Mode: Spring } rec ? Shown(rec, i, DisplayAlpha) : 0; // Amedo 2026-09-30
-
-    private float DisplayAlpha => SimulationClock.Active ? SimulationClock.Alpha : _springTicks / (float)SpringStepTicks; // Amedo 2026-09-30
+    public int ShownAngle(int reactId, int i) => Joints.ShownAngle(reactId, i); // Amedo 2026-09-30
 
     public bool Transform(int reactId, ref Matrix4x4 model)
     {
-        if (Look.Transform_148148(reactId, ref model, _c.GameMatrix)) return true; // Amedo
+        if (Look.Transform_148148(reactId, ref model)) return true; // Amedo
         if (_c.Link is not null && _c.ArmBone_14C7D8(reactId, ref model)) return true; // Amedo 2026-10-05
-        if (Find(reactId) is not { } rec) return false;
-        var b = model;
-        b.M41 = b.M42 = b.M43 = 0f;
-        b.M44 = 1f;
-        Matrix4x4 r;
-        switch (rec.Mode)
-        {
-            case Leg:
-            {
-                var x = Matrix4x4.Identity;
-                switch (reactId)
-                {
-                    case 6: x.M22 = LegLeft; break;
-                    case 9: x.M22 = LegRight; break;
-                    case 8: x.M22 = 1f / LegLeft; x.M32 = -PitchLeft; break;
-                    case 11: x.M22 = 1f / LegRight; x.M32 = -PitchRight; break;
-                }
-                r = b * x;
-                break;
-            }
-            case Hips:
-            {
-                var n = rec.Normal;
-                var c = new Vector3(-(n.Y * 0f - n.Z * 1f), -(n.Z * 0f - n.X * 0f), -(n.X * 1f - n.Y * 0f));
-                if (!(0.001f < MathF.Sqrt(c.X * c.X + c.Y * c.Y + c.Z * c.Z)))
-                {
-                    r = b;
-                    break;
-                }
-                int angle = GameMath.Acos_18B738(0f * n.X + 1f * n.Y + 0f * n.Z);
-                var q = GameMath.AxisAngle_18D798(c, angle);
-                var node = _c.GameMatrix;
-                node.M41 = node.M42 = node.M43 = 0f;
-                node.M44 = 1f;
-                var qm = GameMath.QuatToMatrix_18E620(q);
-                qm.M41 = qm.M42 = qm.M43 = 0f;
-                qm.M44 = 1f;
-                qm = node * qm;
-                qm *= GameMath.RigidInverse_18E808(node);
-                r = b * qm;
-                break;
-            }
-            case Nose:
-            {
-                var x = Matrix4x4.Identity;
-                x.M33 = NoseScale;
-                r = x * b;
-                break;
-            }
-            default:
-                return false;
-        }
-        r.M41 = model.M41;
-        r.M42 = model.M42;
-        r.M43 = model.M43;
-        r.M44 = model.M44;
-        model = r;
-        return true;
+        return Joints.PoseMatrix_14B860(reactId, ref model); // 2026-12-14
     }
 }

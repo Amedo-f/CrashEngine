@@ -92,11 +92,9 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
     private bool _paused;
     private bool _defaultLoop = true;
 
-    private float[]? _faceOut;
-    private float[]? _faceSrc;
-    private int _faceCount;
+    private readonly BlendShapeWeights _face = new(); // 2026-12-14
     private bool _faceApplied;
-    public IReadOnlyList<float>? FaceWeights => _faceCount > 0 ? _faceOut : null; // Amedo 2026-09-26
+    public IReadOnlyList<float>? FaceWeights => _face.Count_0 > 0 ? _face.Next_C : null; // Amedo 2026-12-14
 
     // Amedo 2026-12-10
     private AnimationChain? RootChain => _tree?.Root?.Chain_5C;
@@ -294,9 +292,9 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
         _animator.ReactJoints_14 = [];
         _animator.Bits_0 = 0;
         _paused = false;
-        _faceOut = null;
-        _faceSrc = null;
-        _faceCount = 0;
+        _face.Count_0 = 0; // 2026-12-14
+        _face.Index_1 = 0; // 2026-12-14
+        _face.Room_4 = _face.Current_8 = _face.Next_C = null; // 2026-12-14
         _faceApplied = false;
         BoneMatrices = RenderPipeline.IdentityBoneMatrices;
         JointWorlds  = null; // Amedo 2026-09-26
@@ -607,34 +605,10 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
     // Amedo 2026-09-27
     private void UpdateFace(SlotGroup g)
     {
-        _faceCount = 0;
-        float[]? current = null;
-        for (var status = RootChain?.BlendShapes_8; status is not null; status = status.Next_2C) // 2026-12-10
-        {
-            float w = status.Weight_28;
-            if (status.BlendShapes_8 is { Information_0: { } information } && MeshDecoder.FaceSourceOf(information) is { HasFacialAnimationData: true } source)
-            {
-                uint f0 = 0, f1 = 0;
-                AnimationTrackReader.FramesOf_293498(status, false, ref f0, ref f1); // 2026-12-10
-                var anim  = source.FacialAnimation;
-                int count = anim.JointSettings.Count > 0 ? Math.Min((int)anim.JointSettings[0].FacialShapesAmount, MeshDecoder.MaxMorphShapes) : 0;
-                var value = MeshDecoder.SampleFacialWeights(anim, (int)f0, (int)f1, status.FrameShare_1C);
-                _faceSrc = _faceOut;
-                if (_faceCount < count)
-                {
-                    current = new float[MeshDecoder.MaxMorphShapes];
-                    _faceCount = count;
-                }
-                _faceOut = current;
-                for (int i = 0; i < count; i++)
-                    _faceOut![i] = _faceSrc is null ? value[i] * w : value[i] * w + _faceSrc[i] * (1f - w);
-            }
-            else
-                for (int i = 0; i < _faceCount; i++)
-                    _faceOut![i] = _faceSrc is null ? 0f : _faceSrc[i] * (1f - w);
-        }
+        SkeletonPose.ResetBlendShapeWeights_297AC8(_face); // 2026-12-14
+        if (_animator.Root_8 is not null) SkeletonPose.FacialAnimation_294E58(_animator, _face); // 2026-12-14
         if (g.MorphMeshes.Count == 0) return;
-        if (_faceCount == 0)
+        if (_face.Count_0 == 0) // 2026-12-14
         {
             if (!_faceApplied) return;
             _faceApplied = false;
@@ -643,7 +617,7 @@ public sealed class AnimatedObject : CrashEngine.Core.Component
         }
         var gl = Engine.Instance.GL;
         var weights = new float[MeshDecoder.MaxMorphShapes];
-        Array.Copy(_faceOut!, weights, _faceCount);
+        Array.Copy(_face.Next_C!, weights, _face.Count_0); // 2026-12-14
         foreach (var mm in g.MorphMeshes) mm.ApplyWeights(gl, weights);
         _faceApplied = true;
     }

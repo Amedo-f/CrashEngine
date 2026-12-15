@@ -58,7 +58,7 @@ public static partial class MeshDecoder
     // Amedo 2026-09-28
     public interface IJointControllers
     {
-        void Rotate(int reactId, ref Quaternion rot, bool hasRotation);
+        bool Rotate(int reactId, ref Quaternion rot, bool hasRotation); // 2026-12-15
         bool Transform(int reactId, ref Matrix4x4 model);
     }
 
@@ -288,22 +288,26 @@ public static partial class MeshDecoder
 
     private static AnimationTrack TrackOf(TwinAnimation animation) => Tracks.GetValue(animation, BuildTrack);
 
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TwinMorphAnimation, AnimationTrack> FaceTracks = new(); // Amedo 2026-12-14
+    private static readonly AnimationDataInformation NoFace = new() { DiskSettings = [default] }; // Amedo 2026-12-14
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PS2AnyAnimation, GameAnimation> GameAnimations = new();
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AnimationDataInformation, PS2AnyAnimation> FaceSources = new();
 
     // 2026-12-10
     public static GameAnimation GameAnimationOf(PS2AnyAnimation animation)
     {
-        var game = GameAnimations.GetValue(animation, a =>
-        {
-            var made = new GameAnimation();
-            FaceSources.Add(made.BlendShapes_18, a);
-            return made;
-        });
+        var game = GameAnimations.GetValue(animation, _ => new GameAnimation()); // 2026-12-15
         var main = animation.MainAnimation;
         bool fits = animation.HasAnimationData && main.JointSettings.Count > 0 && 0 < animation.TotalFrames &&
                     animation.TotalFrames <= main.AnimatedTransformations.Count; // Amedo
         if (fits) game.Main_C = TrackOf(main).Information;
+        var facial = animation.FacialAnimation;
+        bool faceFits = animation.HasFacialAnimationData && facial.JointSettings.Count > 0 && 0 < animation.TotalFrames &&
+                        animation.TotalFrames <= facial.AnimatedTransformations.Count; // Amedo 2026-12-14
+        var face = faceFits ? FaceTracks.GetValue(facial, BuildTrack).Information : NoFace; // Amedo 2026-12-14
+        game.BlendShapes_18.Layout_0 = face.Layout_0; // 2026-12-14
+        game.BlendShapes_18.Frames_4 = face.Frames_4; // 2026-12-14
+        game.BlendShapes_18.Disk_8 = face.Disk_8; // 2026-12-14
+        game.BlendShapes_18.DiskSettings = face.DiskSettings; // 2026-12-14
         game.Id_4 = animation.GetID();
         game.Bits_8 = (fits ? 1u : 0u) | (animation.HasFacialAnimationData ? 2u : 0u) | ((uint)animation.TotalFrames << 2) |
                       ((uint)(animation.DefaultFPS & 0x1F) << 18);
@@ -311,11 +315,7 @@ public static partial class MeshDecoder
     }
 
     // 2026-12-10
-    public static PS2AnyAnimation? FaceSourceOf(AnimationDataInformation information) =>
-        FaceSources.TryGetValue(information, out var animation) ? animation : null;
-
-    // 2026-12-10
-    private static AnimationTrack BuildTrack(TwinAnimation animation)
+    private static AnimationTrack BuildTrack(Twinsanity.TwinsanityInterchange.Interfaces.ITwinSerializable animation) // 2026-12-14
     {
         byte[] raw;
         using (var stream = new MemoryStream())
@@ -365,7 +365,7 @@ public static partial class MeshDecoder
             if (Controllers is not { } controllers) return;
             var parent = animator.Animation_8!.Parent_60;
             var rotation = Turn(animator.Rotation_10);
-            controllers.Rotate(ReactId, ref rotation, (animator.Flags_0 & JointAnimator.HasRotation) != 0);
+            if (controllers.Rotate(ReactId, ref rotation, (animator.Flags_0 & JointAnimator.HasRotation) != 0)) animator.Flags_0 |= JointAnimator.HasRotation; // 2026-12-15
             animator.Rotation_10 = Turn(rotation);
             if (controllers is IJointPoser poser)
             {
@@ -481,38 +481,6 @@ public static partial class MeshDecoder
     }
 
     private static float GsAlpha(float a) => Math.Clamp(a * (255f / 128f), 0f, 1f); // Amedo 2026-09-27
-
-    // Amedo 2026-09-27
-    public static float[] SampleFacialWeights(TwinMorphAnimation facialAnim, int f0, int f1, float t)
-    {
-        var weights = new float[MaxMorphShapes];
-        int frames = facialAnim.AnimatedTransformations.Count;
-        if (facialAnim.JointSettings.Count == 0 || frames == 0)
-            return weights;
-        f0 = Math.Clamp(f0, 0, frames - 1);
-        f1 = Math.Clamp(f1, 0, frames - 1);
-
-        var js = facialAnim.JointSettings[0];
-        int staticIdx = js.TransformationIndex;
-        int curIdx    = js.AnimationTransformationIndex;
-        int nextIdx   = js.AnimationTransformationIndex;
-
-        int shapes = Math.Min((int)js.FacialShapesAmount, MaxMorphShapes);
-        for (int i = 0; i < shapes; i++)
-        {
-            if (js.AnimationMorph[i] == TwinTransformType.Animated)
-            {
-                float w0 = facialAnim.AnimatedTransformations[f0].Transforms[curIdx++].Value;
-                float w1 = facialAnim.AnimatedTransformations[f1].Transforms[nextIdx++].Value;
-                weights[i] = w1 * t + w0 * (1f - t); // Amedo 2026-09-26
-            }
-            else
-            {
-                weights[i] = facialAnim.StaticTransformations[staticIdx++].Value;
-            }
-        }
-        return weights;
-    }
 
     // Amedo 2026-09-26
     public static Quaternion GameEulerToQuaternion(float rx, float ry, float rz) // Amedo 2026-10-04
