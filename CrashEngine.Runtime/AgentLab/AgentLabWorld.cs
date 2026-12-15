@@ -270,10 +270,14 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
         RootChunk = new WorldChunk(name, rm2, null);
         var root = RootChunk;
         root.DrawnNow = () => root.DrawFrame == Frame; // 2026-12-03
+        root.Flags_120 = (root.Flags_120 & ~WorldChunk.StateBits) | WorldChunk.Shown; // Amedo 2026-12-14
+        if (root.Instances_15C is { } instances) instances.Nodes = this; // Amedo 2026-12-14
         Chunks.Add(RootChunk);
         RememberStateChunk(RootChunk); // Amedo
-        PathFinder.Link_22BB58(RootChunk.Nav); // Amedo
+        PathFinder.Link(RootChunk.Nav); // Amedo
         Oleg = NewOleg(null); // Amedo
+        SetUpCodeModels_171DB0(new[] { GlobalRm2 }, false); // 2026-12-15
+        SetUpCodeModels_171DB0(AllRm2(), false); // 2026-12-15
     }
 
     // Amedo 2026-09-28
@@ -297,6 +301,7 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
     public void RemoveChunk(WorldChunk chunk)
     {
         if (ReferenceEquals(chunk, RootChunk) || !Chunks.Remove(chunk)) return;
+        chunk.Flags_120 = (chunk.Flags_120 & ~WorldChunk.StateBits) | WorldChunk.Released; // Amedo 2026-12-14
         if (!_heldRm2.Contains(chunk.Rm2)) _heldRm2.Add(chunk.Rm2);
         ReleaseUnheldRm2_25F0E0();
         PathFinder.Unlink(chunk.Nav); // Amedo
@@ -310,12 +315,14 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
     public void AddChunk(WorldChunk chunk)
     {
         chunk.DrawnNow ??= () => chunk.DrawFrame == Frame; // 2026-12-03
+        chunk.Flags_120 = (chunk.Flags_120 & ~WorldChunk.StateBits) | WorldChunk.Shown; // Amedo 2026-12-14
+        if (chunk.Instances_15C is { } instances) instances.Nodes = this; // Amedo 2026-12-14
         RememberStateChunk(chunk); // Amedo
         if (!Chunks.Contains(chunk))
         {
             Chunks.Add(chunk);
             _heldRm2.Remove(chunk.Rm2);
-            PathFinder.Link_22BB58(chunk.Nav); // Amedo
+            PathFinder.Link(chunk.Nav); // Amedo
         }
     }
 
@@ -460,80 +467,77 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
         foreach (var agent in Agents) agent.StepChunk = null; // Amedo 2026-12-10
         Current = null;
         if (!held && !MoviePlaying) // Amedo
-            using (CrashEngine.Core.PerfStats.Measure(CrashEngine.Core.PerfSection.SimPhysics)) StepPhysicsWorld_290170((float)worldDt); // Amedo
+            using (CrashEngine.Core.PerfStats.Measure(CrashEngine.Core.PerfSection.SimPhysics)) StepPhysicsWorld_290170(); // Amedo
         SaveManager_309724?.Frame_2A13E0(GcNowTicks); // Amedo
         Update_177168(); // Amedo
         CrashEngine.Runtime.Debug.StateSnap.Step(this); // Amedo 2026-12-10
         StepHud_177168((int)ticks); // Amedo
-        if (GameMode is ModePlay or ModeCutscene) TickPickupClock(dt); // Amedo
+        if (GameMode is ModePlay or ModeCutscene) StepPickupSpin_11E4B8(Clocks.Global_323530); // 2026-12-14
         var perf = CrashEngine.Core.PerfStats.Measure(CrashEngine.Core.PerfSection.SimPhysics);
         foreach (var agent in Agents) if (!agent.Asleep) agent.MeasureTravel(); // Amedo
         perf.Dispose(); // Amedo 2026-09-28
     }
 
-    private (Matrix4x4 View, int Fov, float Near, float Far)? _cellView; // Amedo
-    private readonly Vector4[] _cellPlanes = new Vector4[6];
-    private Vector3 _cellViewer;
-
-    // Amedo
-    public void DrawScene_1F11D8(CrashEngine.Runtime.Camera.RuntimeGameCamera? camera)
+    // 2026-12-14
+    public int Render_18(SceneryTree.Node node, int parentVisibility, ChunkView view)
     {
-        if (!GateActive) return;
-        using var gatePerf = CrashEngine.Core.PerfStats.Measure(CrashEngine.Core.PerfSection.SimGate);
-        bool useCamera = camera is { HasPose: true };
-        foreach (var chunk in Chunks)
+        int count, visibility = ChunkView.InView;
+        if (parentVisibility == ChunkView.InView) count = DrawCellContents(node, view, false);
+        else
         {
-            if (chunk.Tree?.Root is not { } root || chunk.DrawFrame != Frame) continue;
-            var rootToChunk = Matrix4x4.Identity;
-            if (!ReferenceEquals(chunk, RootChunk) && !Matrix4x4.Invert(chunk.ToRoot, out rootToChunk)) continue;
-            if (useCamera)
-            {
-                var view = camera!.CellView_1F4E50(rootToChunk);
-                _cellView = view;
-                _cellViewer = view.View.Translation;
-            }
-            else
-            {
-                _cellView = null;
-                _cellViewer = Vector3.Transform(ViewerPosition, rootToChunk);
-                CrashEngine.Core.GameMath.FrustumPlanes(chunk.ToRoot * ViewProjection!.Value, _cellPlanes);
-            }
-            _cellDrew = false; // 2026-12-03
-            DrawCell_1ECB58(root, 2);
-            chunk.Drew_800000 = _cellDrew; // 2026-12-03
-        }
-        _cellView = null;
-        DrawQueuedInstances_1FDBC8();
-    }
-
-    // Amedo
-    private void DrawCell_1ECB58(SceneryTree.Node node, int mode)
-    {
-        if (mode == 2)
-            mode = _cellView is { } v
-                ? CrashEngine.Runtime.Camera.RuntimeGameCamera.BoxVisibility_1F5F90(v.View, v.Fov, v.Near, v.Far, node.Min, node.Max)
-                : SceneryTree.Test(_cellPlanes, node);
-        if (mode == 0) return;
-        _cellDrew = true; // 2026-12-03
-        foreach (var body in node.Bodies)
-        {
-            body.UpdateMetric(_cellViewer);
-            body.MarkDrawn_1E9DA0(mode == 1 || BodyInView_1E9F90(body)); // 2026-12-03
-            body.QueueDraw_1E9DA0(_drawFront_3D6BB0, _drawBack_3D6BB0);
+            view.TestCell(node.Min, node.Max);
+            visibility = view.CellResult();
+            if (visibility == ChunkView.OutOfView) return 0;
+            count = DrawCellContents(node, view, !node.Leaf || visibility == ChunkView.PartlyInView);
         }
         foreach (var kid in node.Kids)
-            if (kid is not null) DrawCell_1ECB58(kid, mode);
+            if (kid is not null) count += Render_18(kid, visibility, view);
+        return count;
     }
 
-    private bool _cellDrew; // 2026-12-03
-
-    // 2026-12-03
-    private bool BodyInView_1E9F90(AgentLabAgent body)
+    // Amedo 2026-12-14
+    private int DrawCellContents(SceneryTree.Node node, ChunkView view, bool culled)
     {
-        var cell = body.Cell;
-        return (_cellView is { } v
-            ? CrashEngine.Runtime.Camera.RuntimeGameCamera.BoxVisibility_1F5F90(v.View, v.Fov, v.Near, v.Far, cell.BoxMin_40, cell.BoxMax_50)
-            : SceneryTree.Test(_cellPlanes, cell.BoxMin_40, cell.BoxMax_50)) != 0;
+        int count = node.Instances_20 is not null ? 1 : 0;
+        if (node.Instances_20 is not null)
+        {
+            if (culled) DrawCellInstancesCulled_1E9F90(node, view);
+            else DrawCellInstances_1E9DA0(node, view);
+        }
+        count += node.Meshes;
+        for (var instance = node.DynamicInstances_24; instance is not null; instance = instance.Next_144) count++;
+        return count;
+    }
+
+    // Amedo 2026-12-14
+    public void DrawCellInstances_1E9DA0(SceneryTree.Node node, ChunkView view)
+    {
+        for (var instance = node.Instances_20; instance is not null; instance = instance.Next_144)
+        {
+            if (instance is not AgentCell { Agent: var body }) continue;
+            body.UpdateMetric(view.Viewer);
+            body.MarkDrawn_1E9DA0(true);
+            body.QueueDraw_1E9DA0(_drawFront_3D6BB0, _drawBack_3D6BB0);
+        }
+    }
+
+    // Amedo 2026-12-14
+    public void DrawCellInstancesCulled_1E9F90(SceneryTree.Node node, ChunkView view)
+    {
+        for (var instance = node.Instances_20; instance is not null; instance = instance.Next_144)
+        {
+            if (instance is not AgentCell { Agent: var body }) continue;
+            body.UpdateMetric(view.Viewer);
+            body.MarkDrawn_1E9DA0(view.Test(body.Cell.BoxMin_40, body.Cell.BoxMax_50) != ChunkView.OutOfView);
+            body.QueueDraw_1E9DA0(_drawFront_3D6BB0, _drawBack_3D6BB0);
+        }
+    }
+
+    // Amedo 2026-12-14
+    public void ClearDrawnInstances_1F11D8()
+    {
+        _drawFront_3D6BB0.Clear();
+        _drawBack_3D6BB0.Clear();
     }
 
     private readonly List<AgentLabAgent> _drawFront_3D6BB0 = new(); // Amedo
@@ -541,7 +545,7 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
     public (int Front, int Back) DrawQueued { get; private set; } // Amedo
 
     // Amedo
-    private void DrawQueuedInstances_1FDBC8()
+    public void DrawQueuedInstances_1FDBC8()
     {
         foreach (var a in Agents) a.Entity.DrawSlot = int.MaxValue;
         DrawQueued = (_drawFront_3D6BB0.Count, _drawBack_3D6BB0.Count);
@@ -604,7 +608,6 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
     private void StepChunk_1ED448(WorldChunk chunk, bool gate, float dt, bool held)
     {
         var perf = CrashEngine.Core.PerfStats.Measure(CrashEngine.Core.PerfSection.SimAgents);
-        float tickDt = (int)Math.Round(dt * 9000.0) * (1f / 9000f); // Amedo 2026-10-06
         int kinds = chunk.SteppedKinds_158; // 2026-12-06
         bool Steps(int kind) => ((uint)kinds & (1u << kind)) == 1u << kind; // 2026-12-06
         if (Steps(0)) // 2026-12-06
@@ -612,7 +615,7 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
             foreach (var agent in UpdateOrder_1999F0())
                 if (agent.StepsIn(chunk)) agent.MotionGroup_192270(); // Amedo 2026-12-10
             foreach (var d in DynamicScenery) // Amedo 2026-10-06
-                if (ReferenceEquals(d.Chunk, chunk)) d.MotionGroup_192270(tickDt, ChunkClocksRunning);
+                if (ReferenceEquals(d.Chunk, chunk)) d.MotionGroup_192270(GameMath.Ps2Mul((int)Math.Round(dt * 9000.0), AnimationPlayback.SecondsPerClockUnit), ChunkClocksRunning); // 2026-12-13
             StepQueuedObjects_1985C0(); // Amedo
         }
         if (Steps(1)) // 2026-12-06
@@ -665,7 +668,7 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
                     continue;
                 }
                 var before = d.GameMatrix; // Amedo
-                d.Update_1FDEB0(tickDt);
+                d.Update_1FDEB0(GameMath.Ps2Mul((int)Math.Round(dt * 9000.0), AnimationPlayback.SecondsPerClockUnit)); // 2026-12-13
                 if (d.GameMatrix != before) MarkMoved_197048(d.Cell); // Amedo
             }
             StepQueuedObjects_1985C0(); // Amedo
@@ -788,17 +791,21 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
     }
 
     // Amedo
-    private void StepPhysicsWorld_290170(float dt)
+    private void StepPhysicsWorld_290170()
     {
         SyncPhysicsBodies();
         var bodies = _awakeBodies;
         bodies.Clear();
         for (int i = 0; i < PhysicsSlots_290170; i++)
-            if (_physicsOwners[i] is { } owner && !owner.Asleep && owner.BodyAwake && owner.Chunk.Collision is not null) bodies.Add(owner);
-        foreach (var agent in bodies) { Current = agent; agent.BodySubsteps(agent.Chunk.Collision!, dt); }
-        foreach (var agent in bodies) { Current = agent; agent.BodyFinish(dt); }
+            if (_physicsOwners[i] is { } owner && !owner.Asleep && owner.ContextClock_197618().Running_00 && owner.BodyAwake && owner.Chunk.Collision is not null) bodies.Add(owner); // 2026-12-14
+        foreach (var agent in bodies) { Current = agent; agent.BodySubsteps(agent.Chunk.Collision!, BodySeconds_290170(agent)); } // 2026-12-14
+        foreach (var agent in bodies) { Current = agent; agent.BodyFinish(BodySeconds_290170(agent)); } // 2026-12-14
         Current = null;
     }
+
+    // 2026-12-14
+    private float BodySeconds_290170(AgentLabAgent owner) =>
+        GameMath.Ps2Mul((int)owner.ContextClock_197618().Advance_08, Clocks.SecondsPerClockUnit_3097E0);
 
     private WorldChunk? _collidingChunk; // Amedo 2026-12-12
     private float _collidingDt; // Amedo 2026-12-12
@@ -821,7 +828,7 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
     {
         var agent = (AgentLabAgent)body.Owner_94!;
         Current = agent;
-        agent.PairsPass_246D00(_collidingDt);
+        agent.PairsPass_246D00(); // 2026-12-14
     }
 
     // Amedo 2026-12-12

@@ -207,8 +207,13 @@ public sealed partial class SceneSimulation
         _anchorUnloaded = false;
         _anchorHidden.Clear();
         World.RootChunk.Host = chunkRoot;
-        World.ChunkLink_1F1CC0 = (from, to) => ResourceOf(from)?.Links?.FirstOrDefault(l => ReferenceEquals(l.Target?.Tag, to)); // Amedo 2026-10-05
+        World.ChunkLink_1F1CC0 = (from, to) => ResourceOf(from)?.Links?.LastOrDefault(l => ReferenceEquals(l.Target?.Tag, to)); // Amedo 2026-12-14
         World.ChunkUpdateInstanceChunk_1ED690 = ChunkUpdateInstanceChunk_1ED690; // 2026-12-10
+        World.ReleaseInstance_197570 = agent => // Amedo 2026-12-14
+        {
+            if (!ReleaseOnUnload_197570(agent, agent.Chunk)) ReleaseAgent(agent);
+            return 1;
+        };
         World.InCameraFrustum_227380 = p => GameCamera is { } cam && cam.InFrustum_227380(p); // Amedo 2026-10-05
         World.CameraObjectPosition = () => GameCamera is { } cam ? cam.Pose.Translation : null; // Amedo
         World.CameraObjectMatrix = () => GameCamera is { } cam ? cam.Pose : null; // Amedo
@@ -291,7 +296,7 @@ public sealed partial class SceneSimulation
     // 2026-12-10
     private static bool LinkTakesInstance_1E9B48(StreamLink link, AgentLabAgent agent)
     {
-        if (link.Wall is { } wall) return wall.Contains_1EC0C8(agent.GamePosition);
+        if (link.Wall is { } wall) return wall.Contains_1EC0C8(new Vector4(agent.GamePosition, 1f)); // 2026-12-14
         if ((link.Flags & StreamLink.TargetReady) == 0 || (link.Flags & 0x3F80) == 0 || link.Target?.Tag is not WorldChunk target) return false;
         return CellOfInstance(target, agent, MeshDecoder.TwinMatToSys(link.Source.ObjectMatrix));
     }
@@ -333,16 +338,16 @@ public sealed partial class SceneSimulation
     private void Transfer(AgentLabAgent agent, Matrix4x4 obj, WorldChunk target, Entity home, List<AgentLabAgent> moving)
     {
         var from = agent.Chunk; // Amedo 2026-09-29
-        var m = agent.GameMatrix * obj;
         var e = agent.Entity;
         RememberHome(e); // Amedo
         e.Parent?.RemoveChild(e);
         home.AddChild(e);
-        agent.GameMatrix = m;
+        AgentLab.AgentLabWorld.MoveThroughLink_1EF9D0(obj, agent.Cell); // 2026-12-14
+        agent.ShowPlace(); // Amedo 2026-12-14
         CarryDisplay(e, obj); // Amedo 2026-11-14
         agent.CanChangeChunk_23D060(target); // Amedo
         agent.Projectile?.CanChangeChunk_11EFB8(obj); // Amedo
-        agent.Chunk = target;
+        AgentLab.AgentLabWorld.LinkedChunkTakeInstance_1EF9A0(target, agent.Cell); // 2026-12-14
         if (agent.Component5 is { } body && !ReferenceEquals(body, agent.OwnCharacter?.Body5)) body.CanChangeChunk_28D698(true, obj, agent.KeptPosition_C0); // Amedo 2026-11-03
         if (agent.OwnCharacter is not { } c) return; // Amedo 2026-09-29
         c.Body5?.CanChangeChunk_28D698(true, obj, agent.KeptPosition_C0); // Amedo 2026-12-13
@@ -442,7 +447,7 @@ public sealed partial class SceneSimulation
         if (Streamer is not null && _anchorResource is not null) Streamer.Root = _anchorResource; // Amedo
         PlaceLinked_1E9C18(); // Amedo
         foreach (var a in World.Agents)
-            if (a.Entity.Parent is { } p && ReferenceEquals(p, _gameSpace)) { a.CanChangeChunk_23D060(_anchorChunk); a.Chunk = _anchorChunk; } // Amedo
+            if (a.Entity.Parent is { } p && ReferenceEquals(p, _gameSpace)) { a.CanChangeChunk_23D060(_anchorChunk); MoveAgentToChunk(a, _anchorChunk); } // Amedo
     }
 
     private bool _streamFocus = true; // Amedo 2026-11-16
@@ -665,6 +670,7 @@ public sealed partial class SceneSimulation
         }
         _parsing[name] = Task.Run(() =>
         {
+            FloatMode.UseEeMode(); // Amedo 2026-12-14
             try { return host.Parse(name); }
             catch (Exception ex) { _log?.Invoke($"[stream] could not read {name}: {ex.Message}"); return null; }
         });
@@ -675,6 +681,7 @@ public sealed partial class SceneSimulation
     // Amedo 2026-09-29
     private static (object? Parsed, long Ms) Read(ChunkHost host, string name, Action<string>? log)
     {
+        FloatMode.UseEeMode(); // Amedo 2026-12-14
         var sw = System.Diagnostics.Stopwatch.StartNew();
         long bytes = GC.GetAllocatedBytesForCurrentThread(); // Amedo 2026-09-29
         try
@@ -695,6 +702,7 @@ public sealed partial class SceneSimulation
     // Amedo 2026-09-29
     private static object? Prepare(ChunkHost host, string name, (object? Parsed, long Ms) read, Action<string>? log, string when)
     {
+        FloatMode.UseEeMode(); // Amedo 2026-12-14
         try
         {
             if (read.Parsed is not { } parsed) return null;
@@ -801,6 +809,7 @@ public sealed partial class SceneSimulation
             Host = e,
         };
         World.AddChunk(chunk);
+        World.SetUpCodeModels_171DB0(World.AllRm2(), false); // 2026-12-15
         ReadSceneryShaders_1CCF80(src.Sm2); // Amedo
         CreateDynamicScenery_1FE5E8(e, chunk); // Amedo 2026-10-06
         World.Sounds?.AddLevel(rm2); // Amedo 2026-09-29
@@ -992,6 +1001,13 @@ public sealed partial class SceneSimulation
         cam.ReloadZones();
     }
 
+    // Amedo 2026-12-14
+    private void MoveAgentToChunk(AgentLabAgent agent, WorldChunk target)
+    {
+        if (agent.Cell.Chunk_A0 is null) agent.Chunk = target;
+        else AgentLab.AgentLabWorld.MoveToChunk_1ED188(target, agent.Cell);
+    }
+
     // Amedo 2026-09-29
     private void MovePlayer_1954A8(WorldChunk target)
     {
@@ -1003,7 +1019,7 @@ public sealed partial class SceneSimulation
             e.Parent?.RemoveChild(e);
             home.AddChild(e);
             player.CanChangeChunk_23D060(target); // Amedo
-            player.Chunk = target;
+            MoveAgentToChunk(player, target); // Amedo 2026-12-14
         }
         if (!ReferenceEquals(World.RootChunk, target))
         {
@@ -1105,6 +1121,7 @@ public sealed partial class SceneSimulation
         _anchorHidden.Clear();
         if (!World.Chunks.Contains(chunk)) World.Chunks.Insert(0, chunk);
         World.AddChunk(chunk);
+        World.SetUpCodeModels_171DB0(World.AllRm2(), false); // 2026-12-15
         World.Sounds?.AddLevel(chunk.Rm2);
         if (World.Particles is { } fx)
         {

@@ -7,8 +7,6 @@ namespace CrashEngine.Runtime.AgentLab;
 // Amedo 2026-09-27
 public sealed class PickupAgent
 {
-    public const int FirstId = 562;
-    public const int StateCount = 10;
     public const int Inactive = 0;
     public const int Idle = 4;
     public const int SuckIn = 6;
@@ -17,7 +15,6 @@ public sealed class PickupAgent
 
     public readonly record struct Settings(float Radius, float RadiusSq, float Suck, float Fly, uint Flags);
 
-    private const float TickTime = 1f / 9000f;
     private static readonly Matrix4x4[] SpinFrames = BuildSpinFrames();
 
     private readonly AgentLabAgent _owner;
@@ -44,12 +41,6 @@ public sealed class PickupAgent
     private int SettingsIndex => (int)((_state >> 10) & 0x1F);
     private AgentLabWorld World => _owner.World;
 
-    public static int StateOf(ushort id)
-    {
-        int k = (id & 0x7FFF) - FirstId;
-        return k >= 0 && (k & 1) == 0 && k / 2 < StateCount ? k / 2 : -1;
-    }
-
     public void SetSettingsIndex(int index) => _state = (_state & ~0x7C00u) | (uint)((index & 0x1F) << 10);
 
     public void Activate(int now)
@@ -63,10 +54,19 @@ public sealed class PickupAgent
         _owner.SetCollisionMatrix_1F02E8(Matrix4x4.CreateTranslation(_home)); // 2026-12-04
     }
 
+    // 2026-12-15
+    public void Restart_11E7E0(Action<AgentLabAgent> apply_1954A8, int now)
+    {
+        Reset_11E838();
+        apply_1954A8(_owner);
+        _updated = now;
+    }
+
     // 2026-12-05
     public void Reset_11E838()
     {
-        Sleep_11E648();
+        _owner.ClearTrails(); // 2026-12-14
+        ReleaseBody_11E8D8(); // 2026-12-15
         _velocity = Vector3.Zero;
         _notBefore = 0;
         _state = (_state & ~0x3FFu) | Idle;
@@ -84,8 +84,8 @@ public sealed class PickupAgent
     public bool Request(ushort id, AgentLabAgent? sender, int now)
     {
         if ((_owner.AgentFlags & 0x10) == 0) return false;
-        int state = StateOf(id);
-        if (state < 0) return false;
+        ushort state = (ushort)(id & 0x7FFF); // 2026-12-15
+        if (!World.PickupStateOfId_11EA58(ref state)) return false; // 2026-12-15
         _collector = sender;
         if (sender is not null) _flags |= 1;
         _flags &= ~2u;
@@ -111,6 +111,9 @@ public sealed class PickupAgent
         return null;
     }
 
+    // 2026-12-14
+    private float SecondsSince(int then, int now) => GameMath.Ps2Mul(GameMath.CvtSW(now - then), World.Clocks.SecondsPerClockUnit_3097E0);
+
     private void Store(int next)
     {
         uint cur = _state & 0x1F;
@@ -135,7 +138,7 @@ public sealed class PickupAgent
                 if ((_state & 0x80000) != 0) return;
                 break;
             case SuckIn:
-                if ((now - _notBefore) * TickTime < 0.1f) return;
+                if (SecondsSince(_notBefore, now) < 0.1f) return; // 2026-12-14
                 if (cur != Idle) return;
                 _owner.FreeCollisionMatrix(); // 2026-12-04
                 if (PoolIndex != -1) Kick();
@@ -147,13 +150,16 @@ public sealed class PickupAgent
                 SetState(Inactive, now);
                 return;
             case FlyAway:
-                if ((now - _notBefore) * TickTime < 0.7f) return;
+                if (SecondsSince(_notBefore, now) < 0.7f) return; // 2026-12-14
                 _owner.FreeCollisionMatrix(); // 2026-12-04
                 _extra = 0xFFFF;
                 if (ValidCollector() is { } c)
                 {
-                    var away = -(c.GamePosition - _home);
-                    _velocity = away * GameMath.InverseLength(away) * s.Fly;
+                    var place = c.Place; // 2026-12-14
+                    place.SyncPosition();
+                    float x = -GameMath.Ps2Sub(place.Position.X, _home.X), y = -GameMath.Ps2Sub(place.Position.Y, _home.Y), z = -GameMath.Ps2Sub(place.Position.Z, _home.Z);
+                    float k = GameMath.InvLength_11C030(2.4999998e-09f, x, y, z);
+                    _velocity = new Vector3(GameMath.Ps2Mul(GameMath.Ps2Mul(x, k), s.Fly), GameMath.Ps2Mul(GameMath.Ps2Mul(y, k), s.Fly), GameMath.Ps2Mul(GameMath.Ps2Mul(z, k), s.Fly));
                 }
                 else SetState(Idle, now);
                 break;
@@ -208,7 +214,7 @@ public sealed class PickupAgent
         if (f >= 0x30) f -= 0x30;
         float frac = World.PickupFrameFraction; // Amedo 2026-09-30
         var m = frac < 0.001f || frac > 0.999f ? SpinFrames[f] : SpinAt(f, frac);
-        m.Translation += _home;
+        m.Translation = GameMath.Ps2Add(m.Translation, _home); // 2026-12-14
         if (_owner.GameMatrix != m) _owner.GameMatrix = m;
     }
 
@@ -253,8 +259,9 @@ public sealed class PickupAgent
         {
             int state = State;
             _stepPrev = _stepPos;
-            if (state == SuckIn) SuckInStep(s, now, StepTicks * TickTime);
-            else FlyAwayStep(now, StepTicks * TickTime);
+            float t = GameMath.Ps2Mul(StepTicks, World.Clocks.SecondsPerClockUnit_3097E0); // 2026-12-14
+            if (state == SuckIn) SuckInStep(s, now, t);
+            else FlyAwayStep(now, t);
             if (State != state)
             {
                 if (State is Collect or Inactive) Place(_stepPos);
@@ -282,38 +289,38 @@ public sealed class PickupAgent
             return;
         }
         var fruit = _stepPos; // Amedo 2026-09-30
-        var d = c.GamePosition - fruit;
+        var d = GameMath.Ps2Sub(c.GamePosition, fruit); // 2026-12-14
         if ((_flags & 0x100) != 0) World.Unimplemented("pickup", 0x109A14, "hand-over to the collector's own collector");
-        if (GameMath.LengthSquared(d) < 0.25f)
+        if (GameMath.LengthSquared_18AE00(d) < 0.25f) // 2026-12-14
         {
             SetState(Collect, now);
             return;
         }
-        var dir = d * GameMath.InverseLength(d);
+        var dir = GameMath.Ps2Mul(d, GameMath.InverseLength(d)); // 2026-12-14
         bool riding = World.PlayerCharacter?.Vehicle is not null; // Amedo
-        if (riding) dir *= 4f;
+        if (riding) dir = GameMath.Ps2Mul(dir, 4f); // 2026-12-14
         float a, damp;
-        if (PoolIndex != -1) { a = s.Suck * (t * 3f); damp = riding ? 0.92f : 0.85f; }
-        else { a = s.Suck * (t * 5f); damp = riding ? 0.8f : 0.85f; }
-        _velocity += dir * a;
-        _velocity *= damp;
-        Move(_velocity * t);
+        if (PoolIndex != -1) { a = GameMath.Ps2Mul(s.Suck, GameMath.Ps2Mul(t, 3f)); damp = riding ? 0.92f : 0.85f; } // 2026-12-14
+        else { a = GameMath.Ps2Mul(s.Suck, GameMath.Ps2Mul(t, 5f)); damp = riding ? 0.8f : 0.85f; } // 2026-12-14
+        _velocity = GameMath.Ps2Add(_velocity, GameMath.Ps2Mul(dir, a)); // 2026-12-14
+        _velocity = GameMath.Ps2Mul(_velocity, damp); // 2026-12-14
+        Move(GameMath.Ps2Mul(_velocity, t)); // 2026-12-14
     }
 
     private void FlyAwayStep(int now, float t) // Amedo 2026-09-30
     {
-        if (1600f < GameMath.DistanceSq(_stepPos, _home)) // Amedo 2026-09-30
+        if (1600f < GameMath.Ps2DistanceSq(_stepPos, _home)) // 2026-12-14
         {
             SetState(Inactive, now);
             return;
         }
-        Move(_velocity * t);
+        Move(GameMath.Ps2Mul(_velocity, t)); // 2026-12-14
     }
 
     private void Move(Vector3 disp)
     {
         if (MathF.Abs(disp.X) <= 5e-5f && MathF.Abs(disp.Y) <= 5e-5f && MathF.Abs(disp.Z) <= 5e-5f) return;
-        _stepPos += disp; // Amedo 2026-09-30
+        _stepPos = GameMath.Ps2Add(_stepPos, disp); // 2026-12-14
     }
 
     private void Kick()
@@ -321,12 +328,20 @@ public sealed class PickupAgent
         var m = _owner.GameMatrix;
         var fwd = new Vector3(m.M31, m.M32, m.M33);
         var up = Vector3.UnitY;
-        var side = (World.Rng.RandomInt_18BFF8() & 1) != 0 ? Vector3.Cross(fwd, up) : Vector3.Cross(up, fwd); // Amedo
-        _velocity += side * 13f;
+        var side = (World.Rng.RandomInt_18BFF8() & 1) != 0 ? GameMath.Ps2Cross(fwd, up) : GameMath.Ps2Cross(up, fwd); // 2026-12-14
+        _velocity = GameMath.Ps2Add(_velocity, GameMath.Ps2Mul(side, 13f)); // 2026-12-14
     }
 
-    // Amedo
-    private void Sleep_11E648() => _owner.ClearTrails();
+    // 2026-12-14
+    private void Sleep_11E648()
+    {
+        if (AgentLabWorld.ChangingChunk_309C53) return;
+        _owner.ClearTrails();
+        ReleaseBody_11E8D8(); // 2026-12-15
+    }
+
+    // 2026-12-15
+    private void ReleaseBody_11E8D8() => _flags &= ~4u;
 
     private void RunPack(int state)
     {

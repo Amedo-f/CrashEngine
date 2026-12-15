@@ -7,8 +7,6 @@ namespace CrashEngine.Runtime.AgentLab;
 // Amedo 2026-10-06
 public sealed class ProjectileAgent
 {
-    public const int FirstId = 590;
-    public const int StateCount = 13;
     public const uint Gravity = 0x40, HomingTimed = 0x80, Homing = 0x100, CharacterGun = 0x200;
     public const ulong KeepVelocity = 0x80000, HasTarget = 0x100000, NoDeflect = 0x200000;
 
@@ -31,13 +29,7 @@ public sealed class ProjectileAgent
     public int State => (int)(_c0 & 0x1F);
     private int SettingsIndex => (int)((_c0 >> 10) & 0x1F);
     private AgentLabWorld World => _owner.World;
-    private Settings S => World.ProjectileSettings_10C448(SettingsIndex);
-
-    public static int StateOf(ushort id)
-    {
-        int k = (id & 0x7FFF) - FirstId;
-        return k >= 0 && (k & 1) == 0 && k / 2 < StateCount ? k / 2 : -1;
-    }
+    private Settings S => World.ProjectileSettings(SettingsIndex); // 2026-12-15
 
     public void SetSettingsIndex(int index) => _c0 = (_c0 & ~0x7C00UL) | (ulong)((index & 0x1F) << 10);
 
@@ -56,6 +48,13 @@ public sealed class ProjectileAgent
         _speed = GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(v)); // Amedo 2026-12-11
     }
 
+    // 2026-12-13
+    public void Restart_11EE88(long now)
+    {
+        _owner.ClearTrails();
+        _owner.SetLastStep_8(now);
+    }
+
     // Amedo
     public void ApplyState_141C28() => _owner.SetAgentFlags(0x20000);
 
@@ -68,8 +67,8 @@ public sealed class ProjectileAgent
 
     public bool Request_10C120(ushort id, AgentLabAgent? sender, int now, int advance)
     {
-        int state = StateOf(id);
-        if (state < 0) return false;
+        ushort state = (ushort)(id & 0x7FFF); // 2026-12-13
+        if (World.ProjectileStateOfId_11EED8(ref state) == 0) return false; // 2026-12-15
         _owner.SetEventFocus(sender); // Amedo 2026-12-11
         SetState_10A778(state, now, advance); // Amedo 2026-12-11
         return true;

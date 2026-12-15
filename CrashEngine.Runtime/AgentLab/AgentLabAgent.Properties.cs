@@ -8,10 +8,14 @@ public sealed partial class AgentLabAgent
     private int ValueOf(uint word) =>
         (word & 6) != 0 ? 0 : (word & 1) != 0 ? Var((int)(word >> 3)) : (int)word >> 3;
 
-    private float FloatValueOf(uint word) =>
-        ((word >> 1) & 3) != 2 ? 0f
-        : (word & 1) != 0 ? FloatVar((int)(word >> 3))
-        : BitConverter.Int32BitsToSingle((int)(word & ~7u));
+    private float FloatValueOf(uint word) => TaggedVariable_209270(word, out float value) ? FloatVar((int)(word >> 3)) : value; // 2026-12-15
+
+    // 2026-12-15
+    internal static bool TaggedVariable_209270(uint word, out float value)
+    {
+        value = ((word >> 1) & 3) != 2 ? 0f : BitConverter.Int32BitsToSingle((int)(word & ~7u));
+        return ((word >> 1) & 3) == 2 && (word & 1) != 0;
+    }
 
     // Amedo
     private int AngleValue_209320(uint word)

@@ -41,36 +41,35 @@ public sealed partial class AgentLabAgent
         if (InstanceId_154 != -1) // Amedo 2026-11-21
         {
             DestroySelf();
+            if (Cell.Chunk_A0 is { } home) AgentLabWorld.ChunkRemoveInstance_1ED0A8(home, Cell); // 2026-12-14
             return;
         }
-        if (ChunkA0 is not null) ChunkSleep_1ED368();
+        if (Cell.Chunk_A0 is { } chunk) AgentLabWorld.ChunkSleepInstance_1ED368(chunk, Cell); // 2026-12-14
+        if (ChunkA0 is not null) HideAsleep(); // Amedo 2026-12-14
         AgentFlags |= 1;
         World.MarkOrderDirty();
     }
 
-    private void ChunkSleep_1ED368()
+    // Amedo 2026-12-14
+    private void HideAsleep()
     {
-        if (Asleep) return;
-        LeaveTree();
-        if (Entity.Active)
-        {
-            Entity.Active = false;
-            _sleepHid = true;
-        }
+        if (Asleep || !Entity.Active) return;
+        Entity.Active = false;
+        _sleepHid = true;
     }
 
     // Amedo
     internal void Wake_1974C8()
     {
-        if (ChunkA0 is not null) ChunkWake_1F19F8();
+        if (Cell.Chunk_A0 is { } chunk) AgentLabWorld.ChunkWakeInstance_1F19F8(chunk, Cell); // 2026-12-14
+        if (ChunkA0 is not null) ShowAwake(); // Amedo 2026-12-14
         AgentFlags &= ~1u;
         World.MarkOrderDirty();
     }
 
-    private void ChunkWake_1F19F8()
+    // Amedo 2026-12-14
+    private void ShowAwake()
     {
-        if (Asleep) World.Reregister_198730(this); // Amedo
-        if (InChunk_A0 && Asleep) SortIntoCells_1EB020(); // Amedo
         if (!Asleep || !_sleepHid) return;
         Entity.Active = true;
         _sleepHid = false;
@@ -101,9 +100,13 @@ public sealed partial class AgentLabAgent
     {
         if (Pickup is { } pickup)
         {
-            pickup.Reset_11E838(); // 2026-12-05
-            apply_1954A8(this); // 2026-12-05
+            pickup.Restart_11E7E0(apply_1954A8, World.NowTicks); // 2026-12-15
             return; // 2026-12-05
+        }
+        if (Projectile is { } projectile) // 2026-12-13
+        {
+            projectile.Restart_11EE88(World.NowTicks);
+            return;
         }
         _bossAim?.Reset_121880(); // Amedo
         ReleaseParts_23CF38(); // Amedo
@@ -129,6 +132,7 @@ public sealed partial class AgentLabAgent
         ReleasePerception_23DAA8();
         if (!_keepCached) _slot11C = null; // 2026-12-03
         _hasStoredPosition = false;
+        ReleaseStoredPlace_23E028(); // 2026-12-14
         DeleteLookAt_23DAE0();
         ReleaseMotionBlock_23DDD0();
         Message = NoMessage;
@@ -138,6 +142,9 @@ public sealed partial class AgentLabAgent
         _countedValue174 = 0f; // 2026-12-03
         StopStoredSound_23DB30(); // Amedo 2026-12-03
     }
+
+    // 2026-12-14
+    private void ReleaseStoredPlace_23E028() => _storedSpace = null;
 
     // 2026-12-07
     internal InstancePlace PlaceOf_195398(WorldChunk chunk, uint flag)
@@ -222,7 +229,12 @@ public sealed partial class AgentLabAgent
     // Amedo
     internal void ChunkMakeGlobal_1F1B40()
     {
-        if (!Asleep) Sleep_197508();
+        if (Cell.Chunk_A0 is { } chunk)
+        {
+            AgentLabWorld.ChunkMakeGlobal_1F1B40(chunk, 0, 1, Cell); // 2026-12-14
+            return;
+        }
+        if (!Asleep) Sleep_197508(); // Amedo
         if (_destroyed) return;
         Global = true;
         World.AddGlobal_198EA0(this);

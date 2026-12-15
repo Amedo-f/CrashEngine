@@ -1,5 +1,6 @@
 using Twinsanity.TwinsanityInterchange.Enumerations;
 using Twinsanity.TwinsanityInterchange.Implementations.Base;
+using Twinsanity.TwinsanityInterchange.Implementations.PS2;
 using Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code.AgentLab;
 using Twinsanity.TwinsanityInterchange.Interfaces.Items.RM.Code.AgentLab;
 using CrashEngine.Core;
@@ -9,8 +10,12 @@ namespace CrashEngine.Runtime.AgentLab;
 // Amedo 2026-09-27
 public sealed partial class AgentLabWorld
 {
-    private readonly Dictionary<int, PS2BehaviourCommandsSequence?> _pickupSequences = new();
-    private readonly Dictionary<int, PickupAgent.Settings> _pickupSettings = new();
+    private readonly PickupAgent.Settings?[] _customPickups_3D1AA0 = new PickupAgent.Settings?[256]; // 2026-12-15
+    private readonly List<KeyValuePair<ushort, ITwinBehaviourCommandPack>>?[] _customPickupPacks_3D1AB8 = new List<KeyValuePair<ushort, ITwinBehaviourCommandPack>>?[256]; // 2026-12-15
+    private readonly List<ITwinBehaviourCommand>?[] _customPickupCommands_3D1AD0 = new List<ITwinBehaviourCommand>?[256]; // 2026-12-15
+    private readonly bool[] _customPickupSet_30A720 = new bool[256]; // 2026-12-15
+    private PS2BehaviourCommandsSequence? _customPickupIds_30A728; // 2026-12-15
+    private readonly Dictionary<uint, PS2BehaviourCommandsSequence> _codeModels = new(); // Amedo 2026-12-15
     private readonly List<object> _sphere = new();
     private float _pickupClock;
     private int _pickupPhase;
@@ -49,14 +54,16 @@ public sealed partial class AgentLabWorld
     }
     public int NowTicks => (int)Math.Round(Now * 9000.0);
 
-    private void TickPickupClock(double dt)
+    // 2026-12-14
+    private void StepPickupSpin_11E4B8(TimeClock clock)
     {
-        int ticks = (int)Math.Round(dt * 9000.0);
-        _pickupClock += ticks * (1f / 9000f);
+        if (!clock.Running_00) return;
+        _pickupClock = GameMath.Ps2Add(_pickupClock, GameMath.Ps2Mul(GameMath.CvtSW((int)clock.Advance_08), Clocks.SecondsPerClockUnit_3097E0));
         if (0.8f <= _pickupClock)
-            while (0.8f <= _pickupClock) _pickupClock -= 0.8f;
-        PickupFrame = GameMath.Trunc(_pickupClock * 60f);
-        PickupFrameFraction = _pickupClock * 60f - PickupFrame; // Amedo 2026-09-30
+            while (0.8f <= _pickupClock) _pickupClock = GameMath.Ps2Sub(_pickupClock, 0.8f);
+        float frames = GameMath.Ps2Mul(_pickupClock, 60f);
+        PickupFrame = GameMath.Trunc(frames);
+        PickupFrameFraction = frames - PickupFrame; // Amedo 2026-09-30
     }
 
     public float PickupFrameFraction { get; private set; } // Amedo 2026-09-30
@@ -68,52 +75,91 @@ public sealed partial class AgentLabWorld
         return p;
     }
 
-    private PS2BehaviourCommandsSequence? PickupSequence(int global)
+    // 2026-12-15
+    public void SetUpCodeModels_171DB0(IEnumerable<PS2AnyTwinsanityRM2?> loaded, bool clear)
     {
-        if (_pickupSequences.TryGetValue(global, out var found)) return found;
-        found = null;
-        foreach (var rm in AllRm2()) // Amedo 2026-09-28
+        if (clear)
+        {
+            ClearCustomPickups_10A540();
+            ClearCustomProjectiles_10C2D0();
+        }
+        _codeModels.Clear(); // Amedo 2026-12-15
+        foreach (var rm in loaded) // Amedo 2026-12-15
         {
             var sec = rm?.GetItem<BaseTwinSection>((uint)Constants.LEVEL_CODE_SECTION)
                         ?.GetItem<BaseTwinSection>((uint)Constants.CODE_BEHAVIOUR_COMMANDS_SEQUENCES_SECTION);
             for (int i = 0; sec is not null && i < sec.GetItemsAmount(); i++)
-                if (sec.GetItem(i) is PS2BehaviourCommandsSequence s && s.Key == ITwinBehaviourCommandsSequence.InstanceType.Pickup
-                    && s.IndexInGlobalStorage == global)
-                {
-                    found = s;
-                    break;
-                }
-            if (found is not null) break;
+                if (sec.GetItem(i) is PS2BehaviourCommandsSequence s && s.GetID() < 0xC8) _codeModels.TryAdd(s.GetID(), s);
         }
-        if (found is not null) _pickupSequences[global] = found; // Amedo 2026-11-28
-        return found;
+        for (uint id = 0; id < 0xC8; id++)
+        {
+            if (!_codeModels.TryGetValue(id, out var model)) continue;
+            if (model.Key == ITwinBehaviourCommandsSequence.InstanceType.Pickup) SetUpCustomPickup_10A410(model);
+            else if (model.Key == ITwinBehaviourCommandsSequence.InstanceType.Projectile) SetUpCustomProjectile_10C448(model);
+        }
     }
 
-    public PickupAgent.Settings PickupSettings(int global)
+    // 2026-12-15
+    private void SetUpCustomPickup_10A410(PS2BehaviourCommandsSequence model)
     {
-        if (_pickupSettings.TryGetValue(global, out var s)) return s;
-        s = default;
-        if (PickupSequence(global) is { } seq)
-            foreach (var c in seq.Commands)
-                if (c is PS2BehaviourCommand cmd && cmd.CommandIndex == 539 && cmd.Arguments.Count >= 4)
-                {
-                    float r = BitConverter.UInt32BitsToSingle(cmd.Arguments[0]);
-                    s = new(r, r * r, BitConverter.UInt32BitsToSingle(cmd.Arguments[1]),
-                            BitConverter.UInt32BitsToSingle(cmd.Arguments[2]), cmd.Arguments[3]);
-                    break;
-                }
-        if (_pickupSequences.ContainsKey(global)) _pickupSettings[global] = s; // Amedo 2026-11-28
-        return s;
+        int slot = model.IndexInGlobalStorage;
+        _customPickupPacks_3D1AB8[slot] = model.BehaviourPacks;
+        _customPickupCommands_3D1AD0[slot] = model.Commands;
+        _customPickups_3D1AA0[slot] = new PickupAgent.Settings(1f, 1f, 1f, 1f, 0u);
+        RunCustomPickupCommand_1094A0(slot);
+        if (_customPickupSet_30A720[slot]) return;
+        _customPickupSet_30A720[slot] = true;
+        _customPickupIds_30A728 = model;
     }
 
-    public IReadOnlyList<ITwinBehaviourCommand>? PickupPack(int global, int state)
+    // 2026-12-15
+    private void RunCustomPickupCommand_1094A0(int slot)
     {
-        if (PickupSequence(global) is not { } seq) return null;
-        ushort id = (ushort)(PickupAgent.FirstId + state * 2);
-        foreach (var kv in seq.BehaviourPacks)
-            if (kv.Key == id) return kv.Value.Commands;
-        return null;
+        NextPickupPhase();
+        if (_customPickupCommands_3D1AD0[slot] is not { Count: > 0 } commands || commands[0] is not PS2BehaviourCommand cmd) return;
+        if (cmd.CommandIndex == 539) SetPickup_123998(cmd, slot);
+        else Unimplemented("command", cmd.CommandIndex, CommandName(cmd.CommandIndex));
     }
+
+    // 2026-12-15
+    private void SetPickup_123998(PS2BehaviourCommand cmd, int slot)
+    {
+        if (_customPickups_3D1AA0[slot] is not { } s) return;
+        var a = cmd.Arguments;
+        uint W(int i) => i < a.Count ? a[i] : 0u;
+        float r = BitConverter.UInt32BitsToSingle(W(0));
+        _customPickups_3D1AA0[slot] = new PickupAgent.Settings(r, GameMath.Ps2Mul(r, r), BitConverter.UInt32BitsToSingle(W(1)),
+            BitConverter.UInt32BitsToSingle(W(2)), (s.Flags & ~0x7FFu) | (W(3) & 0x7FFu));
+    }
+
+    // 2026-12-15
+    private void ClearCustomPickups_10A540()
+    {
+        for (int slot = 0; slot < 5; slot++)
+        {
+            _customPickups_3D1AA0[slot] = null;
+            _customPickupPacks_3D1AB8[slot] = null;
+            _customPickupCommands_3D1AD0[slot] = null;
+            _customPickupSet_30A720[slot] = false;
+        }
+    }
+
+    // 2026-12-15
+    public bool PickupStateOfId_11EA58(ref ushort id)
+    {
+        var packs = _customPickupIds_30A728?.BehaviourPacks;
+        for (ushort i = 0; i < 10; i++)
+            if (packs is not null && i < packs.Count && packs[i].Key == id)
+            {
+                id = i;
+                return true;
+            }
+        return false;
+    }
+
+    public PickupAgent.Settings PickupSettings(int slot) => _customPickups_3D1AA0[slot] ?? default; // 2026-12-15
+
+    public IReadOnlyList<ITwinBehaviourCommand>? PickupPack(int slot, int state) => _customPickupPacks_3D1AB8[slot] is { } packs && state < packs.Count ? packs[state].Value.Commands : null; // 2026-12-15
 
     public void PickUpWumpa(AgentLabAgent source, int n)
     {
