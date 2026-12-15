@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using CrashEngine.Core;
 using CrashEngine.Importer;
 using Twinsanity.TwinsanityInterchange.Common.AgentLab;
@@ -94,13 +95,7 @@ public sealed partial class AgentLabAgent : Component
     public WorldChunk Chunk // Amedo 2026-09-28
     {
         get => _chunk;
-        set
-        {
-            if (ReferenceEquals(_chunk, value)) return;
-            var from = _chunk;
-            _chunk = value;
-            if (from is not null) World.MoveToChunk_1ED188(this, from); // Amedo
-        }
+        set => _chunk = value; // Amedo 2026-12-14
     }
 
     // Amedo 2026-09-28
@@ -341,5 +336,32 @@ public sealed partial class AgentLabAgent : Component
     private void Trace(string text)
     {
         if (Tracing) World.Log?.Invoke($"[AgentLab {World.Now:0.00}s] {Entity.Name}: {text}");
+    }
+
+    // Amedo 2026-12-15
+    private void Trace([InterpolatedStringHandlerArgument("")] ref TraceBuilder text)
+    {
+        if (text.Enabled) World.Log?.Invoke($"[AgentLab {World.Now:0.00}s] {Entity.Name}: {text.ToStringAndClear()}");
+    }
+
+    // Amedo 2026-12-15
+    [InterpolatedStringHandler]
+    private ref struct TraceBuilder
+    {
+        private DefaultInterpolatedStringHandler _text;
+        public readonly bool Enabled;
+
+        public TraceBuilder(int literalLength, int formattedCount, AgentLabAgent agent, out bool enabled)
+        {
+            Enabled = enabled = agent.Tracing;
+            _text = enabled ? new DefaultInterpolatedStringHandler(literalLength, formattedCount) : default;
+        }
+
+        public void AppendLiteral(string value) => _text.AppendLiteral(value);
+        public void AppendFormatted<T>(T value) => _text.AppendFormatted(value);
+        public void AppendFormatted<T>(T value, string? format) => _text.AppendFormatted(value, format);
+        public void AppendFormatted<T>(T value, int alignment) => _text.AppendFormatted(value, alignment);
+        public void AppendFormatted<T>(T value, int alignment, string? format) => _text.AppendFormatted(value, alignment, format);
+        public string ToStringAndClear() => _text.ToStringAndClear();
     }
 }

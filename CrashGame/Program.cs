@@ -28,6 +28,7 @@ try
     var engine = new Engine("Crash Twinsanity", cfg.Width, cfg.Height, visible: false);
     if (CrashEngine.Renderer.Texture2D.LoadWindowIcons(Path.Combine(AppContext.BaseDirectory, "Icons"), "game-icon") is { Length: > 0 } icons) engine.SetWindowIcon(icons); // Amedo 2026-11-15
     PlayScene.ShowPerf = cfg.Stats; // Amedo 2026-11-30
+    if (cfg.Stats) LiveProbe.Enabled = true; // Amedo 2026-12-15
     engine.ActiveScene = new PlayScene(cfg);
     engine.Run();
 }

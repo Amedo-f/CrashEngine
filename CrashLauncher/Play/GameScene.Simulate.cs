@@ -51,6 +51,7 @@ public sealed partial class GameScene
         ImGui.TextColored(PerfStats.Gen2PerSecond > 0 || PerfStats.AllocKbPerFrame > 256f ? warn : new System.Numerics.Vector4(0.75f, 0.75f, 0.75f, 1f),
             $"memory {PerfStats.AllocKbPerFrame:0} KB allocated/frame | GC gen0 {PerfStats.Gen0PerSecond}/s gen1 {PerfStats.Gen1PerSecond}/s gen2 {PerfStats.Gen2PerSecond}/s" +
             $" | GC pause peak {PerfStats.GcPausePeakMs:0.0} ms"); // Amedo 2026-09-29
+        LiveProbe.Enabled = true; // Amedo 2026-12-15
         if (Input.KeyDown(Key.F9)) MemoryReport.Check();
         ImGui.Text(MemoryReport.Line(sim));
         ImGui.TextDisabled(MemoryReport.LastCheck);

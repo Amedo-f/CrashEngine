@@ -4,8 +4,15 @@ public static class LiveProbe
 {
     private static readonly List<(string Kind, string? Label, WeakReference Ref)> Tracked = new();
 
+#if DEBUG
+    public static bool Enabled = true; // Amedo 2026-12-15
+#else
+    public static bool Enabled; // Amedo 2026-12-15
+#endif
+
     public static void Track(string kind, object o, string? label = null)
     {
+        if (!Enabled) return; // Amedo 2026-12-15
         lock (Tracked) Tracked.Add((kind, label, new WeakReference(o)));
     }
 

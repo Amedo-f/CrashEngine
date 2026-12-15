@@ -23,6 +23,12 @@ sealed class PlayScene : Scene
     private SceneSimulation? _sim;
     public static bool ShowPerf; // Amedo 2026-11-30
     private SystemMonitor? _monitor;
+
+#if DEBUG
+    private const bool DebugBuild = true; // Amedo 2026-12-15
+#else
+    private const bool DebugBuild = false; // Amedo 2026-12-15
+#endif
     private string _gpuName = "GPU";
     private long _vramTotal = -1;
     private string[] _overlay = Array.Empty<string>();
@@ -69,7 +75,7 @@ sealed class PlayScene : Scene
         GraphicsSettings.Changed += OnGraphicsChanged; // Amedo
 
         var gl = Engine.Instance.GL;
-        _monitor = OperatingSystem.IsWindows() ? new SystemMonitor() : null; // Amedo 2026-10-26
+        _monitor = (ShowPerf || DebugBuild) && OperatingSystem.IsWindows() ? new SystemMonitor() : null; // Amedo 2026-12-15
         _gpuName = gl.GetStringS(Silk.NET.OpenGL.StringName.Renderer)?.Split('/')[0] ?? "GPU";
         gl.GetError();
         gl.GetInteger((Silk.NET.OpenGL.GLEnum)0x9048, out int vramKb);
@@ -411,7 +417,8 @@ sealed class PlayScene : Scene
             return;
         }
         if (Input.KeyDown(Key.F1)) ShowPerf = !ShowPerf; // Amedo 2026-11-30
-        if (Input.KeyDown(Key.F9)) MemoryReport.Check();
+        if (ShowPerf && _monitor is null && OperatingSystem.IsWindows()) _monitor = new SystemMonitor(); // Amedo 2026-12-15
+        if ((ShowPerf || DebugBuild) && Input.KeyDown(Key.F9)) MemoryReport.Check(); // Amedo 2026-12-15
         if (_sim is not { } sim) return;
         sim.SetViewer(_cam.View * _cam.Projection, _cam.Transform.Position);
         var v = _cam.View;

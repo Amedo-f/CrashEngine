@@ -136,7 +136,7 @@ public sealed class ObjectCollisionOverlay : Component
                 int kind = Kind(data, obj);
                 if (!KindBoxes.TryGetValue(kind, out var box))
                 {
-                    var (h, r, _, _) = CharacterController.BoxSize_13C758(kind);
+                    var (h, r, _, _) = CharacterController.BoxSize_13C758(kind) ?? CharacterController.BoxSize_13C758(0)!.Value; // Amedo 2026-12-15
                     KindBoxes[kind] = box = CharacterController.Box(h, r);
                 }
                 Draw(gl, sh, box, Matrix4x4.CreateTranslation(e.Transform.Local.Translation) * parent, CharacterBox);
