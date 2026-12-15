@@ -39,13 +39,18 @@ public sealed partial class AgentLabAgent
         return LinkInstance_195AC8(other, isProtected);
     }
 
-    // Amedo
-    private int IndexOfLinked_195708(AgentLabAgent? other) => other is null ? -1 : _links.FindIndex(l => ReferenceEquals(l.Agent, other));
+    // 2026-12-14
+    private int IndexOfLinked_195708(AgentLabAgent? other)
+    {
+        for (int i = 0; i < _links.Count; i++)
+            if (ReferenceEquals(_links[i].Agent, other)) return i;
+        return -1;
+    }
 
     // Amedo
     private bool LinkInstance_195AC8(AgentLabAgent? other, bool isProtected)
     {
-        if (IndexOfLinked_195708(other) >= 0) return true;
+        if (other is not null && IndexOfLinked_195708(other) >= 0) return true; // 2026-12-14
         if (_links.Count >= MaxLinks) return false;
         _links.Add((other, (byte)((_leftLinkFlags[_links.Count] & ~1) | (isProtected ? 1 : 0)))); // 2026-12-04
         return true;
@@ -62,8 +67,13 @@ public sealed partial class AgentLabAgent
         return true;
     }
 
-    // Amedo
-    private bool NoneKept_195C28() => !_links.Any(l => (l.Flags & 1) != 0);
+    // 2026-12-14
+    private bool NoneKept_195C28()
+    {
+        for (int i = 0; i < _links.Count; i++)
+            if ((_links[i].Flags & 1) != 0) return false;
+        return true;
+    }
 
     // Amedo
     private void UnlinkUnkept_196948()
@@ -72,14 +82,18 @@ public sealed partial class AgentLabAgent
             if (!UnlinkAt_195748(i, false)) i++;
     }
 
-    // Amedo
+    // 2026-12-14
     private void UnlinkMissing_196B00()
     {
-        for (int i = 0, n = 0; i < _links.Count && n < _links.Count; n++)
+        if (_links.Count == 0) return;
+        int i = 0, n = 0;
+        bool go = true;
+        do
         {
-            if (_links[i].Agent is not null) i++;
-            else if (!UnlinkAt_195748(i, false)) return;
-        }
+            if (_links[i].Agent is null) { if (UnlinkAt_195748(i, false)) go = false; }
+            else i = (i + 1) & 0xFF;
+            n = (n + 1) & 0xFF;
+        } while (i < _links.Count && n < _links.Count && go);
     }
 
     // Amedo

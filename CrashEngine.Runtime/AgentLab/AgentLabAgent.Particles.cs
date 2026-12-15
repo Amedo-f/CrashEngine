@@ -179,12 +179,21 @@ public sealed partial class AgentLabAgent
 
     internal bool HasTrails => _trails is { Count: > 0 }; // Amedo 2026-11-21
 
-    internal void AddDefaultTrail(ushort system)
+    // 2026-12-14
+    internal static void ConstructTrailArguments_2348D0(uint[] trail)
     {
-        TrailList(); // Amedo
-        if (_trails.Count >= MaxTrails) return;
-        _trails.Add(new Trail { Flags = 0x4010ul | ((ulong)0x3FC0 << 32), System = system, Attach = 63 });
+        trail[0] = (trail[0] & 0xE0000000u) | 0x4010u;
+        trail[1] = (trail[1] & 0xF8000000u) | 0x3FC0u;
+        trail[8] = (trail[8] & 0xFF000000u) | 0x003F0000u | 0xFFFFu;
+        for (int i = 3; i < 8; i++) trail[i] = 0xFFFFFFFFu;
+        trail[2] = 0xFFFFFFFFu;
+        for (int i = 9; i < 24; i++) trail[i] = 0u;
+        trail[18] = 0x3F800000u;
+        trail[20] = 0x3F800000u;
     }
+
+    // 2026-12-14
+    internal static void SetTrailSystem_23E8A8(uint[] trail, uint system) => trail[3] = (trail[3] & 0xFFFF0000u) | (system & 0xFFFFu);
 
     // Amedo
     [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(_trails))]
@@ -242,13 +251,20 @@ public sealed partial class AgentLabAgent
         var node = LocalMatrix;
         var pos = foot.Translation;
         if (offset is { } o)
-            pos += new Vector3(node.M11, node.M12, node.M13) * o.X + new Vector3(node.M21, node.M22, node.M23) * o.Y + new Vector3(node.M31, node.M32, node.M33) * o.Z;
-        pos.Y = node.M42 + 0.09f;
-        var forward = new Vector3(node.M31, node.M32, node.M33);
-        var dir = new Vector3(foot.M31, foot.M32, foot.M33);
-        if (GameMath.Dot(dir, forward) < 0.7f) dir = forward;
-        dir.Y = 0f;
-        dir *= GameMath.InverseLength(dir);
+        {
+            // 2026-12-14
+            float x = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(node.M11, o.X), GameMath.Ps2Mul(node.M21, o.Y)), GameMath.Ps2Mul(node.M31, o.Z));
+            float y = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(node.M12, o.X), GameMath.Ps2Mul(node.M22, o.Y)), GameMath.Ps2Mul(node.M32, o.Z));
+            float z = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(node.M13, o.X), GameMath.Ps2Mul(node.M23, o.Y)), GameMath.Ps2Mul(node.M33, o.Z));
+            pos = new Vector3(GameMath.Ps2Add(pos.X, x), GameMath.Ps2Add(pos.Y, y), GameMath.Ps2Add(pos.Z, z));
+        }
+        pos.Y = GameMath.Ps2Add(node.M42, 0.09f); // 2026-12-14
+        var forward = new Vector4(node.M31, node.M32, node.M33, node.M34); // 2026-12-14
+        var along = new Vector4(foot.M31, foot.M32, foot.M33, foot.M34); // 2026-12-14
+        if (GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(along.X, forward.X), GameMath.Ps2Mul(along.Y, forward.Y)), GameMath.Ps2Mul(along.Z, forward.Z)) < 0.7f) along = forward; // 2026-12-14
+        along.Y = 0f;
+        float k = GameMath.InvLength_11C030(2.4999998e-09f, along); // 2026-12-14
+        var dir = new Vector3(GameMath.Ps2Mul(along.X, k), GameMath.Ps2Mul(along.Y, k), GameMath.Ps2Mul(along.Z, k)); // 2026-12-14
         if (Tracing) Trace($"footprint at {pos} dir {dir}"); // Amedo 2026-09-30
         fx.AddDecal_1ADC18(RootPoint(pos), RootDirection(Vector3.UnitY), RootDirection(dir), 1, 0, 1, 1);
     }
@@ -350,12 +366,11 @@ public sealed partial class AgentLabAgent
 
     // Amedo 2026-09-30
     private int GroundSurface130 => OwnCharacter is { } c ? c.GroundSurfaceId : _groundSurface;
-    private int WetSurface134 => OwnCharacter is { } c ? c.WetSurface : _wetSurface;
 
     // Amedo 2026-09-30
     private bool EffectSurface(out CollisionWorld.Surface surface, out bool wet)
     {
-        int id = WetSurface134;
+        int id = _wetSurface; // Amedo 2026-12-14
         wet = id != -1;
         if (!wet) id = GroundSurface130;
         surface = default;
@@ -402,7 +417,7 @@ public sealed partial class AgentLabAgent
                     {
                         m = TrailEmitMatrix(t);
                         onWater = true;
-                        m.Translation = WaterPoint140;
+                        m.Translation = _waterPoint; // Amedo 2026-12-14
                         WaterRipples_235900(t, m); // Amedo 2026-09-30
                     }
                     else if (surfaced && surface.Id is 10 or 15) Footprint_21A788(m, (t.Flags & TrailOffset) != 0 ? t.Offset : null); // Amedo 2026-09-30
@@ -434,7 +449,7 @@ public sealed partial class AgentLabAgent
                         m = TrailEmitMatrix(t);
                         if (wet)
                         {
-                            m.Translation = WaterPoint140;
+                            m.Translation = _waterPoint; // Amedo 2026-12-14
                             WaterRipples_235900(t, m); // Amedo 2026-09-30
                         }
                     }

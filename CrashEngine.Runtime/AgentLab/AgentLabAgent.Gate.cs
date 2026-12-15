@@ -44,13 +44,25 @@ public sealed partial class AgentLabAgent
     public bool LastGateRan { get; private set; } = true;
 
     private long _prevStep; // Amedo
+    private int StepTicks // Amedo 2026-12-13
+    {
+        get
+        {
+            long now = World.NowTicks;
+            long last = _lastStep == now ? _prevStep : _lastStep;
+            return last == 0 ? 0 : (int)(now - last);
+        }
+    }
+
+    internal void SetLastStep_8(long now) => _prevStep = _lastStep = now; // Amedo 2026-12-13
+
     private float StepDt // Amedo
     {
         get
         {
             long now = World.NowTicks;
             long last = _lastStep == now ? _prevStep : _lastStep;
-            return last == 0 ? 0f : (now - last) * TickTime;
+            return last == 0 ? 0f : GameMath.Ps2Mul(GameMath.CvtSW((int)(now - last)), AnimationPlayback.SecondsPerClockUnit); // 2026-12-15
         }
     }
 
@@ -255,29 +267,18 @@ public sealed partial class AgentLabAgent
     // Amedo
     internal void ChunkAddInstance_1F1940()
     {
-        if (InChunk_A0) return; // 2026-12-06
-        InChunk_A0 = true;
-        if (!Asleep) SortIntoCells_1EB020();
+        if (!_hasBox) LoadBox(); // Amedo
+        AgentLabWorld.ChunkAddInstance_1F1940(Chunk, Cell); // 2026-12-14
     }
 
-    // Amedo
-    internal void SortIntoCells_1EB020()
+    // Amedo 2026-12-14
+    internal void CellBoxFromPlace()
     {
-        var cell = Cell;
         if (!_hasBox) LoadBox();
-        if (cell.Collision_10.HullMatrix_1C is null) CellBox_1EB158(); // Amedo 2026-12-07
-        if (_treeNode is not null) return;
-        if (Chunk.Tree?.Root is { } root) MoveToNode_1F0418(Chunk.Tree.Find(cell.BoxMin_40, cell.BoxMax_50) ?? root);
-        AgentLabWorld.CellsSort_1EB020(cell, AgentLabWorld.CellsOf_160(Chunk));
+        CellBox_1EB158();
     }
 
-    // Amedo
-    private void MoveToNode_1F0418(SceneryTree.Node node)
-    {
-        _treeNode?.Bodies.Remove(this);
-        node.Bodies.Insert(0, this);
-        _treeNode = node;
-    }
+    internal bool NodesListed = true; // Amedo 2026-12-14
 
     // Amedo
     internal void QueueDraw_1E9DA0(List<AgentLabAgent> front, List<AgentLabAgent> back)
@@ -350,19 +351,15 @@ public sealed partial class AgentLabAgent
     private WorldChunk? UpdateCollisionCell_1EAAC0()
     {
         var cell = Cell;
-        var root = Chunk.Tree?.Root;
+        var tree = _treeNode!.Chunk_30?.Tree; // 2026-12-14
         if ((AgentFlags & 0x80000) != 0)
         {
-            if (root is not null) MoveToNode_1F0418(root); // Amedo
-            return Chunk;
+            if (tree?.Root is { } root) return AgentLabWorld.MoveToCell_1F0418(cell, root); // 2026-12-14
+            return Chunk; // Amedo
         }
-        if (SceneryTree.Contain(_treeNode!, cell.BoxMin_40, cell.BoxMax_50, CellEps_1EAAC0) != 1)
+        if (SceneryTree.CellHoldsBox_1F9D20(CellEps_1EAAC0, _treeNode!, cell.BoxMin_40, cell.BoxMax_50) != 1) // 2026-12-14
         {
-            if (Chunk.Tree?.Find(cell.BoxMin_40, cell.BoxMax_50) is { } node)
-            {
-                MoveToNode_1F0418(node);
-                return Chunk;
-            }
+            if (tree?.Find(cell.BoxMin_40, cell.BoxMax_50) is { } node) return AgentLabWorld.MoveToCell_1F0418(cell, node); // 2026-12-14
             return UpdateInstanceChunk_1979A8();
         }
         if (cell.Collision_10.Cells_10 is { } grid) AgentLabWorld.CellsSort_1EB020(cell, grid); // Amedo 2026-12-07
@@ -372,9 +369,8 @@ public sealed partial class AgentLabAgent
     // Amedo 2026-09-28
     internal void LeaveTree()
     {
-        _treeNode?.Bodies.Remove(this);
-        _treeNode = null;
-        AgentLabWorld.CellsLeave(Cell); // Amedo
+        if (Cell.Chunk_A0 is { } chunk) AgentLabWorld.ChunkRemoveInstance_1ED0A8(chunk, Cell); // 2026-12-14
+        else AgentLabWorld.LeaveCells(Cell); // Amedo 2026-12-14
     }
 
     private bool _modelSolid; // Amedo

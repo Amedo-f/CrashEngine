@@ -26,6 +26,7 @@ public sealed partial class AgentLabAgent
     private bool _moving;
     private bool _translationDone;
     private bool _rotationDone;
+    private bool _motionUnused3; // 2026-12-15
     private bool _smooth;
     private Vector3 _moveStart;
     private Vector3 _moveTarget;
@@ -83,7 +84,7 @@ public sealed partial class AgentLabAgent
     private static int RawAngle(Twinsanity.TwinsanityInterchange.Common.TwinIntegerRotation r) => (int)(r.Angle | (uint)r.Fract << 16); // 2026-12-07
 
     // Amedo 2026-12-07
-    private void ShowPlace()
+    internal void ShowPlace()
     {
         _placeMatrix = _place!.Rebuilt();
         Entity.Transform.LocalMatrix = _placeMatrix;
@@ -122,11 +123,14 @@ public sealed partial class AgentLabAgent
         }
     }
 
-    private void SetLocalPosition(Vector3 position)
+    private void SetLocalPosition(Vector3 position) => SetLocalPosition(new Vector4(position, 1f)); // 2026-12-14
+
+    // 2026-12-14
+    private void SetLocalPosition(Vector4 position)
     {
         var place = Place;
         place.SyncPosition(); // 2026-12-07
-        if (!place.MoveTo(new Vector4(position, 1f))) return; // 2026-12-07
+        if (!place.MoveTo(position)) return; // 2026-12-07
         PlaceMoved(); // Amedo 2026-12-12
     }
 
@@ -169,7 +173,10 @@ public sealed partial class AgentLabAgent
     }
 
     // Amedo
-    private void MoveInstance_23C280(Vector3 position)
+    private void MoveInstance_23C280(Vector3 position) => MoveInstance_23C280(new Vector4(position, 1f)); // 2026-12-14
+
+    // 2026-12-14
+    private void MoveInstance_23C280(Vector4 position)
     {
         if (!_springRest_88)
         {
@@ -177,7 +184,7 @@ public sealed partial class AgentLabAgent
             return;
         }
         if (_storedSpace is not { } place || ControlPacket is { Space: TwinBehaviourControlPacket.SpaceType.STORED_SPACE }) return;
-        place.Translation = position;
+        place.Translation = new Vector3(position.X, position.Y, position.Z); // 2026-12-14
         _storedSpace = place;
     }
 
@@ -225,7 +232,8 @@ public sealed partial class AgentLabAgent
         _moveStart       = LocalMatrix.Translation;
         bool hasTarget   = PacketTarget(packet, out var target);
         if (packet.TracksDestination) _slotAC = _srcTarget; // Amedo
-        if (_srcKey is not null && motion == TwinBehaviourControlPacket.MotionType.LINEAR_INTERP) KeyDirection_20F020(); // Amedo
+        if (_srcKey is not null && motion == TwinBehaviourControlPacket.MotionType.LINEAR_INTERP && _keyCurrent >= 0 && _keyCurrent < _keys.Count) // 2026-12-14
+            _keyDirD0 = KeyDirection_20F020(_keys[_keyCurrent], _keys[_keyCurrent + 1 < _keys.Count ? _keyCurrent + 1 : _keyCurrent + 1 - _keys.Count]); // 2026-12-14
 
         if (projectile)
         {
@@ -326,15 +334,12 @@ public sealed partial class AgentLabAgent
     // Amedo
     private Quaternion _keyDirD0 = Quaternion.Identity;
 
-    // Amedo
-    private void KeyDirection_20F020()
+    // 2026-12-14
+    private static Quaternion KeyDirection_20F020(Vector3 from, Vector3 to)
     {
-        int count = _keys.Count;
-        if (count == 0 || _keyCurrent < 0 || _keyCurrent >= count) return;
-        int next = _keyCurrent + 1;
-        if (next >= count) next -= count;
-        var d = _keys[next] - _keys[_keyCurrent];
-        _keyDirD0 = d.X == 0f && d.Z == 0f ? Quaternion.Identity : Quaternion.CreateFromAxisAngle(Vector3.UnitY, AngleUnits(MathF.Atan2(d.X, d.Z)));
+        var d = GameMath.Ps2Sub(to, from);
+        if (d.X == 0f && d.Z == 0f) return Quaternion.Identity;
+        return GameMath.RotationY_18D620(GameMath.Yaw_18C830(new Vector4(d, 1f)));
     }
 
     private static float AngleUnits(float radians) => (int)(radians * 10430.378f) * 9.58738e-5f;
@@ -513,18 +518,22 @@ public sealed partial class AgentLabAgent
         bool hasDec = packet is not null && PacketFloat(packet, PacketDecDist, out _accSpan.Dec);
         float a = Clamp_18C2A0(_accSpan.Acc, 0f, total);
         float d = Clamp_18C2A0(_accSpan.Dec, 0f, total);
-        float tail = total - d;
+        float tail = GameMath.Ps2Sub(total, d); // 2026-12-14
         float x;
-        if (hasAcc && tau < a) x = v / a * tau * tau * 0.5f;
+        if (hasAcc && tau < a) x = GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.Ps2Div(v, a), tau), tau), 0.5f); // 2026-12-14
         else if (hasDec && tail < tau)
         {
-            float start = hasAcc ? v / a * a * a * 0.5f : 0f;
-            float left = d - (tau - tail);
-            x = start + v * (total - a - d) + v / d * d * d * 0.5f - v / d * left * left * 0.5f;
+            float start = hasAcc ? GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.Ps2Div(v, a), a), a), 0.5f) : 0f; // 2026-12-14
+            float left = GameMath.Ps2Sub(d, GameMath.Ps2Sub(tau, tail)); // 2026-12-14
+            float rate = GameMath.Ps2Div(v, d); // 2026-12-14
+            float body = GameMath.Ps2Add(start, GameMath.Ps2Mul(v, GameMath.Ps2Sub(GameMath.Ps2Sub(total, a), d))); // 2026-12-14
+            body = GameMath.Ps2Add(body, GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.Ps2Mul(rate, d), d), 0.5f)); // 2026-12-14
+            x = GameMath.Ps2Sub(body, GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.Ps2Mul(rate, left), left), 0.5f)); // 2026-12-14
         }
-        else if (hasAcc) x = v / a * a * a * 0.5f + v * (tau - a);
-        else x = v * tau;
-        return MathF.Abs(_accDistance) <= 5e-5f ? 1e6f : x / _accDistance;
+        else if (hasAcc)
+            x = GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.Ps2Div(v, a), a), a), 0.5f), GameMath.Ps2Mul(v, GameMath.Ps2Sub(tau, a))); // 2026-12-14
+        else x = GameMath.Ps2Mul(v, tau); // 2026-12-14
+        return MathF.Abs(_accDistance) <= 5e-5f ? 1e6f : GameMath.Ps2Div(x, _accDistance); // 2026-12-14
     }
 
     private bool PacketTarget(TwinBehaviourControlPacket packet, out Vector3 target)
@@ -599,17 +608,21 @@ public sealed partial class AgentLabAgent
 
     private Vector3 _followOffset40; // Amedo
 
-    // Amedo
+    // 2026-12-14
     private Vector3 FollowOffset_20A9A0(TwinBehaviourControlPacket packet, Vector3 followed, Vector3 destination)
     {
-        if (PacketFloat(packet, 0x12, out float chance) && World.Rng.GetRandFloat_18C0B8() < chance && PacketFloat(packet, 0x13, out float spread)) // Amedo
+        if (!PacketFloat(packet, 0x12, out float chance)) return destination;
+        if (World.Rng.GetRandFloat_18C0B8() < chance && PacketFloat(packet, 0x13, out float spread))
         {
-            var d = followed - GamePosition;
-            d *= GameMath.InverseLength(d);
-            _followOffset40 = new Vector3(d.Z, 0f, -d.X) * RandomSpread(spread);
+            var toward = GameMath.Ps2Sub(followed, SyncedPlacePosition());
+            toward = GameMath.Ps2Mul(toward, GameMath.InverseLength(toward));
+            var side = new Vector3(GameMath.Ps2Sub(GameMath.Ps2Mul(1f, toward.Z), GameMath.Ps2Mul(0f, toward.Y)),
+                                   GameMath.Ps2Sub(GameMath.Ps2Mul(0f, toward.X), GameMath.Ps2Mul(0f, toward.Z)),
+                                   GameMath.Ps2Sub(GameMath.Ps2Mul(0f, toward.Y), GameMath.Ps2Mul(1f, toward.X)));
+            _followOffset40 = GameMath.Ps2Mul(side, RandomSpread(spread));
             if (Tracing) Trace($"follow target: new side offset {_followOffset40} (chance {chance}, spread {spread})");
         }
-        return destination + _followOffset40;
+        return GameMath.Ps2Add(destination, _followOffset40);
     }
 
     // Amedo
@@ -624,7 +637,7 @@ public sealed partial class AgentLabAgent
         if (Alive(ref _slotAC) is not { } followed) return;
         _srcKey = _srcRoute = _srcSpecial = null;
         _srcTarget = followed;
-        if (PacketTarget(packet, out var moved)) _moveTarget = FollowOffset_20A9A0(packet, followed.GamePosition, moved);
+        if (PacketTarget(packet, out var moved)) _moveTarget = FollowOffset_20A9A0(packet, followed.SyncedPlacePosition(), moved); // 2026-12-14
     }
 
     // Amedo
@@ -668,7 +681,7 @@ public sealed partial class AgentLabAgent
             else if (_projectile)
             {
                 HoldMotion(); // Amedo 2026-09-29
-                if (!_translationDone) UpdateProjectile(StepDt);
+                if (!_translationDone) UpdateProjectile(GameMath.Ps2Mul(StepTicks, AnimationPlayback.SecondsPerClockUnit)); // 2026-12-13
             }
             if (!moved && _translationDone) // Amedo
             {
@@ -752,11 +765,10 @@ public sealed partial class AgentLabAgent
     // Amedo
     private void SmoothVelocity_20E828(float s)
     {
-        var d = _moveTarget - _moveStart;
+        var d = GameMath.Ps2Sub(_moveTarget, _moveStart); // 2026-12-14
         float inv = GameMath.InverseLength(d);
-        d = new Vector3(d.X * inv, d.Y * inv, d.Z * inv);
-        float k = (s - s * s) * 6f;
-        _velocity = new Vector3(d.X * k, d.Y * k, d.Z * k);
+        float k = GameMath.Ps2Mul(GameMath.Ps2Sub(s, GameMath.Ps2Mul(s, s)), 6f); // 2026-12-14
+        _velocity = GameMath.Ps2Mul(GameMath.Ps2Mul(d, inv), k); // 2026-12-14
     }
 
     // Amedo

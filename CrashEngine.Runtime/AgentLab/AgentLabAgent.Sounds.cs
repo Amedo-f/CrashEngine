@@ -21,7 +21,7 @@ public sealed partial class AgentLabAgent
     {
         if (World.Music is not { } music) return;
         uint Arg(int i) => i < a.Count ? a[i] : 0u;
-        int id = (short)ValueOf(Arg(0));
+        int id = (short)RootController().ValueOf(Arg(0)); // 2026-12-14
         uint flags = Arg(1);
         float volume = BitConverter.UInt32BitsToSingle(Arg(2)), time = BitConverter.UInt32BitsToSingle(Arg(3));
         int channel = (int)((flags >> 12) & 7);
@@ -83,7 +83,7 @@ public sealed partial class AgentLabAgent
         float F(int i) => BitConverter.UInt32BitsToSingle(Arg(i));
         uint flags = Arg(0);
         float variable = -1f;
-        if ((flags & 0x20000) != 0) variable = MathF.Min(FloatValueOf(Arg(5)), 5f);
+        if ((flags & 0x20000) != 0) variable = MathF.Min(RootController().FloatValueOf(Arg(5)), 5f); // 2026-12-14
         ushort id, slot = 0xFFFF;
         if ((flags & 0x780000) != 0x780000)
         {

@@ -74,12 +74,12 @@ public sealed partial class AgentLabAgent
     public AgentLabAgent? AttachedTo => _attachedTo;
     public int AttachmentCount => _attachments.Count;
 
-    // Amedo
-    internal bool HasParent_1979E8(AgentLabAgent other)
+    // 2026-12-14
+    internal bool HasParent_1979E8(AgentLabAgent? other)
     {
-        for (var p = _attachedTo; p is not null; p = p._attachedTo)
-            if (ReferenceEquals(p, other)) return true;
-        return false;
+        var p = _attachedTo;
+        while (p is not null && !ReferenceEquals(p, other)) p = p._attachedTo;
+        return ReferenceEquals(p, other);
     }
 
     // Amedo
@@ -542,8 +542,15 @@ public sealed partial class AgentLabAgent
     private void UnlinkAll_1966F8()
     {
         if (_pathAllocated) ClearPath_194D80();
+        ResetAttachmentsNode_195A78(); // 2026-12-14
+    }
+
+    // 2026-12-14
+    private void ResetAttachmentsNode_195A78()
+    {
         _pathAllocated = false;
         _pathFreed_20 = false;
+        _attachments.Clear();
         _links.Clear();
         Array.Clear(_leftLinkFlags); // 2026-12-04
         _linkCursor = 0;
@@ -623,6 +630,7 @@ public sealed partial class AgentLabAgent
     internal void AttachmentsOf_196E20()
     {
         if (_hasLinkList) return;
+        ResetAttachmentsNode_195A78(); // 2026-12-14
         _hasLinkList = true;
         World.RegisterAttachments_197188(this);
     }
@@ -784,23 +792,30 @@ public sealed partial class AgentLabAgent
         _ => flags,
     };
 
-    // Amedo 2026-10-01
+    // 2026-12-14
     private void SpinWithParent_24EE10(uint arg0, uint flags)
     {
         if (_attachedTo is not { } parent) return;
-        var pm = parent.GameMatrix;
-        var axis = (flags & 8) != 0 ? new Vector3(pm.M11, pm.M12, pm.M13)
-                 : (flags & 0x10) != 0 ? new Vector3(pm.M21, pm.M22, pm.M23)
-                 : (flags & 0x20) != 0 ? new Vector3(pm.M31, pm.M32, pm.M33) : Vector3.Zero;
-        float along = GameMath.Dot(Unit(axis), parent._velocity);
-        int angle = GameMath.FromValue_11BFA0(along * BitConverter.UInt32BitsToSingle(arg0) * StepDt, 1);
-        if (angle == 0) return;
-        Quaternion turn;
-        if ((flags & 1) != 0) turn = GameMath.RotationX_18D590(angle); // Amedo
-        else if ((flags & 2) != 0) turn = GameMath.RotationY_18D620(angle);
-        else if ((flags & 4) != 0) turn = GameMath.RotationZ_18D6B0(angle);
-        else return;
-        SetLocalRotation(GameMath.Mul_18D558(LocalRotation, turn));
+        var velocity = parent._velocity;
+        var axis = Vector4.Zero;
+        if ((flags & 0x38) != 0)
+        {
+            var pp = parent.Place;
+            pp.RotateAndTranslate_18AFA8();
+            var m = pp.Matrix;
+            axis = (flags & 8) != 0 ? new Vector4(m.M11, m.M12, m.M13, m.M14)
+                 : (flags & 0x10) != 0 ? new Vector4(m.M21, m.M22, m.M23, m.M24) : new Vector4(m.M31, m.M32, m.M33, m.M34);
+        }
+        float inv = GameMath.InvLength_11C030(2.4999998e-09f, axis);
+        var unit = new Vector3(GameMath.Ps2Mul(axis.X, inv), GameMath.Ps2Mul(axis.Y, inv), GameMath.Ps2Mul(axis.Z, inv));
+        float along = GameMath.Ps2Dot(unit, velocity);
+        float elapsed = GameMath.Ps2Mul(StepTicks, World.Clocks.SecondsPerClockUnit_3097E0);
+        int angle = GameMath.FromValue_11BFA0(GameMath.Ps2Mul(GameMath.Ps2Mul(along, BitConverter.UInt32BitsToSingle(arg0)), elapsed), 1);
+        var place = Place;
+        uint turned = (flags & 1) != 0 ? place.TurnPlaceAboutX_19A788(angle)
+                    : (flags & 2) != 0 ? place.TurnPlaceAboutY_19A840(angle)
+                    : (flags & 4) != 0 ? place.TurnPlaceAboutZ_19A8F8(angle) : 0;
+        if (turned != 0) PlaceMoved();
     }
 
     // Amedo
@@ -894,7 +909,7 @@ public sealed partial class AgentLabAgent
             return;
         }
         var child = !_pathAllocated ? null : exit != WholeBody ? SlottedAttachment_194E70(exit) : UnslottedAttachment_194E10();
-        if (child is not { _spawnedBy: not null }) return;
+        if (child is null || child.InstanceId_154 == -1) return; // 2026-12-13
         if (exit != WholeBody) DetachExitPoint_1965F8(exit);
         else DetachUnslotted_196670();
         Trace($"destroyed spawned attachment {child.Entity.Name}");

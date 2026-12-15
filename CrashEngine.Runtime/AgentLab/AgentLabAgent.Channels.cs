@@ -30,6 +30,7 @@ public sealed partial class AgentLabAgent
         public Vector3? SrcKey, SrcRoute, SrcSpecial;
         public AgentLabAgent? SrcTarget;
         public bool Moving, TranslationDone, RotationDone, Smooth;
+        public bool MotionUnused3; // 2026-12-15
         public Vector3 MoveStart, MoveTarget;
         public double MoveRate;
         public Quaternion RotStart, RotTarget;
@@ -74,6 +75,7 @@ public sealed partial class AgentLabAgent
         (_moving, s.Moving) = (s.Moving, _moving);
         (_translationDone, s.TranslationDone) = (s.TranslationDone, _translationDone);
         (_rotationDone, s.RotationDone) = (s.RotationDone, _rotationDone);
+        (_motionUnused3, s.MotionUnused3) = (s.MotionUnused3, _motionUnused3); // 2026-12-15
         (_smooth, s.Smooth) = (s.Smooth, _smooth);
         (_moveStart, s.MoveStart) = (s.MoveStart, _moveStart);
         (_moveTarget, s.MoveTarget) = (s.MoveTarget, _moveTarget);

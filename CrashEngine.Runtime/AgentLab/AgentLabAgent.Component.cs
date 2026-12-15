@@ -23,8 +23,8 @@ public sealed partial class AgentLabAgent
                 return;
             case 1:
                 ClearComponent_23DC90();
-                _mask = new AkuMask(this);
-                _mask.Init();
+                _mask = new AkuMask(this).Construct_116D48(1); // 2026-12-14
+                _mask.Start_1219C8(); // 2026-12-14
                 return;
             case 2: // Amedo
                 ClearComponent_23DC90();
@@ -48,18 +48,37 @@ public sealed partial class AgentLabAgent
         _skate = null; // Amedo
     }
 
-    private void SetComponentEmitters(List<uint> args)
+    // 2026-12-14
+    private void SetMaskControllerIds_121D78(List<uint> args)
     {
-        if (_mask is null) return;
+        if (_mask is not { Kind_0: 1 } mask) return;
         int count = args.Count > 6 ? (int)(args[6] & 0xF) : 0;
         for (int i = 0; i < count; i++)
         {
-            uint word = args[i / 2];
-            ushort id = (ushort)(i % 2 == 0 ? word & 0xFFFF : word >> 16);
-            int slot = _mask.EmitterCount & 0xF;
-            _mask.EmitterCount = (_mask.EmitterCount + 1) & 0xF;
-            if (slot < _mask.Emitters.Length) _mask.Emitters[slot] = id;
+            uint word = i / 2 < args.Count ? args[i / 2] : 0u; // Amedo 2026-12-14
+            int at = (mask.Flags_D >> 2) & 0xF;
+            mask.Flags_D = (byte)((mask.Flags_D & 0xC3) | (((at + 1) & 0xF) << 2));
+            mask.SetIdHalf(at, (ushort)(i % 2 == 0 ? word & 0xFFFF : word >> 16));
         }
+        SetTrailSystem_23E8A8(mask.BoostTrail_20, mask.Ids_10[2]);
+        SetTrailSystem_23E8A8(mask.UnusedTrail_90, mask.Ids_10[1]);
+        ushort first = mask.Ids_10[0];
+        for (int i = 0; i < 3; i++)
+        {
+            SetTrailSystem_23E8A8(mask.Trails_100[i], (ushort)(first + i));
+            mask.Trails_100[i][8] = (mask.Trails_100[i][8] & 0xFF00FFFFu) | (5u << 16);
+        }
+    }
+
+    // 2026-12-14
+    private void ResetMaskController_121EB8()
+    {
+        if (_mask is not { Kind_0: 1 } mask) return;
+        ClearTrails();
+        ClearAgentFlags(0x8);
+        SetRendered(false);
+        ClearTrails();
+        mask.State_C = 0;
     }
 
     // Amedo 2026-10-01
@@ -80,15 +99,19 @@ public sealed partial class AgentLabAgent
             return;
         }
         _motionPrev = _motionCur;
-        _motionCur = GameMatrix;
-        _motionDt = (int)Math.Round(World.Dt * 9000.0) * (1f / 9000f);
+        var place = Place; // 2026-12-13
+        place.RotateAndTranslate_18AFA8(); // 2026-12-13
+        _motionCur = place.Matrix; // 2026-12-13
+        _motionDt = CrashEngine.Core.GameMath.Ps2Mul((int)Math.Round(World.Dt * 9000.0), CrashEngine.Core.AnimationPlayback.SecondsPerClockUnit); // 2026-12-13
     }
 
     // Amedo 2026-10-01
     private void ResetMotionComponent_192130()
     {
         _motionDt = 0.016666668f;
-        _motionPrev = GameMatrix;
+        var place = Place; // 2026-12-13
+        place.RotateAndTranslate_18AFA8(); // 2026-12-13
+        _motionPrev = place.Matrix; // 2026-12-13
         _motionCur = _motionPrev;
         _motionValid = true;
     }
@@ -98,7 +121,7 @@ public sealed partial class AgentLabAgent
     {
         if (!HasMotionComponent) return null;
         var (prev, cur, dt) = MotionFrames_192360();
-        return (cur.Translation - prev.Translation) * (1f / dt);
+        return CrashEngine.Core.GameMath.MovementVelocity_192438(prev, cur, dt); // 2026-12-13
     }
 
     // Amedo 2026-10-01
@@ -120,7 +143,7 @@ public sealed partial class AgentLabAgent
     {
         if (_destroyed || !Entity.Active) return;
         float dt = (int)Math.Round(World.Dt * 9000.0) * (1f / 9000f); // Amedo
-        if (_mask is not null) _mask.Update(dt);
+        if (_mask is not null) _mask.Frame_117070(); // 2026-12-14
         else if (_spline is { } spline) SplineUpdate_118E48(spline, dt);
         else if (_skate is { } skate) SkateFrame_1197D8(skate); // Amedo
     }
@@ -168,7 +191,7 @@ public sealed partial class AgentLabAgent
             if (!Rendered) ApplyRendered();
             return;
         }
-        bool blends = 0f < blend && (int)(blend * 9000f) != 0; // Amedo
+        bool blends = 0f < blend && CrashEngine.Core.GameMath.Trunc(CrashEngine.Core.GameMath.Ps2Mul(blend, 9000f)) != 0; // 2026-12-14
         uint flags = (loop ? AnimatedObject.LoopFlag : 0u) | (blends ? AnimatedObject.BlendFlag : 0u) | AnimatedObject.AppendFlag;
         Anim.Request(group, flags, blend, 1f);
         AttachCollision_1A11D0(); // 2026-12-06

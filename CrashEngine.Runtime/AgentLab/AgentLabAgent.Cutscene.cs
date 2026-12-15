@@ -44,7 +44,7 @@ public sealed partial class AgentLabAgent
 
     private void PrepareSpeech(uint arg0, uint arg1)
     {
-        int id = (short)ValueOf(arg0);
+        int id = (short)RootController().ValueOf(arg0); // 2026-12-14
         Trace($"prepare speech track {id} (0x29DF38)");
         World.Video.QueueMovie_29DF38(id, (arg1 & 1) != 0, Entity.Name); // 2026-12-03
     }

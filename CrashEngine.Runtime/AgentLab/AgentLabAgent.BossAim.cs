@@ -107,7 +107,7 @@ public sealed partial class AgentLabAgent
             return null;
         }
 
-        public void Rotate(int reactId, ref Quaternion rot, bool hasRotation) { }
+        public bool Rotate(int reactId, ref Quaternion rot, bool hasRotation) => false; // 2026-12-15
 
         public bool Transform(int reactId, ref Matrix4x4 model)
         {

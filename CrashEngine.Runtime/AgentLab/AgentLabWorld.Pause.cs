@@ -29,8 +29,12 @@ public sealed partial class AgentLabWorld : IOlegGame, Game.ISaveOptions
         }
     }
 
-    // Amedo
-    private void DisableVibration_2B37A8() => PadFlags_30971C &= ~0x200u;
+    // 2026-12-14
+    private void DisableVibration_2B37A8()
+    {
+        if (Pad1 is { } pad && (pad.RumbleWord_3C6B80 & 0x1F) != 0) pad.SetActuator_2B3998(false, 0);
+        PadFlags_30971C &= ~0x200u;
+    }
 
     // Amedo
     public float SoundLevel_1E60A8(int group) => Sounds?.Groups.Level_1E60A8(group) ?? 1f;

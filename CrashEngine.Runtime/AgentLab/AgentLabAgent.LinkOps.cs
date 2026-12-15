@@ -1,3 +1,5 @@
+using CrashEngine.Core;
+
 namespace CrashEngine.Runtime.AgentLab;
 
 // Amedo
@@ -58,7 +60,7 @@ public sealed partial class AgentLabAgent
         if (!_hasLinkList && _links.Count == 0) return;
         ushort filter = (ushort)(filterAndIndex & 0xFFFF);
         int index = (int)(filterAndIndex >> 16);
-        int value = ValueOf(valueWord);
+        int value = RootController().ValueOf(valueWord); // 2026-12-13
         void Add(AgentLabAgent? t)
         {
             if (t is null || (filter != 0xFFFF && (ushort)t.Instance.ObjectId != filter)) return;
@@ -118,7 +120,10 @@ public sealed partial class AgentLabAgent
     private void SetLinkedNearestPlayer_1250E0(uint arg0)
     {
         if (!_hasLinkList && _links.Count == 0 || World.Player is not { } player) return;
-        var p = player.GamePosition;
+        Place.SyncPosition(); // 2026-12-13
+        var playerPlace = player.Place; // 2026-12-13
+        playerPlace.SyncPosition(); // 2026-12-13
+        var p = playerPlace.Position; // 2026-12-13
         uint b0 = arg0 & 0xFF, b1 = (arg0 >> 8) & 0xFF;
         uint from = b0 != 0xFF ? b0 - 1 : 0, to = b1 != 0xFF ? b1 : (uint)_links.Count;
         int nearest = -1;
@@ -126,10 +131,13 @@ public sealed partial class AgentLabAgent
         for (uint i = from; i < to && i < (uint)_links.Count; i++)
         {
             if (_links[(int)i].Agent is not { } linked) continue; // Amedo
-            var (min, max) = linked.TreeBox;
-            var c = (max - min) * 0.5f + min;
-            float dx = p.X - c.X, dy = p.Y - c.Y, dz = p.Z - c.Z;
-            float d = dx * dx + dy * dy + dz * dz;
+            var min = linked.Cell.BoxMin_40; // 2026-12-13
+            var max = linked.Cell.BoxMax_50; // 2026-12-13
+            float cx = GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(max.X, min.X), 0.5f), min.X); // 2026-12-13
+            float cy = GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(max.Y, min.Y), 0.5f), min.Y); // 2026-12-13
+            float cz = GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(max.Z, min.Z), 0.5f), min.Z); // 2026-12-13
+            float dx = GameMath.Ps2Sub(p.X, cx), dy = GameMath.Ps2Sub(p.Y, cy), dz = GameMath.Ps2Sub(p.Z, cz); // 2026-12-13
+            float d = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(dx, dx), GameMath.Ps2Mul(dy, dy)), GameMath.Ps2Mul(dz, dz)); // 2026-12-13
             if (d < best)
             {
                 best = d;

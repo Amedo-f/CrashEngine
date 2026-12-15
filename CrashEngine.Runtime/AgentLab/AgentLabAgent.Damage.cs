@@ -35,11 +35,10 @@ public sealed partial class AgentLabAgent
     {
         uint Arg(int i) => i < a.Count ? a[i] : 0u;
         float F(int i) => BitConverter.UInt32BitsToSingle(Arg(i));
-        var m = LocalMatrix;
-        var center = m.Translation;
+        var center = SyncedPlacePosition(); // 2026-12-13
         var offset = new Vector3(F(1), F(2), F(3));
         if (!(MathF.Abs(offset.X) <= 5e-5f && MathF.Abs(offset.Y) <= 5e-5f && MathF.Abs(offset.Z) <= 5e-5f))
-            center += Vector3.TransformNormal(offset, m);
+            center = GameMath.Ps2Add(center, TurnedByPlace(new Vector4(offset, 1f))); // 2026-12-13
         float radius = F(4);
         bool lift = (Arg(7) & 0xFF) != 0;
         int found = 0;
@@ -47,9 +46,9 @@ public sealed partial class AgentLabAgent
         {
             if (found++ >= 0x40) break;
             if (o is not AgentLabAgent hit || hit.Component5 is not { } body) continue;
-            var d = hit.LocalMatrix.Translation - center;
-            var j = d * GameMath.InverseLength(d) * F(5);
-            if (lift) j += d * ((F(6) - F(5)) / radius);
+            var d = GameMath.Ps2Sub(hit.SyncedPlacePosition(), center); // 2026-12-13
+            var j = GameMath.Ps2Mul(GameMath.Ps2Mul(d, GameMath.InverseLength(d)), F(5)); // 2026-12-13
+            if (lift) j = GameMath.Ps2Add(j, GameMath.Ps2Mul(d, GameMath.Ps2Div(GameMath.Ps2Sub(F(6), F(5)), radius))); // 2026-12-13
             body.ApplyImpulse_289CC0(j, lift ? new Vector3(0f, 3f, 0f) : Vector3.Zero);
         }
     }
@@ -59,7 +58,7 @@ public sealed partial class AgentLabAgent
     {
         if (Requester is not { } originator) return;
         uint Arg(int i) => i < a.Count ? a[i] : 0u;
-        originator.ReceiveDamage(Arg(9), ValueOf(Arg(10)) & 0xFF, 1f, this, false);
+        originator.ReceiveDamage(Arg(9), RootController().ValueOf(Arg(10)) & 0xFF, 1f, this, false); // 2026-12-14
     }
 
     private void CreateDamage(List<uint> a)
@@ -67,7 +66,7 @@ public sealed partial class AgentLabAgent
         uint Arg(int i) => i < a.Count ? a[i] : 0u;
         float F(int i) => BitConverter.UInt32BitsToSingle(Arg(i));
         uint flags = Arg(5);
-        float radius = FloatValueOf(Arg(10));
+        float radius = RootController().FloatValueOf(Arg(10)); // 2026-12-14
         uint mask = (flags & 8) != 0 ? 0x5E000u : (flags & 0x10) != 0 ? 0x1000u : 0x5F000u;
         var m = LocalMatrix;
         Vector3 pos;
@@ -77,8 +76,8 @@ public sealed partial class AgentLabAgent
         }
         else
         {
-            pos = m.Translation;
-            if ((flags & 4) != 0) pos += Vector3.TransformNormal(new Vector3(F(1), F(2), F(3)), m);
+            pos = SyncedPlacePosition(); // 2026-12-13
+            if ((flags & 4) != 0) pos = GameMath.Ps2Add(pos, TurnedByPlace(new Vector4(F(1), F(2), F(3), 0f))); // 2026-12-13
         }
         uint shape = Arg(9);
         _damageHits.Clear();
@@ -104,9 +103,9 @@ public sealed partial class AgentLabAgent
                 case 2: DamagePoints(pos, radius, 0f, mask); break;
                 case 3: DamagePoints(pos, radius, FloatValueOf(Arg(11)), mask); break; // Amedo 2026-12-07
             }
-        int amount = ValueOf(Arg(7)) & 0xFF;
+        int amount = RootController().ValueOf(Arg(7)) & 0xFF; // 2026-12-14
         uint kind = Arg(6) | ((flags & 2) != 0 ? 0x400u : 0u);
-        float strength = (flags & 1) != 0 ? FloatValueOf(Arg(8)) : 1f;
+        float strength = (flags & 1) != 0 ? RootController().FloatValueOf(Arg(8)) : 1f; // 2026-12-14
         Trace($"CreateDamage at {pos} r {radius} shape {shape & 0xF} mask 0x{mask:X} kind 0x{kind:X} amount {amount} -> {_damageHits.Count} hit(s) [{string.Join(", ", _damageHits.Select(h => h.Entity.Name))}]");
         if ((flags & 0x2000) != 0)
         {
@@ -168,7 +167,7 @@ public sealed partial class AgentLabAgent
         switch (ControllerType)
         {
             case 12:
-                if (OwnCharacter is { } c) c.Damage(sender.GamePosition, kind, amount, sender); // Amedo 2026-09-29
+                if (OwnCharacter is { } c) c.Damage(new Vector4(sender.GamePosition, 1f), kind, amount, sender); // Amedo 2026-12-14
                 else World.Unimplemented("damage", 0x1375A0, "damage on a character without a controller");
                 return;
             case 14:
@@ -188,8 +187,8 @@ public sealed partial class AgentLabAgent
     // Amedo
     private void MakeNoise_2549E0(float radius, float loudness)
     {
-        var (min, max) = TreeBox;
-        MakeNoise_209BC8(radius, loudness, (min + max) * 0.5f);
+        var min = Cell.BoxMin_40; // 2026-12-14
+        MakeNoise_209BC8(radius, loudness, GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(Cell.BoxMax_50, min), 0.5f), min)); // 2026-12-14
     }
 
     // Amedo
@@ -338,8 +337,7 @@ public sealed partial class AgentLabAgent
     {
         if (OwnCharacter is { } c)
         {
-            c.LastDamage.Kind = 0;
-            c.LastDamage.Source = new Vector4(0f, 0f, 0f, 1f);
+            c.ConstructContact_11C278(); // 2026-12-14
             return;
         }
         _damageKind = 0;

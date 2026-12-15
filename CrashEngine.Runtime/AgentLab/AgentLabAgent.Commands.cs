@@ -55,16 +55,7 @@ public sealed partial class AgentLabAgent
             case 151: NextRouteStep_20EF40(); return; // Amedo
             case 213: RestartRoute_20EF20(); return; // Amedo
             case 39: ReleaseRoute_20EFC8(); return; // Amedo
-            case 40:
-                if ((Arg(0) & 1) != 0) // Amedo 2026-09-27
-                {
-                    var (bmin, bmax) = WorldBox();
-                    var ext = bmax - bmin;
-                    _logicalRadius = MathF.Max(MathF.Max(ext.X, ext.Y), ext.Z) * 0.5f;
-                }
-                else _logicalRadius = BitConverter.UInt32BitsToSingle(Arg(1));
-                if (_physics?.Body is { IsBox: false } sphere) { sphere.IsEllipsoid = false; sphere.Radius = _logicalRadius; }
-                return;
+            case 40: SetLogicalRadius_2436A8(Arg(0), BitConverter.UInt32BitsToSingle(Arg(1))); return; // 2026-12-13
             case 549: GetShortRoute(a); return;
             case 28:
             case 103: SetFocusToKey(Arg(0)); return;
@@ -112,7 +103,8 @@ public sealed partial class AgentLabAgent
             case 643:
             case 644:
             case 653: FinalBossCommand_116B08(a); return;
-            case 655: SetComponentEmitters(a); return; // Amedo 2026-09-27
+            case 655: SetMaskControllerIds_121D78(a); return; // 2026-12-14
+            case 656: ResetMaskController_121EB8(); return; // 2026-12-14
             case 54:
             case 65: SendMessage(a); return;
             case 55: BroadcastUserMessage_250550(a); return; // Amedo 2026-09-29
@@ -272,6 +264,12 @@ public sealed partial class AgentLabAgent
             case 613: World.DisablePlayerControl_17C190(); return; // Amedo
             case 127: if (_physics is { } gravityCtrl) SetRigidBodyGravity_253988(gravityCtrl, F(0)); return; // Amedo
             case 129: ActivatePhysics_2461C0(); return; // Amedo
+            case 128: if (_physics is { } sleptCtrl) DeactivateRigidBody_253830(sleptCtrl); return; // 2026-12-13
+            case 203: _physics?.Body?.SetBoxInertia_289630(F(0), 1f, 1f, 1f); return; // 2026-12-13
+            case 70: ContinueColliderMotion_243F80(a); return; // 2026-12-13
+            case 71: _physics?.RevertColliderMotion_253E48(); return; // 2026-12-13
+            case 160: SetTouchMessageOn_253528(false); return; // 2026-12-13
+            case 161: SetTouchMessageOn_253528(true); return; // 2026-12-13
             case 630: SetBodyMaskFlags_10D2C8(Arg(0)); return; // Amedo
             case 600: WarpToPlayerChunk_11A928(); return;
             case 601: WrestleCreature_124950(); return; // Amedo
@@ -309,6 +307,7 @@ public sealed partial class AgentLabAgent
             case 44: SetCollisions(a); return; // Amedo 2026-09-27
             case 53: ReleaseRigidBody_23DED8(); return; // Amedo
             case 12: SetWobble(a); return;
+            case 572: _searchEnded_88 = false; _foundCover_88 = false; _noCover_88 = false; SetWobble(a); return; // 2026-12-14
             case 13: ClearWobble(); return;
             case 87: AlterWobblePhase_21C320(a); return; // Amedo
             case 148: SetWobbleAmplitude_223AF8(a); return; // Amedo
@@ -407,7 +406,7 @@ public sealed partial class AgentLabAgent
     private void ClearAnimation_221558(uint joint, uint time)
     {
         if (Anim is null) return;
-        float blend = FloatValueOf(time);
+        float blend = RootController().FloatValueOf(time); // 2026-12-14
         Trace($"ClearAnimation joint {joint & 0xFF:X} blend {blend:0.###}");
         Anim.RequestNone(blend, joint & 0xFF); // 2026-12-10
     }
@@ -484,7 +483,7 @@ public sealed partial class AgentLabAgent
     private void SetCounter(uint arg0, uint valueWord)
     {
         int index = (int)(arg0 & 0xFFFF);
-        int value = ValueOf(valueWord);
+        int value = RootController().ValueOf(valueWord); // 2026-12-14
         if ((arg0 & 0x2000000) != 0) value = World.Rng.GetRandom_18C018(value); // Amedo
         if ((arg0 & 0x1000000) == 0) { World.GlobalCounters[index] = value; return; }
         if ((arg0 & 0x4000000) != 0) // Amedo 2026-09-27
@@ -511,7 +510,7 @@ public sealed partial class AgentLabAgent
     // Amedo 2026-09-29
     private void SetGlobalProgression_1203B8(uint arg0, uint packed)
     {
-        int v = arg0 == 0xFFFFFFFF ? ValueOf(packed) : (int)arg0;
+        int v = arg0 == 0xFFFFFFFF ? RootController().ValueOf(packed) : (int)arg0; // 2026-12-14
         if (0x18 < v) return;
         uint old = World.Progression;
         uint p = (old & 0xFFE0FFFF) | (((uint)v & 0x1F) << 16);
@@ -522,7 +521,7 @@ public sealed partial class AgentLabAgent
 
     private void SetGlobalProgression2_120590(uint arg0, uint packed)
     {
-        int v = arg0 == 0xFFFFFFFF ? ValueOf(packed) : (int)arg0;
+        int v = arg0 == 0xFFFFFFFF ? RootController().ValueOf(packed) : (int)arg0; // 2026-12-14
         uint p = World.Progression;
         if (v <= (int)((p >> 21) & 0x1F)) return;
         World.Progression = (p & 0xFC1FFFFF) | (((uint)v & 0x1F) << 21);

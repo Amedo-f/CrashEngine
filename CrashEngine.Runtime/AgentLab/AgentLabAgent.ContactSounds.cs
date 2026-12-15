@@ -48,24 +48,29 @@ public sealed partial class AgentLabAgent
     private bool OnRigidBodyLanded_23D2E0(CollisionWorld.Surface surface, Vector3 point, Vector3 change)
     {
         bool played = false;
-        float hard = change.X * change.X + change.Y * change.Y + change.Z * change.Z;
+        float hard = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(change.X, change.X), GameMath.Ps2Mul(change.Y, change.Y)), GameMath.Ps2Mul(change.Z, change.Z)); // 2026-12-14
         if (Tracing) Trace($"rigid body landed on surface {surface.Id} (|dv|² {hard:0.###}, sound 0x{surface.ImpactSound:X})"); // 2026-12-08
         if (surface.ImpactSound != 0xFFFF && 10f < hard) // 2026-12-08
         {
-            PlaySurfaceContact_22FED8(surface, 0, point, change, hard - 10f);
+            PlaySurfaceContact_22FED8(surface, 0, point, change, GameMath.Ps2Sub(hard, 10f)); // 2026-12-14
             played = true;
         }
-        if (10f < hard) MakeNoise_209BC8(12f, MathF.Min(hard * 3f, 1f), point);
+        if (10f < hard)
+        {
+            float loudness = GameMath.Ps2Mul(hard, 3f); // 2026-12-14
+            if (1f < loudness) loudness = 1f; // 2026-12-14
+            MakeNoise_209BC8(12f, loudness, point);
+        }
         return played;
     }
 
     // Amedo
     private bool OnRigidBodyLandedHard_23D3D8(CollisionWorld.Surface surface, Vector3 point, Vector3 velocity)
     {
-        float speed = velocity.X * velocity.X + velocity.Y * velocity.Y + velocity.Z * velocity.Z;
+        float speed = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(velocity.X, velocity.X), GameMath.Ps2Mul(velocity.Y, velocity.Y)), GameMath.Ps2Mul(velocity.Z, velocity.Z)); // 2026-12-14
         if (surface.ImpactSound == 0xFFFF || !(15f < speed)) return false; // 2026-12-08
         if (Tracing) Trace($"rigid body hit surface {surface.Id} hard (|v|² {speed:0.###})");
-        PlaySurfaceContactHard_2303F0(surface, 4, point, velocity, speed - 15f);
+        PlaySurfaceContactHard_2303F0(surface, 4, point, velocity, GameMath.Ps2Sub(speed, 15f)); // 2026-12-14
         return true;
     }
 
@@ -166,16 +171,17 @@ public sealed partial class AgentLabAgent
     {
         ushort id = 0xFFFF;
         if (_contactThreshold16C < 0f) id = SoundForSlot((ushort)World.Rng.GetRandRange_18C060(_contactFirst168, _contactLast169 - _contactFirst168 + 1)); // Amedo
-        if (id == 0xFFFF || World.Sounds is not { } sounds) return;
-        float volume = MathF.Sqrt(excess) * 0.06f + 0.2f;
-        float pitch = RandomSpread(0.07f) + 1f;
-        sounds.PlayAt(id, SoundPlaceAt(GamePosition), volume, pitch, $"{Entity.Name} contact sound (0x230298)", SoundAlive); // 2026-12-11
+        if (id == 0xFFFF) return; // 2026-12-14
+        float volume = GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sqrt(excess), 0.06f), 0.2f); // 2026-12-14
+        float pitch = GameMath.Ps2Add(RandomSpread(0.07f), 1f); // 2026-12-14
+        World.Sounds?.PlayAt(id, SoundPlaceAt(GamePosition), volume, pitch, $"{Entity.Name} contact sound (0x230298)", SoundAlive); // 2026-12-14
     }
 
     // Amedo
     private void PlayRideSound_13FB68(float excess)
     {
         if (ControllerType != 12 || OwnCharacter?.Vehicle?.Other?.Self is not AgentLabAgent node) return;
+        if (!node.TakesPackets) return; // 2026-12-14
         if (node._contactFirst168 != 0) node.PlayContactSound_230298(excess);
     }
 }

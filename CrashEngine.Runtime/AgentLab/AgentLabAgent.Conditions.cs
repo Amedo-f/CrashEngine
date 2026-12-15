@@ -133,9 +133,9 @@ public sealed partial class AgentLabAgent
             case 522: return AgentWasKneeDropped_12A510(c.CheckInterval); // 2026-12-09
             case 523: return AgentWasSlid_12A380(c.CheckInterval); // 2026-12-09
             case 534: return AgentWasAttacked_12A290(c.CheckInterval); // 2026-12-09
-            case 535: return LastHitType == 4 && AttackedWithin_262940(c.CheckInterval) ? 1f : 0f; // 2026-12-09
-            case 536: return LastHitType == 3 && AttackedWithin_262940(c.CheckInterval) ? 1f : 0f; // 2026-12-09
-            case 537: return LastHitType == 5 && AttackedWithin_262940(c.CheckInterval) ? 1f : 0f; // 2026-12-09
+            case 535: return AttackedWithin_2628F0(4, c.CheckInterval) ? 1f : 0f; // 2026-12-14
+            case 536: return AttackedWithin_2628F0(3, c.CheckInterval) ? 1f : 0f; // 2026-12-14
+            case 537: return AttackedWithin_2628F0(5, c.CheckInterval) ? 1f : 0f; // 2026-12-14
             case 532: return AgentWasHitByTiedPair_12A418(c.CheckInterval); // 2026-12-09
             case 120: return GamePosition.Y; // Amedo 2026-10-05
             case 168: return LedgeDrop_2405F0(c.Parameter); // Amedo 2026-10-05
@@ -156,6 +156,9 @@ public sealed partial class AgentLabAgent
             }
             case 89: return _hasStoredPosition ? GameMath.DistanceSq(GamePosition, _storedPosition) : 1e30f;
             case 82: return _hasStoredPosition ? 1f : 0f; // Amedo 2026-09-28
+            case 83: return TakesPackets && _foundCover_88 ? 1f : 0f; // 2026-12-14
+            case 84: return TakesPackets && _noCover_88 ? 1f : 0f; // 2026-12-14
+            case 85: return TakesPackets && _searchEnded_88 ? 1f : 0f; // 2026-12-14
             case 6: return World.RootLinksLoaded ? 1f : 0f; // Amedo 2026-09-30
             case 12: return World.IsZoneStateSet(this) ? 1f : 0f; // Amedo 2026-09-28
             case 125:
@@ -288,6 +291,17 @@ public sealed partial class AgentLabAgent
     // 2026-12-09
     private bool HitWithin_141748(float window) => LastHitType >= 6 && AttackedWithin_262940(window);
 
+    // 2026-12-14
+    private bool AttackedWithin_2628F0(int kind, float window) => LastHitType == kind && AttackedWithin_262940(window);
+
+    // 2026-12-14
+    private static float AxisAlongWay(in Vector3 axis, in Vector3 from, in Vector3 to)
+    {
+        float x = GameMath.Ps2Sub(to.X, from.X), y = GameMath.Ps2Sub(GameMath.Ps2Add(to.Y, 0.8f), from.Y), z = GameMath.Ps2Sub(to.Z, from.Z);
+        float k = GameMath.InvLength_11C030(2.4999998e-09f, x, y, z);
+        return GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(axis.X, GameMath.Ps2Mul(x, k)), GameMath.Ps2Mul(axis.Y, GameMath.Ps2Mul(y, k))), GameMath.Ps2Mul(axis.Z, GameMath.Ps2Mul(z, k)));
+    }
+
     // 2026-12-09
     private float AgentWasTouched_12A238(float window) => AttackedWithin_262940(window) ? 1f : 0f;
 
@@ -315,10 +329,12 @@ public sealed partial class AgentLabAgent
     // Amedo 2026-10-06
     private float ClearLineOfSightToFocus_225E68()
     {
-        if (FocusTarget() is not { } target) return 0f;
-        var lift = new Vector3(0f, 0.8f, 0f);
-        if (Chunk.Collision is not { } world) return 1f;
-        return world.SegmentCast(GamePosition + lift, target + lift, 0x80, out _) ? 0f : 1f;
+        if (!FocusOf(out var focus, out _)) return 0f; // 2026-12-14
+        var here = SyncedPlacePosition(); // 2026-12-14
+        focus.Y = GameMath.Ps2Add(focus.Y, 0.8f); // 2026-12-14
+        here.Y = GameMath.Ps2Add(here.Y, 0.8f); // 2026-12-14
+        if (ChunkA0?.Collision is not { } world) return 1f; // 2026-12-14
+        return world.SegmentCast(here, focus, 0x80, out _) ? 0f : 1f; // 2026-12-14
     }
 
     // Amedo
@@ -354,12 +370,16 @@ public sealed partial class AgentLabAgent
     private float FocusFacingMe_225BE8()
     {
         Matrix4x4 m;
-        if (FocusIsCamera && World.CameraObjectMatrix?.Invoke() is { } camera) m = camera;
-        else if (FocusObjectAwake_88() is { } focus) m = focus.LocalMatrix;
+        Vector3 way; // 2026-12-14
+        if (FocusIsCamera && World.CameraObjectMatrix?.Invoke() is { } camera) { m = camera; way = camera.Translation; } // 2026-12-14
+        else if (FocusOf(out way, out var focus) && focus is not null) // 2026-12-14
+        {
+            var place = focus.Place; // 2026-12-14
+            place.RotateAndTranslate_18AFA8(); // 2026-12-14
+            m = place.Matrix; // 2026-12-14
+        }
         else return 0f;
-        var d = GamePosition + new Vector3(0f, 0.8f, 0f) - m.Translation;
-        d *= GameMath.InverseLength(d);
-        return m.M31 * d.X + m.M32 * d.Y + m.M33 * d.Z;
+        return AxisAlongWay(new Vector3(m.M31, m.M32, m.M33), way, SyncedPlacePosition()); // 2026-12-14
     }
 
     // Amedo
@@ -384,21 +404,21 @@ public sealed partial class AgentLabAgent
     // Amedo 2026-10-06
     private float HeadLookingAtFocus_227758(int exit)
     {
-        if (FocusTarget() is not { } target || !ExitPointPlace_23C900(exit, out var position, out var direction)) return 0f; // Amedo
-        var d = target + new Vector3(0f, 0.8f, 0f) - position;
-        d *= GameMath.InverseLength(d);
-        return direction.X * d.X + direction.Y * d.Y + direction.Z * d.Z;
+        if (!FocusOf(out var way, out _) || !ExitPointPlace_23C900(exit & 0xFF, out var position, out var direction)) return 0f; // 2026-12-14
+        return AxisAlongWay(direction, position, way); // 2026-12-14
     }
 
     // Amedo 2026-09-30
     private float FocusAhead_225988()
     {
-        if (FocusTarget() is not { } target) return 0f;
-        var d = target - GamePosition;
-        float lenSq = GameMath.LengthSquared(d);
-        float inv = lenSq > 2.4999998e-09f ? 1f / MathF.Sqrt(lenSq) : 0f;
-        var m = LocalMatrix;
-        return m.M31 * d.X * inv + m.M33 * d.Z * inv;
+        if (!FocusOf(out var way, out _)) return 0f; // 2026-12-14
+        var here = SyncedPlacePosition(); // 2026-12-14
+        var place = Place; // 2026-12-14
+        place.RotateAndTranslate_18AFA8(); // 2026-12-14
+        var m = place.Matrix; // 2026-12-14
+        float x = GameMath.Ps2Sub(way.X, here.X), y = GameMath.Ps2Sub(way.Y, here.Y), z = GameMath.Ps2Sub(way.Z, here.Z); // 2026-12-14
+        float k = GameMath.InvLength_11C030(2.4999998e-09f, x, y, z); // 2026-12-14
+        return GameMath.Ps2Add(GameMath.Ps2Mul(m.M31, GameMath.Ps2Mul(x, k)), GameMath.Ps2Mul(m.M33, GameMath.Ps2Mul(z, k))); // 2026-12-14
     }
 
     // Amedo 2026-09-30
@@ -447,10 +467,9 @@ public sealed partial class AgentLabAgent
     private float IsResting_2290D8()
     {
         if (_physics is { Body: { } body })
-            return body.Velocity.X * body.Velocity.X + body.Velocity.Y * body.Velocity.Y + body.Velocity.Z * body.Velocity.Z < 0.05f
-                && body.Spin.X * body.Spin.X + body.Spin.Y * body.Spin.Y + body.Spin.Z * body.Spin.Z < 0.05f ? 1f : 0f;
+            return GameMath.Ps2Dot(body.Velocity, body.Velocity) < 0.05f && GameMath.Ps2Dot(body.Spin, body.Spin) < 0.05f ? 1f : 0f; // 2026-12-14
         if (_contactResponse is not null) return 1f;
-        return _velocity.X * _velocity.X + _velocity.Y * _velocity.Y + _velocity.Z * _velocity.Z < 0.001f ? 1f : 0f;
+        return GameMath.Ps2Dot(_velocity, _velocity) < 0.001f ? 1f : 0f; // 2026-12-14
     }
 
     // Amedo
@@ -485,12 +504,12 @@ public sealed partial class AgentLabAgent
     private float SlotAhead_2257E0()
     {
         if (AwakeSlot118() is not { } slot) return 0f;
-        var s = slot.GamePosition;
-        var me = GamePosition;
-        var d = new Vector3(s.X - me.X, s.Y + 0.8f - me.Y, s.Z - me.Z);
-        d *= GameMath.InverseLength(d);
-        var m = GameMatrix;
-        return m.M31 * d.X + m.M32 * d.Y + m.M33 * d.Z;
+        var s = slot.SyncedPlacePosition(); // 2026-12-14
+        var me = SyncedPlacePosition(); // 2026-12-14
+        var place = Place; // 2026-12-14
+        place.RotateAndTranslate_18AFA8(); // 2026-12-14
+        var m = place.Matrix; // 2026-12-14
+        return AxisAlongWay(new Vector3(m.M31, m.M32, m.M33), me, s); // 2026-12-14
     }
 
     // Amedo

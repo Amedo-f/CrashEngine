@@ -389,33 +389,10 @@ public sealed partial class AgentLabWorld
         }
     }
 
-    // 2026-12-04
-    internal void ChunkListMakeGlobalWhere_1F1038(int way)
-    {
-        ChunkMakeGlobalWhere_1F1BF0(RootChunk, way);
-        foreach (var chunk in Chunks.ToList())
-            if (!ReferenceEquals(chunk, RootChunk)) ChunkMakeGlobalWhere_1F1BF0(chunk, way);
-    }
+    internal static readonly InstanceFilter ResetFilter_173040 = new(0xFFFFFDFF, 0, 0); // 2026-12-14
 
-    // 2026-12-04
-    private void ChunkMakeGlobalWhere_1F1BF0(WorldChunk chunk, int way)
-    {
-        chunk.RigidBodies_164?.Release_2524F8();
-        foreach (var agent in Agents.Concat(_pendingAgents).ToList())
-        {
-            if (!ReferenceEquals(agent.ChunkA0, chunk) || agent.Destroyed) continue;
-            if (Spawned.Contains(agent) || _pendingAgents.Contains(agent))
-            {
-                agent.Sleep_197508();
-                Spawned.Remove(agent);
-                ReleaseSpawned(agent);
-                continue;
-            }
-            agent.Sleep_197508();
-            if (agent.Destroyed) continue;
-            agent.MakeGlobal_198EA0(way);
-        }
-    }
+    // 2026-12-14
+    internal void ChunkListMakeGlobalWhere_1F1038(int way) => ChunkListMakeGlobalWhere_1F1038(RootChunk, Chunks.ToList(), way, ResetFilter_173040);
 
     // 2026-12-04
     internal void FreeAll_198EE0()
