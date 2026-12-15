@@ -1,15 +1,15 @@
 using System.Numerics;
 using CrashEngine.Runtime.AgentLab;
 using CrashEngine.Core;
+using static CrashEngine.Core.GameMath;
 
 namespace CrashEngine.Runtime.Character;
 
 // Amedo
 public sealed class CharacterClaw
 {
-    private const float TicksPerSecond = 9000f;
-    private const float TickTime = 1f / 9000f;
     private const int HandExit = 8;
+    private const int AimHand = 1, AimFacing = 2, AimPoint = 4, AimGrabYaw = 8, AimGrabPoint = 0x10; // 2026-12-14
 
     private readonly CharacterController _c;
 
@@ -53,17 +53,23 @@ public sealed class CharacterClaw
         Lock.Reset_15D178();
     }
 
-    private int Seconds(float s) => GameMath.Trunc(TicksPerSecond * s);
+    // 2026-12-14
+    private static int Seconds(float s) => Trunc(Ps2Mul(SecToTick, s));
 
     private void SetMode(int mode) => Word = (Word & ~0x700UL) | ((ulong)(mode & 7) << 8);
 
-    private float Progress(out bool done)
+    // 2026-12-14
+    private bool StateShare(out float share)
     {
         int elapsed = _c.Ticks - StateStart;
-        float t = elapsed * TickTime / (Duration * TickTime);
-        done = !(elapsed < Duration);
-        if (done) return 1f;
-        return t < 0.01f ? 0.01f : t;
+        float fraction = Ps2Div(Ps2Mul(elapsed, AnimationPlayback.SecondsPerClockUnit), Ps2Mul(Duration, AnimationPlayback.SecondsPerClockUnit));
+        if (!(elapsed < Duration))
+        {
+            share = 1f;
+            return true;
+        }
+        share = fraction < 0.01f ? 0.01f : fraction;
+        return false;
     }
 
     private bool Elapsed => !(_c.Ticks - StateStart < Duration);
@@ -81,14 +87,31 @@ public sealed class CharacterClaw
         if (_c.IsGrounded) Stand();
     }
 
+    // 2026-12-14
+    private void HoldInPlace()
+    {
+        Stand();
+        _c.SetOverride(CharacterController.VerticalOverride, ref _c.Vertical, 0f);
+        _c.Gravity = 0f;
+    }
+
+    // 2026-12-14
+    private void JumpOff(ref int next)
+    {
+        _c.TriggerSelf(0x40);
+        Duration = Seconds(0.1f);
+        next = 8;
+    }
+
+    // 2026-12-14
     public void Frame_146860(float circle, float cross)
     {
-        bool held = 0f < circle;
-        bool held2 = 0f < cross;
+        if (Self is not { } self) return; // Amedo
+        bool circlePressed = 0f < circle;
+        bool crossPressed = 0f < cross;
         int next = -1;
         int now = _c.Ticks;
-        var self = Self;
-        if (Weapon is null && self is not null) _weapon = self.GunWeapon_14A2C8(_weapon);
+        if (Weapon is null) _weapon = self.GunWeapon_14A2C8(_weapon);
         if ((Word & 0xF0) != 0xE0)
         {
             Word = (Word & ~0xFUL) | ((Word >> 4) & 0xF);
@@ -98,10 +121,10 @@ public sealed class CharacterClaw
         switch (State)
         {
             case 0: case 1: case 11:
-                if (self is not null) Lock.Search_15D250(now, self, Weapon);
+                Lock.Search_15D250(now, self, Weapon);
                 break;
             case 2: case 3: case 4: case 5: case 9: case 10: case 13:
-                if (self is not null) Lock.Keep_161D28(now, self, Weapon);
+                Lock.Keep_161D28(now, self, Weapon);
                 break;
             case 6: case 7: case 8: case 12:
                 Lock.Drop_15D938();
@@ -109,27 +132,17 @@ public sealed class CharacterClaw
         }
         switch (State)
         {
-            case 0: Ready_144EB8(held, ref next); break;
+            case 0: Ready_144EB8(circlePressed, ref next); break;
             case 1: Reach_1450E0(ref next); break;
             case 2: Fly_145270(ref next); break;
             case 3: Retract_1455A8(ref next); break;
             case 4: Pull_145770(ref next); break;
             case 5:
-                if (held2)
-                {
-                    _c.TriggerFrom?.Invoke(0x40, self);
-                    next = 8;
-                    Duration = Seconds(0.1f);
-                }
-                else if (held && (Word & 0x1000) == 0) next = 6;
-                else
-                {
-                    Stand();
-                    _c.SetOverride(CharacterController.VerticalOverride, ref _c.Vertical, 0f);
-                    _c.Gravity = 0f;
-                }
+                if (crossPressed) JumpOff(ref next);
+                else if (circlePressed && (Word & 0x1000) == 0) next = 6;
+                else HoldInPlace();
                 break;
-            case 6: LetGo_145BE8(held2, ref next); break;
+            case 6: LetGo_145BE8(crossPressed, ref next); break;
             case 7:
                 if (Elapsed) next = 0;
                 break;
@@ -150,49 +163,56 @@ public sealed class CharacterClaw
                 if (Elapsed) next = 0;
                 break;
         }
-        if (held && (Word & 0x1000) == 0) LastPress = now;
-        Word = (Word & ~0x1000UL) | (held ? 0x1000UL : 0UL);
-        Word = (Word & ~0x2000UL) | (held2 ? 0x2000UL : 0UL);
+        if (circlePressed && (Word & 0x1000) == 0) LastPress = now;
+        Word = (Word & ~0x1000UL) | (circlePressed ? 0x1000UL : 0UL);
+        Word = (Word & ~0x2000UL) | (0f < cross ? 0x2000UL : 0UL);
         if (next != -1) Word = (Word & ~0xF0UL) | ((ulong)(next & 0xF) << 4);
     }
 
-    private void Ready_144EB8(bool held, ref int next)
+    // 2026-12-14
+    private void Ready_144EB8(bool circle, ref int next)
     {
-        bool allowed = _c.MotionState is not (6 or 7 or 8 or 10 or 11 or 12);
-        if (!held || !allowed)
+        int kind = _c.MotionState;
+        if (!circle || kind is 7 or 11 or 8 or 12 or 6 or 10)
         {
             SetMode(0);
             return;
         }
         int slot = 0x6F;
-        var target = Lock.Target;
-        if (target is not { IsGrabbable: true })
-        {
-            if (!(LastPress < StateStart))
-            {
-                SetMode(3);
-                slot = 0x3C;
-                Duration = Seconds(0.12f);
-                next = 10;
-            }
-            else SetMode(0);
-        }
-        else
+        var aimed = Lock.Target;
+        if (aimed is { IsGrabbable: true })
         {
             next = 1;
             Duration = Seconds(0.12f);
-            SetMode(target.IsHookGrabbable_17AAB0 ? 1 : 2);
-            slot = 0x37;
+            if (aimed.IsHookGrabbable_17AAB0)
+            {
+                SetMode(1);
+                slot = 0x37;
+            }
+            else if (!aimed.IsHookGrabbable_17AAB0)
+            {
+                SetMode(2);
+                slot = 0x37;
+            }
         }
+        else if (!(LastPress < StateStart))
+        {
+            SetMode(3);
+            slot = 0x3C;
+            Duration = Seconds(0.12f);
+            next = 10;
+        }
+        else SetMode(0);
         _c.Trigger(slot);
     }
 
+    // 2026-12-14
     private void Reach_1450E0(ref int next)
     {
-        var target = Lock.Target;
+        var aimed = Lock.Target;
         StandGrounded();
         _c.Gravity = _c.Param(1);
-        if (target is null)
+        if (aimed is null)
         {
             _c.Trigger(0x38);
             next = 0;
@@ -202,261 +222,325 @@ public sealed class CharacterClaw
         WeaponSlot(0xB);
         next = 2;
         Duration = Seconds(0.1f);
-        Hand = AimPoints_144680().Hand;
+        Vector4 none = default;
+        int noAngle = 0;
+        AimPoints_144680(AimHand, ref Hand, ref noAngle, ref none, ref noAngle, ref none);
         PlaceGraple_144B20(Hand, Hand);
     }
 
+    // 2026-12-14
     private void Fly_145270(ref int next)
     {
         StandGrounded();
         _c.Gravity = 0f;
         _c.InputDisabled = 0;
-        var aim = AimPoints_144680();
-        Hand = aim.Hand;
-        StartYaw = aim.Yaw;
-        Target = aim.Target;
+        Vector4 none = default;
+        int noAngle = 0;
+        AimPoints_144680(AimHand | AimFacing | AimPoint, ref Hand, ref StartYaw, ref Target, ref noAngle, ref none);
         From = Hand;
-        float t = Progress(out bool done);
-        if (done)
+        if (!StateShare(out float share))
         {
-            var self = Self;
-            End = Target;
-            var to = Target;
-            float span;
-            int mode = Mode;
-            if (mode == 1 || mode == 2)
-            {
-                _c.Trigger(mode == 1 ? 0x39 : 0x3A);
-                WeaponSlot(0xC);
-                next = 4;
-                span = 0.28f;
-            }
-            else span = 1f;
-            float inv = 1f / span;
-            self?.SetMotionVelocity_145270(new Vector3((to.X - From.X) * inv, (to.Y - From.Y) * inv, (to.Z - From.Z) * inv));
-            Duration = GameMath.Trunc(span * TicksPerSecond);
+            End = Between(From, Target, share);
+            PlaceGraple_144B20(End, Hand);
+            return;
         }
-        else End = Lerp(From, Target, t);
+        End = Target;
+        var pull = Target;
+        float seconds = 1f;
+        int grab = Mode;
+        if (grab == 1 || grab == 2)
+        {
+            _c.Trigger(grab == 1 ? 0x39 : 0x3A);
+            WeaponSlot(0xC);
+            seconds = 0.28f;
+            next = 4;
+        }
+        float inverse = Ps2Div(1f, seconds);
+        pull.X = Ps2Mul(Ps2Sub(pull.X, From.X), inverse);
+        pull.Y = Ps2Mul(Ps2Sub(pull.Y, From.Y), inverse);
+        pull.Z = Ps2Mul(Ps2Sub(pull.Z, From.Z), inverse);
+        Self!.SetMotionVelocity(new Vector3(pull.X, pull.Y, pull.Z));
+        Duration = Seconds(seconds);
         PlaceGraple_144B20(End, Hand);
     }
 
+    // 2026-12-14
     private void Retract_1455A8(ref int next)
     {
         _c.Gravity = _c.Param(1);
-        var hand = AimPoints_144680().Hand;
-        float t = Progress(out bool done);
-        if (done)
+        Vector4 hand = default, none = default;
+        int noAngle = 0;
+        AimPoints_144680(AimHand, ref hand, ref noAngle, ref none, ref noAngle, ref none);
+        if (StateShare(out float share))
         {
             WeaponSlot(0xE);
             next = 0;
             return;
         }
-        PlaceGraple_144B20(Lerp(End, hand, t), hand);
+        PlaceGraple_144B20(Between(End, hand, share), hand);
     }
 
+    // 2026-12-14
     private void Pull_145770(ref int next)
     {
-        Stand();
-        _c.SetOverride(CharacterController.VerticalOverride, ref _c.Vertical, 0f);
-        _c.Gravity = 0f;
-        var aim = AimPoints_144680();
-        Target = aim.Target;
-        if (aim.YawTo is { } yawTo) TargetYaw = yawTo;
-        int d = TargetYaw - StartYaw;
-        if (0x8000 < d) TargetYaw += -0x10000;
-        else if (d < -0x8000) TargetYaw += 0x10000;
+        var self = Self!;
+        HoldInPlace();
+        Vector4 none = default;
+        int noAngle = 0;
+        AimPoints_144680(AimPoint | AimGrabYaw, ref none, ref noAngle, ref Target, ref TargetYaw, ref none);
+        TargetYaw = NearestTo(TargetYaw, StartYaw);
         End = Target;
-        float t = Progress(out bool done);
-        if (done)
+        if (StateShare(out float share))
         {
-            int mode = Mode;
-            if (mode == 1)
+            int grab = Mode;
+            if (grab == 1)
             {
                 _c.Trigger(0x3E);
                 WeaponSlot(0xE);
                 next = 5;
             }
-            else if (mode == 2)
+            else if (grab == 2)
             {
                 Duration = Seconds(0.5f);
                 next = 9;
             }
         }
-        TurnTo(TargetYaw, StartYaw, t);
-        Hand = Lerp(From, Target, t);
+        var place = self.Place;
+        place.SyncRotation();
+        AnglesOfRotation_18D740(PlaceTransform.AsQuaternion(place.Rotation), out int x, out _, out int z);
+        int y = AngleBetween(StartYaw, TargetYaw, share);
+        Hand = Between(From, Target, share);
+        self.SetLocalRotation(Euler_186780(x, y, z));
         PlaceGraple_144B20(End, Hand);
     }
 
-    private void TurnTo(int toYaw, int fromYaw, float t)
+    // 2026-12-14
+    private void LetGo_145BE8(bool cross, ref int next)
     {
-        if (Self is not { } self) return;
-        var q = self.NodeQuat;
-        GameMath.AnglesOfRotation_18D740(q, out int pitch, out _, out int roll);
-        int yaw = GameMath.Trunc((toYaw * GameMath.UnitToRad * t + fromYaw * GameMath.UnitToRad * (1f - t)) * GameMath.RadToUnit);
-        var r = GameMath.Euler_186780(pitch, yaw, roll);
-        if (r != q) self.SetNodeQuat(r);
-    }
-
-    private void LetGo_145BE8(bool held2, ref int next)
-    {
-        if (held2)
+        if (cross)
         {
-            _c.TriggerFrom?.Invoke(0x40, Self);
-            Duration = Seconds(0.1f);
-            next = 8;
+            JumpOff(ref next);
             return;
         }
         _c.Gravity = _c.Param(1);
-        _c.TriggerFrom?.Invoke(0x3F, Self);
+        _c.TriggerSelf(0x3F);
         Duration = Seconds(0.2f);
         next = 7;
     }
 
+    // 2026-12-14
     private void Leap_145CC0(ref int next)
     {
         if (_c.Ticks != StateStart)
         {
-            if (!Elapsed) return;
-            next = 0;
-            Lock.Drop_15D938();
+            if (Elapsed)
+            {
+                next = 0;
+                Lock.Drop_15D938();
+            }
             return;
         }
-        float g = _c.Param(1);
+        float gravity = _c.Param(1);
         WeaponSlot(0xD);
-        var landing = AimPoints_144680().Landing ?? Vector4.Zero;
-        float dx = landing.X - Target.X, dy = landing.Y - Target.Y, dz = landing.Z - Target.Z;
-        Span<float> roots = stackalloc float[2];
-        int n = GameMath.SolveQuadratic_18C2E8(g * -0.5f, 10f, -dy, roots);
-        float time = n == 1 ? roots[0] : n == 2 ? MathF.Max(roots[1], roots[0]) : 0.01f;
-        float speed = MathF.Sqrt(dx * dx + dz * dz) / time * 1.1f;
-        _c.Launch(new Vector3(0f, 10f, speed), true, g, 0x3D);
+        Vector4 way = default, none = default;
+        int noAngle = 0;
+        AimPoints_144680(AimGrabPoint, ref none, ref noAngle, ref none, ref noAngle, ref way);
+        way.X = Ps2Sub(way.X, Target.X);
+        way.Y = Ps2Sub(way.Y, Target.Y);
+        way.Z = Ps2Sub(way.Z, Target.Z);
+        Span<float> times = stackalloc float[2];
+        float time = SolveQuadratic_18C2E8(Ps2Mul(gravity, -0.5f), 10f, -way.Y, times) switch
+        {
+            1 => times[0],
+            2 => Ps2Max(times[1], times[0]),
+            _ => 0.01f,
+        };
+        float ahead = Ps2Mul(Ps2Div(Ps2Sqrt(Ps2Add(Ps2Mul(way.X, way.X), Ps2Mul(way.Z, way.Z))), time), 1.1f);
+        _c.Launch(new Vector3(0f, 10f, ahead), true, gravity, 0x3D);
     }
 
+    // 2026-12-14
     private void WindUp_145EA8(ref int next)
     {
-        var target = Lock.Target;
+        var aimed = Lock.Target;
         Stand();
         _c.Gravity = _c.Param(1);
-        Hand = AimPoints_144680().Hand;
+        Vector4 none = default;
+        int noAngle = 0;
+        AimPoints_144680(AimHand, ref Hand, ref noAngle, ref none, ref noAngle, ref none);
         PlaceGraple_144B20(Hand, Hand);
-        float t = Progress(out bool done);
-        if (done)
+        if (StateShare(out float share))
         {
             WeaponSlot(0xF);
             next = 11;
             Duration = Seconds(0.18f);
         }
-        if (target is null || Self is not { } self) return;
-        var old = Target;
-        var aim = AimPoints_144680();
-        Hand = aim.Hand;
-        Target = aim.Target;
-        var q = self.NodeQuat;
-        GameMath.AnglesOfRotation_18D740(q, out int pitch, out int yaw, out int roll);
-        var pos = self.GamePosition;
-        int to = GameMath.Yaw_18C830(new Vector4(old.X - pos.X, old.Y - pos.Y, old.Z - pos.Z, old.W));
-        int d = to - yaw;
-        if (0x8000 < d) to += -0x10000;
-        else if (d < -0x8000) to += 0x10000;
-        int turned = GameMath.Trunc((to * GameMath.UnitToRad * t + yaw * GameMath.UnitToRad * (1f - t)) * GameMath.RadToUnit);
-        var r = GameMath.Euler_186780(pitch, turned, roll);
-        if (r != q) self.SetNodeQuat(r);
+        if (aimed is null) return;
+        var self = Self!;
+        var place = self.Place;
+        place.RotateAndTranslate_18AFA8();
+        var way = Target;
+        AimPoints_144680(AimHand | AimPoint, ref Hand, ref noAngle, ref Target, ref noAngle, ref none);
+        place.SyncRotation();
+        AnglesOfRotation_18D740(PlaceTransform.AsQuaternion(place.Rotation), out int x, out int y, out int z);
+        way.X = Ps2Sub(way.X, place.Matrix.M41);
+        way.Y = Ps2Sub(way.Y, place.Matrix.M42);
+        way.Z = Ps2Sub(way.Z, place.Matrix.M43);
+        int facing = y;
+        y = AngleBetween(facing, NearestTo(Yaw_18C830(way), facing), share);
+        self.SetLocalRotation(Euler_186780(x, y, z));
     }
 
+    // 2026-12-14
     private void SwipeOut_146328(ref int next)
     {
         Stand();
         _c.Gravity = _c.Param(1);
-        float t = Progress(out bool done);
-        if (done)
+        if (StateShare(out float share))
         {
             WeaponSlot(0x10);
             next = 12;
             Duration = Seconds(0.08f);
         }
-        var aim = AimPoints_144680();
-        Hand = aim.Hand;
-        Target = aim.Target;
-        End = Lerp(Hand, Target, t);
+        Vector4 none = default;
+        int noAngle = 0;
+        AimPoints_144680(AimHand | AimPoint, ref Hand, ref noAngle, ref Target, ref noAngle, ref none);
+        End = Between(Hand, Target, share);
         PlaceGraple_144B20(End, Hand);
     }
 
+    // 2026-12-14
     private void SwipeBack_146538(ref int next)
     {
         Stand();
         _c.Gravity = _c.Param(1);
-        float t = Progress(out bool done);
-        if (done)
+        if (StateShare(out float share))
         {
             WeaponSlot(0x11);
             next = 13;
             Duration = Seconds(0.1f);
         }
-        var aim = AimPoints_144680();
-        Hand = aim.Hand;
-        Target = aim.Target;
-        End = Lerp(Target, Hand, t);
+        Vector4 none = default;
+        int noAngle = 0;
+        AimPoints_144680(AimHand | AimPoint, ref Hand, ref noAngle, ref Target, ref noAngle, ref none);
+        End = Between(Target, Hand, share);
         PlaceGraple_144B20(End, Hand);
     }
 
-    private static Vector4 Lerp(in Vector4 a, in Vector4 b, float t) =>
-        new((b.X - a.X) * t + a.X, (b.Y - a.Y) * t + a.Y, (b.Z - a.Z) * t + a.Z, 1f);
+    // 2026-12-14
+    private static Vector4 Between(in Vector4 from, in Vector4 to, float share) =>
+        new(Ps2Add(from.X, Ps2Mul(Ps2Sub(to.X, from.X), share)), Ps2Add(from.Y, Ps2Mul(Ps2Sub(to.Y, from.Y), share)),
+            Ps2Add(from.Z, Ps2Mul(Ps2Sub(to.Z, from.Z), share)), 1f);
 
-    private readonly record struct Aim(Vector4 Hand, int Yaw, Vector4 Target, int? YawTo, Vector4? Landing);
+    // 2026-12-14
+    private static int AngleBetween(int from, int to, float share) =>
+        Trunc(Ps2Mul(Ps2Add(Ps2Mul(Ps2Mul(to, UnitToRad), share), Ps2Mul(Ps2Mul(from, UnitToRad), Ps2Sub(1f, share))), RadToUnit));
 
-    private Aim AimPoints_144680()
+    // 2026-12-14
+    private static int NearestTo(int angle, int other)
     {
-        var self = Self;
-        var node = _c.GameMatrix;
-        var h = self?.ExitAnchor_293B70(HandExit) ?? node;
-        var hand = new Vector4(h.M41, h.M42, h.M43, h.M44);
-        var tgt = Lock.Target;
-        Vector4 target;
-        if (tgt is not null) target = new Vector4(Lock.TargetMatrix.M41, Lock.TargetMatrix.M42, Lock.TargetMatrix.M43, Lock.TargetMatrix.M44);
-        else
-        {
-            float k = 5f / MathF.Sqrt(h.M31 * h.M31 + h.M32 * h.M32 + h.M33 * h.M33);
-            target = new Vector4(h.M31 * k + h.M41, h.M32 * k + h.M42, h.M33 * k + h.M43, h.M34);
-        }
-        int yaw = GameMath.Yaw_18C830(new Vector4(node.M31, node.M32, node.M33, node.M34));
-        Vector4 landing;
-        if (tgt is null) landing = new Vector4(0f, 0f, 0f, 1f);
-        else if (tgt.IsGrabbable && tgt.GrabbableLandingPoint_1724E8(node) is { } lp) landing = lp;
-        else
-        {
-            var off = GameMath.Rotate3_18E4B8(node, new Vector4(0f, -4.8f, 14.4f, 1f));
-            var tp = tgt.GamePosition;
-            landing = new Vector4(tp.X + off.X, tp.Y + off.Y, tp.Z + off.Z, 1f);
-        }
-        bool zero = MathF.Abs(landing.X) <= 5e-05f && MathF.Abs(landing.Y) <= 5e-05f && MathF.Abs(landing.Z) <= 5e-05f;
-        int? yawTo;
-        if (Mode == 1)
-        {
-            yawTo = tgt is not null
-                ? GameMath.Yaw_18C830(new Vector4(-Lock.TargetMatrix.M31, -Lock.TargetMatrix.M32, -Lock.TargetMatrix.M33, Lock.TargetMatrix.M34))
-                : null;
-        }
-        else
-        {
-            var to = zero ? target : landing;
-            yawTo = GameMath.Yaw_18C830(new Vector4(to.X - Hand.X, to.Y - Hand.Y, to.Z - Hand.Z, to.W));
-        }
-        return new Aim(hand, yaw, target, yawTo, zero ? null : landing);
+        int difference = unchecked(angle - other);
+        if (0x8000 < difference) return unchecked(angle - 0x10000);
+        if (difference < -0x8000) return unchecked(angle + 0x10000);
+        return angle;
     }
 
-    private void PlaceGraple_144B20(Vector4 end, Vector4 start)
+    // 2026-12-14
+    private static bool IsNone(in Vector4 point) => MathF.Abs(point.X) <= 5e-05f && MathF.Abs(point.Y) <= 5e-05f && MathF.Abs(point.Z) <= 5e-05f;
+
+    // 2026-12-14
+    private static Vector4 GrabPointOf(AgentLabAgent? target, PlaceTransform place)
     {
-        if (Weapon is not { } weapon || Self is not { } self) return;
-        var h = self.ExitAnchor_293B70(HandExit);
-        weapon.SetGrapleEnds_140FA8(start, end);
+        Vector4 grab;
+        if (target is null)
+        {
+            grab = DefaultBoxMin_3234D0;
+            grab.W = 1f;
+            return grab;
+        }
+        if (target.IsGrabbable && target.GrabbableLandingPoint_1724E8(place.Matrix) is { } landing)
+        {
+            grab = landing;
+            grab.W = 1f;
+            return grab;
+        }
+        var offset = Rotate3_18E4B8(place.Matrix, new Vector4(0f, -4.8f, 14.4f, 1f));
+        var targetPlace = target.Place;
+        targetPlace.SyncPosition();
+        grab = targetPlace.Position;
+        grab.X = Ps2Add(grab.X, offset.X);
+        grab.Y = Ps2Add(grab.Y, offset.Y);
+        grab.Z = Ps2Add(grab.Z, offset.Z);
+        return grab;
+    }
+
+    // 2026-12-14
+    private void AimPoints_144680(int wants, ref Vector4 hand, ref int facing, ref Vector4 point, ref int grabYaw, ref Vector4 grabPoint)
+    {
+        var self = Self!;
+        var place = self.Place;
+        place.RotateAndTranslate_18AFA8();
+        var handMatrix = self.ExitAnchor_293B70(HandExit);
+        Vector4 handPoint = default;
+        if ((wants & (AimHand | AimFacing)) != 0) handPoint = new Vector4(handMatrix.M41, handMatrix.M42, handMatrix.M43, handMatrix.M44);
+        bool aimed = false;
+        Vector4 aim = default;
+        if ((wants & (AimFacing | AimPoint | AimGrabYaw)) != 0)
+        {
+            aimed = Lock.Target is not null;
+            if (aimed) aim = new Vector4(Lock.TargetMatrix.M41, Lock.TargetMatrix.M42, Lock.TargetMatrix.M43, Lock.TargetMatrix.M44);
+            else
+            {
+                aim = new Vector4(handMatrix.M31, handMatrix.M32, handMatrix.M33, handMatrix.M34);
+                float scale = Ps2Div(5f, Ps2Sqrt(LengthSquared_18AE00(new Vector3(aim.X, aim.Y, aim.Z))));
+                aim.X = Ps2Add(Ps2Mul(aim.X, scale), handMatrix.M41);
+                aim.Y = Ps2Add(Ps2Mul(aim.Y, scale), handMatrix.M42);
+                aim.Z = Ps2Add(Ps2Mul(aim.Z, scale), handMatrix.M43);
+            }
+        }
+        if ((wants & AimFacing) != 0) facing = Yaw_18C830(new Vector4(place.Matrix.M31, place.Matrix.M32, place.Matrix.M33, place.Matrix.M34));
+        Vector4 grab = default;
+        if ((wants & (AimGrabYaw | AimGrabPoint)) != 0) grab = GrabPointOf(Lock.Target, place);
+        if ((wants & AimHand) != 0) hand = handPoint;
+        if ((wants & AimPoint) != 0) point = aim;
+        if ((wants & AimGrabYaw) != 0)
+        {
+            if (Mode != 1)
+            {
+                var way = IsNone(grab) ? aim : grab;
+                way.X = Ps2Sub(way.X, Hand.X);
+                way.Y = Ps2Sub(way.Y, Hand.Y);
+                way.Z = Ps2Sub(way.Z, Hand.Z);
+                grabYaw = Yaw_18C830(way);
+            }
+            else if (aimed)
+            {
+                var back = new Vector4(-Lock.TargetMatrix.M31, -Lock.TargetMatrix.M32, -Lock.TargetMatrix.M33, Lock.TargetMatrix.M34);
+                grabYaw = Yaw_18C830(back);
+            }
+        }
+        if ((wants & AimGrabPoint) != 0 && !IsNone(grab)) grabPoint = grab;
+    }
+
+    // 2026-12-14
+    private void PlaceGraple_144B20(Vector4 clawPoint, Vector4 handPoint)
+    {
+        if (Weapon is not { } graple) return;
+        var self = Self!;
+        var clawHand = self.ExitAnchor_293B70(HandExit);
+        graple.SetGrapleEnds_140FA8(handPoint, clawPoint);
         int state = State;
         if (state is >= 4 and <= 6 && !_c.Carrying)
         {
-            var pos = self.GamePosition;
-            self.SetNodePosition(new Vector3(pos.X - h.M41 + start.X, pos.Y - h.M42 + start.Y, pos.Z - h.M43 + start.Z));
+            var place = self.Place;
+            place.SyncPosition();
+            var position = place.Position;
+            position.X = Ps2Add(Ps2Sub(position.X, clawHand.M41), handPoint.X);
+            position.Y = Ps2Add(Ps2Sub(position.Y, clawHand.M42), handPoint.Y);
+            position.Z = Ps2Add(Ps2Sub(position.Z, clawHand.M43), handPoint.Z);
+            self.MovePlace(position);
             return;
         }
-        var q = GameMath.MatrixToQuat_186900(h);
-        if (q != weapon.NodeQuat) weapon.SetNodeQuat(q);
+        graple.SetLocalRotation(MatrixToQuat_186900(clawHand));
     }
 }

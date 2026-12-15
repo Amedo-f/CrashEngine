@@ -157,8 +157,24 @@ public sealed partial class CharacterController
 
     private void FollowerPlace_1302F8(CharacterLink link, float dt)
     {
-        var pos = Position;
         var leader = link.Leader_15FE50();
+        if (PlaceOf?.Invoke() is { } place && leader?.PlaceOf?.Invoke() is { } from) // Amedo 2026-12-14
+        {
+            place.SyncPosition(); // 2026-12-14
+            var old = place.Position; // 2026-12-14
+            place.Matrix = from.Matrix; // 2026-12-14
+            place.Position = from.Position; // 2026-12-14
+            place.Rotation = from.Rotation; // 2026-12-14
+            place.Bits = from.Bits; // 2026-12-14
+            place.SyncPosition(); // 2026-12-14
+            if (place.MoveTo(new Vector4(link.Target1F0, 1f))) PlaceMoved?.Invoke(); // 2026-12-14
+            var d = GameMath.Ps2Sub(link.Target1F0, new Vector3(old.X, old.Y, old.Z)); // 2026-12-14
+            var speed = GameMath.Ps2Mul(d, GameMath.Ps2Div(1f, dt)); // 2026-12-14
+            from.RotateAndTranslate_18AFA8(); // 2026-12-14
+            FollowerAnim_14E138(link, speed, new Vector3(from.Matrix.M31, from.Matrix.M32, from.Matrix.M33)); // 2026-12-14
+            return;
+        }
+        var pos = Position;
         var m = leader is not null ? leader._getMatrix() : _getMatrix();
         m.Translation = link.Target1F0;
         _setMatrix(m);
@@ -168,8 +184,10 @@ public sealed partial class CharacterController
 
     private void FollowerAnim_14E138(CharacterLink link, Vector3 vel, Vector3 forward)
     {
-        float speed = MathF.Sqrt(vel.X * vel.X + vel.Z * vel.Z);
-        float dot = GameMath.Dot(vel * GameMath.InverseLength(vel), forward * GameMath.InverseLength(forward));
+        float speed = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Mul(vel.X, vel.X), GameMath.Ps2Mul(vel.Z, vel.Z))); // 2026-12-14
+        var along = GameMath.Ps2Mul(vel, GameMath.InverseLength(vel)); // 2026-12-14
+        var facing = GameMath.Ps2Mul(forward, GameMath.InverseLength(forward)); // 2026-12-14
+        float dot = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(along.X, facing.X), GameMath.Ps2Mul(along.Y, facing.Y)), GameMath.Ps2Mul(along.Z, facing.Z)); // 2026-12-14
         void Set(int state) => link.Flags = (link.Flags & ~(0xFUL << 36)) | ((ulong)state << 36);
         switch ((int)((link.Flags >> 36) & 0xF))
         {

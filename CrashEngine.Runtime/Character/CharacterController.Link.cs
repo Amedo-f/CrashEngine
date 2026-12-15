@@ -44,13 +44,13 @@ public sealed partial class CharacterController
         var follower = link.Follower_15FE98();
         DestroyLink_14DCA8(); // Amedo 2026-10-05
         MotionFlagsHigh &= ~LeaderBit;
-        Locomotion.Reset_160600();
+        if (HasAir) Locomotion.Reset_160600(); // 2026-12-15
         _trigger(UnlinkSlot);
         Log?.Invoke($"[link] {Name} unlinked{(follower is not null ? $" from {follower.Name}" : "")} (0x132E50)");
         if (follower?.Link is null) return;
         follower.Link = null;
         follower.MotionFlagsHigh &= ~FollowerBit;
-        follower.Locomotion.Reset_160600();
+        if (follower.HasAir) follower.Locomotion.Reset_160600(); // 2026-12-15
         follower._trigger(UnlinkSlot);
     }
 

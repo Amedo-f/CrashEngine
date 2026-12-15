@@ -19,21 +19,22 @@ public sealed partial class AgentLabAgent
         GrabbableFlags_14 = (GrabbableFlags_14 & ~1u) | ((setting >> 16) & 1);
     }
 
+    // 2026-12-14
     internal Vector4? GrabbableLandingPoint_1724E8(Matrix4x4 node)
     {
         int n = ParamInt_2619D8(0);
         if (n == 1) return null;
-        int need = n != 0 ? n : 1;
-        if (_keys.Count < need) return null;
+        uint need = n != 0 ? (uint)n : 1u;
+        if ((uint)_keys.Count < need) return null;
         Vector3? best = null;
         float bestDot = -1e30f;
-        var pos = node.Translation;
-        for (int i = 0; i < need; i++)
+        for (int i = 0; (uint)i < need; i++)
         {
             var p = _keys[i];
-            var d = new Vector4(p.X - pos.X, p.Y - pos.Y, p.Z - pos.Z, 1f);
+            var d = new Vector4(GameMath.Ps2Sub(p.X, node.M41), GameMath.Ps2Sub(p.Y, node.M42), GameMath.Ps2Sub(p.Z, node.M43), 1f);
             float k = GameMath.InvLength_11C030(2.4999998e-09f, d);
-            float dot = d.X * k * node.M31 + d.Y * k * node.M32 + d.Z * k * node.M33;
+            float dot = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Mul(d.X, k), node.M31), GameMath.Ps2Mul(GameMath.Ps2Mul(d.Y, k), node.M32)),
+                                        GameMath.Ps2Mul(GameMath.Ps2Mul(d.Z, k), node.M33));
             if (bestDot < dot)
             {
                 bestDot = dot;
@@ -43,20 +44,14 @@ public sealed partial class AgentLabAgent
         return best is { } b ? new Vector4(b, 1f) : null;
     }
 
-    internal void SetMotionVelocity_145270(Vector3 v)
+    internal void SetMotionVelocity(Vector3 v) // 2026-12-14
     {
         _prevVelocity = _velocity;
         _velocity = v;
     }
 
-    internal Quaternion NodeQuat => GameMath.MatrixToQuat_186900(GameMatrix);
-
-    internal void SetNodeQuat(Quaternion q)
-    {
-        var r = GameMath.QuatToMatrix_18E620(q);
-        r.Translation = GamePosition;
-        if (r != GameMatrix) GameMatrix = r;
-    }
+    // 2026-12-14
+    internal void MovePlace(Vector4 position) => SetLocalPosition(position);
 
     internal void SetNodePosition(Vector3 p)
     {
@@ -78,21 +73,21 @@ public sealed partial class AgentLabAgent
     private void Swing_13D8A8()
     {
         var start = new Vector3(_grapleStart.X, _grapleStart.Y, _grapleStart.Z);
-        var d = new Vector3(_grapleEnd.X - start.X, _grapleEnd.Y - start.Y, _grapleEnd.Z - start.Z);
-        float len = MathF.Sqrt(d.X * d.X + d.Y * d.Y + d.Z * d.Z);
+        var d = GameMath.Ps2Sub(new Vector3(_grapleEnd.X, _grapleEnd.Y, _grapleEnd.Z), start); // 2026-12-14
+        float len = GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(d)); // 2026-12-14
         if (MathF.Abs(len) <= 5e-05f) return;
         var old = GameMatrix;
         var move = d;
         LineOfSight_141320(start, ref move, 0x10, World.StartQuery(0x20, 1, 0x10, true, null), 0x15B010); // 2026-12-07
-        float cut = MathF.Sqrt(move.X * move.X + move.Y * move.Y + move.Z * move.Z);
+        float cut = GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(move)); // 2026-12-14
         float k;
         if (MathF.Abs(cut) <= 5e-05f)
         {
             move = d;
-            k = 0.01f / len;
+            k = GameMath.Ps2Div(0.01f, len); // 2026-12-14
         }
-        else k = cut < 0.51f ? 0.01f / cut : (cut - 0.5f) / cut;
-        var head = new Vector3(move.X * k + start.X, move.Y * k + start.Y, move.Z * k + start.Z);
+        else k = GameMath.Ps2Div(cut >= 0.51f ? GameMath.Ps2Sub(cut, 0.5f) : 0.01f, cut); // 2026-12-14
+        var head = GameMath.Ps2Add(GameMath.Ps2Mul(move, k), start); // 2026-12-14
         SetNodePosition(head);
         if (_rope is not { } rope) return;
         rope.Step_162220(World.Clocks.Clocks_08[GameClocks.ObjectClock], GrapleRope.Gravity_30B770, new Vector4(head, _grapleEnd.W), _grapleStart); // 2026-12-10
@@ -110,8 +105,8 @@ public sealed partial class AgentLabAgent
             if (max.Y < p.Y) max.Y = p.Y;
             if (max.Z < p.Z) max.Z = p.Z;
         }
-        _boxMin = min - new Vector3(0.5f);
-        _boxMax = max + new Vector3(0.5f);
+        _boxMin = GameMath.Ps2Sub(min, new Vector3(0.5f)); // 2026-12-14
+        _boxMax = GameMath.Ps2Add(max, new Vector3(0.5f)); // 2026-12-14
         _hasBox = true;
     }
 

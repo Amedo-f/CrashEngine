@@ -13,7 +13,7 @@ public sealed class GrapleRope : MeshDecoder.IJointControllers, MeshDecoder.IJoi
     private const uint BlendedOut = 0, BlendingIn = 1, BlendedIn = 2, BlendingOut = 3, BlendNone = 4;
     private const int AnchorJoint = 0, HookJoint = 1, NoJoint = 0xFF;
     private const float LengthEpsilon = 2.4999998e-09f;
-    private static readonly float SecondsPerClockUnit = GameMath.Ps2Div(1f, GameMath.SecToTick);
+    private static readonly float SecondsPerClockUnit = AnimationPlayback.SecondsPerClockUnit; // 2026-12-14
 
     // 2026-12-10
     public static readonly Vector4 Gravity_30B770 = new(0f, -25f, 0f, 1f);
@@ -163,7 +163,9 @@ public sealed class GrapleRope : MeshDecoder.IJointControllers, MeshDecoder.IJoi
                 break;
         }
         if (((Flags_4 >> 3) & 0xF) == BlendedOut || Instance_60 is not { Destroyed: false } instance) return;
-        InstanceMatrix_70 = instance.GameMatrix;
+        var place = instance.Place; // 2026-12-13
+        place.RotateAndTranslate_18AFA8(); // 2026-12-13
+        InstanceMatrix_70 = place.Matrix; // 2026-12-13
         ToInstance_B0 = GameMath.RigidInverse_18E808(InstanceMatrix_70);
         if ((Flags_4 & TurnsAxis) != 0)
         {
@@ -172,7 +174,7 @@ public sealed class GrapleRope : MeshDecoder.IJointControllers, MeshDecoder.IJoi
         }
     }
 
-    public void Rotate(int reactId, ref Quaternion rot, bool hasRotation) { }
+    public bool Rotate(int reactId, ref Quaternion rot, bool hasRotation) => false; // 2026-12-15
 
     public bool Transform(int reactId, ref Matrix4x4 model) => false;
 

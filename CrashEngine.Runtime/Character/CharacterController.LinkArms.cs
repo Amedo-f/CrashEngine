@@ -15,13 +15,14 @@ public sealed partial class CharacterController
     internal bool ArmBone_14C7D8(int reactId, ref Matrix4x4 m)
     {
         if (Link is not { } link) return false;
+        var lead = link.Leader_15FE50(); // 2026-12-14
         bool leader = link.Follower_15FE98() is not null;
         int upper = leader ? 0x11 : 0xD, fore = upper + 1, hand = upper + 2;
         bool back = reactId is >= 2 and <= 4;
         if (!back && reactId != upper && reactId != fore && reactId != hand) return false;
         float time;
         if (leader) time = link.Time1A4;
-        else if (link.Leader_15FE50()?.Link is { } far) time = far.Time1A4;
+        else if (lead?.Link is { } far) time = far.Time1A4; // 2026-12-14
         else return false;
         bool logic = AnimatedObject.InLogicCompose;
         bool phase2 = link.Phase == 2;
@@ -33,8 +34,8 @@ public sealed partial class CharacterController
             var rot = m;
             rot.M41 = rot.M42 = rot.M43 = 0f;
             rot.M44 = 1f;
-            float angle = BackTwist_15FCC0(link, time) * (link.Scale40 * 0.25f);
-            c = GameMath.RotY_18BBC0(GameMath.FromValue_11BFA0(angle, 0)) * rot;
+            float angle = GameMath.Ps2Mul(BackTwist_15FCC0(link), GameMath.Ps2Mul(link.Scale40, 0.25f)); // 2026-12-14
+            c = GameMath.Mul_18E5A0(GameMath.RotY_18BBC0(GameMath.FromValue_11BFA0(angle, 0)), rot); // 2026-12-14
             c.M41 = m.M41;
             c.M42 = m.M42;
             c.M43 = m.M43;
@@ -61,11 +62,11 @@ public sealed partial class CharacterController
             else hold = link.ShownHold;
             if (hold != 2) return false;
             var p50 = logic ? link.Point50 : link.ShownPoint50;
-            var p70 = p - p50;
+            c = KindAim_14C7D8(logic ? link.Vec20 : link.ShownVec20); // 2026-12-14
+            var p70 = GameMath.Ps2Sub(p, p50); // 2026-12-14
             if (logic) link.Vec70 = p70;
             link.ShownVec70 = p70;
-            c = Aim_14C5C8(logic ? link.Vec20 : link.ShownVec20);
-            c.Translation = p50 + p70;
+            c.Translation = GameMath.Ps2Add(p50, p70); // 2026-12-14
         }
         else if (reactId == fore)
         {
@@ -76,27 +77,30 @@ public sealed partial class CharacterController
                 hold = link.ShownHold;
             }
             if (hold != 2) return false;
-            c = Aim_14C5C8(logic ? link.Vec30 : link.ShownVec30);
-            c.Translation = (logic ? link.VecF0 : link.ShownF0) + (logic ? link.Vec70 : link.ShownVec70);
+            c = KindAim_14C7D8(logic ? link.Vec30 : link.ShownVec30); // 2026-12-14
+            c.Translation = GameMath.Ps2Add(logic ? link.VecF0 : link.ShownF0, logic ? link.Vec70 : link.ShownVec70); // 2026-12-14
         }
         else
         {
             if (!logic)
             {
                 if (phase2 || !link.ShownValid || link.ShownHold != 2) return false;
-                c = Aim_14C5C8(link.ShownVec30);
-                c.Translation = link.ShownF0 + HandReach(link.ShownF0, link.ShownF100, leader) + link.ShownVec70;
+                c = KindAim_14C7D8(link.ShownVec30); // 2026-12-14
+                c.Translation = GameMath.Ps2Add(GameMath.Ps2Add(link.ShownF0, HandReach(link.ShownF0, link.ShownF100, leader)), link.ShownVec70); // 2026-12-14
             }
             else
             {
+                var reach = HandReach(link.VecF0, link.Vec100, leader); // 2026-12-14
                 c = m;
                 if (hold == 2)
                 {
-                    var aim = Aim_14C5C8(link.Vec30);
-                    aim.Translation = link.VecF0 + HandReach(link.VecF0, link.Vec100, leader) + link.Vec70;
-                    var grip = Bones.Kind == 0 ? new Vector3(0.2f, 0.11f, -0.05f) : new Vector3(-0.1f, -0.05f, -0.05f);
+                    var aim = KindAim_14C7D8(link.Vec30); // 2026-12-14
+                    aim.Translation = GameMath.Ps2Add(GameMath.Ps2Add(link.VecF0, reach), link.Vec70); // 2026-12-14
+                    var grip = InstanceInt_2619D8?.Invoke(0) == 0 ? new Vector4(0.2f, 0.11f, -0.05f, 1f) : new Vector4(-0.1f, -0.05f, -0.05f, 1f); // 2026-12-14
                     if (!phase2) c = aim;
-                    link.Vec80 = Vector3.Transform(Vector3.Transform(grip, c), GameMatrix);
+                    var held = GameMath.Transform_18E4F0(c, grip); // 2026-12-14
+                    held = GameMath.Transform_18E4F0(PlaceMatrix(), held); // 2026-12-14
+                    link.Vec80 = new Vector3(held.X, held.Y, held.Z); // 2026-12-14
                 }
                 if (leader)
                 {
@@ -112,10 +116,10 @@ public sealed partial class CharacterController
         if (blend < 1f)
         {
             r = m;
-            r.M11 += (c.M11 - m.M11) * blend; r.M12 += (c.M12 - m.M12) * blend; r.M13 += (c.M13 - m.M13) * blend;
-            r.M21 += (c.M21 - m.M21) * blend; r.M22 += (c.M22 - m.M22) * blend; r.M23 += (c.M23 - m.M23) * blend;
-            r.M31 += (c.M31 - m.M31) * blend; r.M32 += (c.M32 - m.M32) * blend; r.M33 += (c.M33 - m.M33) * blend;
-            r.M41 += (c.M41 - m.M41) * blend; r.M42 += (c.M42 - m.M42) * blend; r.M43 += (c.M43 - m.M43) * blend;
+            r.M11 = Blend(m.M11, c.M11, blend); r.M12 = Blend(m.M12, c.M12, blend); r.M13 = Blend(m.M13, c.M13, blend); // 2026-12-14
+            r.M21 = Blend(m.M21, c.M21, blend); r.M22 = Blend(m.M22, c.M22, blend); r.M23 = Blend(m.M23, c.M23, blend); // 2026-12-14
+            r.M31 = Blend(m.M31, c.M31, blend); r.M32 = Blend(m.M32, c.M32, blend); r.M33 = Blend(m.M33, c.M33, blend); // 2026-12-14
+            r.M41 = Blend(m.M41, c.M41, blend); r.M42 = Blend(m.M42, c.M42, blend); r.M43 = Blend(m.M43, c.M43, blend); // 2026-12-14
         }
         r.M14 = r.M24 = r.M34 = 0f;
         r.M44 = 1f;
@@ -123,37 +127,54 @@ public sealed partial class CharacterController
         return true;
     }
 
+    // 2026-12-14
+    private static float Blend(float from, float to, float t) => GameMath.Ps2Add(from, GameMath.Ps2Mul(GameMath.Ps2Sub(to, from), t));
+
+    // 2026-12-14
     private static Vector3 HandReach(Vector3 f0, Vector3 f100, bool leader)
     {
-        var d = f100 - f0;
-        return d * GameMath.InvLength_11C030(ArmEps, new Vector4(d, 0f)) * (leader ? 0.3f : 0.256f);
+        var d = GameMath.Ps2Sub(f100, f0);
+        d = GameMath.Ps2Mul(d, GameMath.InverseLength(d));
+        return GameMath.Ps2Mul(d, leader ? 0.3f : 0.256f);
     }
 
-    private static float BackTwist_15FCC0(CharacterLink link, float time)
+    // 2026-12-14
+    private static float BackTwist_15FCC0(CharacterLink link)
     {
+        var second = link.Follower_15FE98();
+        var lead = link.Leader_15FE50();
+        float time = second is not null ? link.Time1A4 : lead?.Link?.Time1A4 ?? 0f;
         if (link.Phase != 2) return 1f;
-        if (time < 0.25f) return 1f - time * 4f;
+        if (time < 0.25f) return GameMath.Ps2Sub(1f, GameMath.Ps2Mul(time, 4f));
         if (time < 0.75f) return 0f;
-        return time * 4f - 3f;
+        return GameMath.Ps2Sub(GameMath.Ps2Mul(time, 4f), 3f);
     }
 
-    private Matrix4x4 Aim_14C5C8(Vector3 dir)
+    // 2026-12-14
+    private Matrix4x4 KindAim_14C7D8(Vector3 dir)
     {
-        var a = dir * GameMath.InvLength_11C030(ArmEps, new Vector4(dir, 0f));
-        var c = Vector3.Cross(a, Vector3.UnitX);
-        c *= GameMath.InvLength_11C030(ArmEps, new Vector4(c, 0f));
-        var b = Vector3.Cross(c, a);
-        b *= GameMath.InvLength_11C030(ArmEps, new Vector4(b, 0f));
-        if (Bones.Kind == 0)
+        bool first = InstanceInt_2619D8?.Invoke(0) == 0;
+        var m = Aim_14C5C8(dir);
+        if (first)
         {
-            b = -b;
-            c = -c;
+            m.M21 = -m.M21; m.M22 = -m.M22; m.M23 = -m.M23;
         }
         else
         {
-            a = -a;
-            c = -c;
+            m.M11 = -m.M11; m.M12 = -m.M12; m.M13 = -m.M13;
         }
+        m.M31 = -m.M31; m.M32 = -m.M32; m.M33 = -m.M33;
+        return m;
+    }
+
+    // 2026-12-14
+    private static Matrix4x4 Aim_14C5C8(Vector3 dir)
+    {
+        var a = GameMath.Ps2Mul(dir, GameMath.InverseLength(dir));
+        var c = GameMath.Ps2Cross(a, Vector3.UnitX);
+        c = GameMath.Ps2Mul(c, GameMath.InverseLength(c));
+        var b = GameMath.Ps2Cross(c, a);
+        b = GameMath.Ps2Mul(b, GameMath.InverseLength(b));
         return new Matrix4x4(a.X, a.Y, a.Z, 0f, b.X, b.Y, b.Z, 0f, c.X, c.Y, c.Z, 0f, 0f, 0f, 0f, 1f);
     }
 
