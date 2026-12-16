@@ -14,8 +14,8 @@ public static partial class GameMath
 
     public static int Trunc(float f)
     {
-        if (float.IsNaN(f)) return 0;
-        if (f >= 2147483520f) return int.MaxValue;
+        if (float.IsNaN(f)) return BitConverter.SingleToInt32Bits(f) < 0 ? int.MinValue : int.MaxValue; // 2026-12-16
+        if (f >= 2147483648f) return int.MaxValue; // 2026-12-16
         if (f <= -2147483648f) return int.MinValue;
         return (int)f;
     }

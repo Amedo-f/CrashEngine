@@ -1,5 +1,6 @@
 using System.Numerics;
 using CrashEngine.Core;
+using static CrashEngine.Core.GameMath;
 
 namespace CrashEngine.Runtime.Camera;
 
@@ -20,7 +21,8 @@ public sealed partial class GameCamera
             return;
         }
         var prev = M.V(x + 0x20);
-        float dt = M.I(time + 8) * M.F(SecondsPerTick);
+        float spt = M.F(SecondsPerTick); // 2026-12-16
+        float dt = Ps2Mul(CvtSW(M.I(time + 8)), spt); // 2026-12-16
         if ((M.Q(x + 0x70) & 0xA000) == 0xA000)
         {
             M.B(x + 0x61, 1);
@@ -47,7 +49,8 @@ public sealed partial class GameCamera
             M.U(x + 0xD0, M.U(time + 4));
             M.Q(x + 0x70, fl | 4);
             var c0 = M.V(x + 0xC0);
-            if ((fl & 0x20000) == 0 && (c0.X - prev.X) * (c0.X - prev.X) + (c0.Y - prev.Y) * (c0.Y - prev.Y) + (c0.Z - prev.Z) * (c0.Z - prev.Z) < 15f)
+            float cx = Ps2Sub(c0.X, prev.X), cy = Ps2Sub(c0.Y, prev.Y), cz = Ps2Sub(c0.Z, prev.Z); // 2026-12-16
+            if ((fl & 0x20000) == 0 && Ps2Add(Ps2Add(Ps2Mul(cx, cx), Ps2Mul(cy, cy)), Ps2Mul(cz, cz)) < 15f) // 2026-12-16
                 M.Q(x + 0x70, fl & ~4UL);
             bool alt = (M.Q(x + 0x70) & 8) != 0;
             uint lo = alt ? x + 0x110 : x + 0xF0, hi = alt ? x + 0x120 : x + 0x100;
@@ -62,11 +65,11 @@ public sealed partial class GameCamera
             int el = M.I(time + 4) - M.I(x + 0xD0);
             if (el < M.I(x + 0xD4))
             {
-                float t = el * M.F(SecondsPerTick) / (M.I(x + 0xD4) * M.F(SecondsPerTick));
+                float t = Ps2Div(Ps2Mul(CvtSW(el), spt), Ps2Mul(CvtSW(M.I(x + 0xD4)), spt)); // 2026-12-16
                 for (uint k = 0; k < 12; k += 4)
                 {
-                    M.F(x + 0x150 + k, (M.F(x + 0x150 + k) - M.F(x + 0x130 + k)) * t + M.F(x + 0x130 + k));
-                    M.F(x + 0x160 + k, (M.F(x + 0x160 + k) - M.F(x + 0x140 + k)) * t + M.F(x + 0x140 + k));
+                    M.F(x + 0x150 + k, Ps2Add(Ps2Mul(Ps2Sub(M.F(x + 0x150 + k), M.F(x + 0x130 + k)), t), M.F(x + 0x130 + k))); // 2026-12-16
+                    M.F(x + 0x160 + k, Ps2Add(Ps2Mul(Ps2Sub(M.F(x + 0x160 + k), M.F(x + 0x140 + k)), t), M.F(x + 0x140 + k))); // 2026-12-16
                 }
                 M.F(x + 0x15C, 1f);
                 M.F(x + 0x16C, 1f);
@@ -75,7 +78,7 @@ public sealed partial class GameCamera
         }
         float kh = M.F(x + 0x90);
         for (uint k = 0; k < 12; k += 4)
-            M.F(x + 0xA0 + k, M.F(x + 0x150 + k) + (M.F(x + 0x160 + k) - M.F(x + 0x150 + k)) * kh);
+            M.F(x + 0xA0 + k, Ps2Add(M.F(x + 0x150 + k), Ps2Mul(Ps2Sub(M.F(x + 0x160 + k), M.F(x + 0x150 + k)), kh))); // 2026-12-16
         M.F(x + 0xAC, 1f);
         if ((M.Q(x + 0x70) & 0x20) == 0) M.V(x + 0xB0, TargetHeight_276B40(dt, x, M.V(x + 0x20)));
         else M.Copy16(x + 0xB0, x + 0x20);
@@ -88,9 +91,9 @@ public sealed partial class GameCamera
             off = GameMath.RotateByQuat_186D98(ref rotation, M.V(x + 0xA0), false); // 2026-12-06
             M.V(x + 0x10, ToV(rotation)); // 2026-12-06
         }
-        M.F(x + 0xB0, M.F(x + 0xB0) + off.X);
-        M.F(x + 0xB4, M.F(x + 0xB4) + off.Y);
-        M.F(x + 0xB8, M.F(x + 0xB8) + off.Z);
+        M.F(x + 0xB0, Ps2Add(M.F(x + 0xB0), off.X)); // 2026-12-16
+        M.F(x + 0xB4, Ps2Add(M.F(x + 0xB4), off.Y)); // 2026-12-16
+        M.F(x + 0xB8, Ps2Add(M.F(x + 0xB8), off.Z)); // 2026-12-16
         fl = M.Q(x + 0x70);
         if ((fl & 0x200) != 0) M.Copy16(x + 0xC0, x + 0xB0);
         if ((fl & 4) == 0) M.Copy16(x + 0x20, (fl & 1) != 0 ? x + 0xC0 : x + 0xB0);
@@ -99,13 +102,13 @@ public sealed partial class GameCamera
             int el = M.I(time + 4) - M.I(x + 0xD0);
             if (el < M.I(x + 0xD4))
             {
-                float t = el * M.F(SecondsPerTick) / (M.I(x + 0xD4) * M.F(SecondsPerTick));
-                if ((fl & 0x1C0) == 0x80) t = t * t * t;
+                float t = Ps2Div(Ps2Mul(CvtSW(el), spt), Ps2Mul(CvtSW(M.I(x + 0xD4)), spt)); // 2026-12-16
+                if ((fl & 0x1C0) == 0x80) t = Ps2Mul(t, Ps2Mul(t, t)); // 2026-12-16
                 M.Copy16(x + 0x20, x + 0xB0);
-                M.F(x + 0x20, prev.X + (M.F(x + 0xC0) - prev.X) * t);
-                M.F(x + 0x24, prev.Y + (M.F(x + 0xC4) - prev.Y) * t);
+                M.F(x + 0x20, Ps2Add(prev.X, Ps2Mul(Ps2Sub(M.F(x + 0xC0), prev.X), t))); // 2026-12-16
+                M.F(x + 0x24, Ps2Add(prev.Y, Ps2Mul(Ps2Sub(M.F(x + 0xC4), prev.Y), t))); // 2026-12-16
                 M.F(x + 0x2C, 1f);
-                M.F(x + 0x28, prev.Z + (M.F(x + 0xC8) - prev.Z) * t);
+                M.F(x + 0x28, Ps2Add(prev.Z, Ps2Mul(Ps2Sub(M.F(x + 0xC8), prev.Z), t))); // 2026-12-16
             }
             else
             {
@@ -156,20 +159,23 @@ public sealed partial class GameCamera
         {
             uint other = M.U(M.U(zone + 0xE4 + (uint)i * 4) + 8);
             NodeRefresh_18AFA8(other);
-            sum += new Vector3(M.F(other + 0x30), M.F(other + 0x34), M.F(other + 0x38));
+            sum = new Vector3(Ps2Add(sum.X, M.F(other + 0x30)), Ps2Add(sum.Y, M.F(other + 0x34)), Ps2Add(sum.Z, M.F(other + 0x38))); // 2026-12-16
         }
         var basePos = M.V(node + 0x30);
         float k = M.F(x + 0x80), maxLen = M.F(x + 0x84);
-        var d = (sum * (1f / n) - new Vector3(basePos.X, basePos.Y, basePos.Z)) * k;
-        float len = GameMath.Length(d);
+        float inv = Ps2Div(1f, CvtSW(n)); // 2026-12-16
+        var d = new Vector3(Ps2Mul(Ps2Sub(Ps2Mul(sum.X, inv), basePos.X), k), Ps2Mul(Ps2Sub(Ps2Mul(sum.Y, inv), basePos.Y), k), // 2026-12-16
+            Ps2Mul(Ps2Sub(Ps2Mul(sum.Z, inv), basePos.Z), k)); // 2026-12-16
+        float len = Ps2Sqrt(Ps2Add(Ps2Add(Ps2Mul(d.X, d.X), Ps2Mul(d.Y, d.Y)), Ps2Mul(d.Z, d.Z))); // 2026-12-16
         M.F(x, len);
         if (maxLen < len)
         {
-            d *= maxLen / len;
+            float s = Ps2Div(maxLen, len); // 2026-12-16
+            d = new Vector3(Ps2Mul(d.X, s), Ps2Mul(d.Y, s), Ps2Mul(d.Z, s)); // 2026-12-16
             M.F(x, 1f);
         }
-        else M.F(x, len / maxLen);
-        return new Vector4(basePos.X + d.X, basePos.Y + d.Y, basePos.Z + d.Z, basePos.W);
+        else M.F(x, Ps2Div(len, maxLen)); // 2026-12-16
+        return new Vector4(Ps2Add(basePos.X, d.X), Ps2Add(basePos.Y, d.Y), Ps2Add(basePos.Z, d.Z), basePos.W); // 2026-12-16
     }
 
     public Vector4 TargetHeight_276B40(float dt, uint x, Vector4 p)
@@ -178,17 +184,17 @@ public sealed partial class GameCamera
         float y = p.Y;
         if (smooth < floor)
         {
-            float lowered = y - band, rise = dt * 5f + smooth;
+            float lowered = Ps2Sub(y, band), rise = Ps2Add(Ps2Mul(dt, 5f), smooth); // 2026-12-16
             if (lowered <= smooth || band <= 5e-5f) M.F(x + 0x8C, rise < floor ? rise : floor);
             else M.F(x + 0x8C, lowered);
         }
         else
         {
-            float up = y + 0.1f;
+            float up = Ps2Add(y, 0.1f); // 2026-12-16
             if (up < floor) M.F(x + 0x8C, floor);
             else
             {
-                float top = up - band;
+                float top = Ps2Sub(up, band); // 2026-12-16
                 if (smooth < top) M.F(x + 0x8C, band < 5e-5f ? y : top);
                 else if (up < smooth) M.F(x + 0x8C, up);
             }
@@ -229,7 +235,7 @@ public sealed partial class GameCamera
                     if (blend && (f & 2) == 0)
                     {
                         M.Copy16(x + 0xE0, x + 0x20);
-                        M.I(x + 0xD4, GameMath.Trunc(M.F(zd + 0x10) * M.F(TicksPerSecond)));
+                        M.I(x + 0xD4, Trunc(Ps2Mul(M.F(zd + 0x10), M.F(TicksPerSecond)))); // 2026-12-16
                         M.Copy16(x + 0x130, x + 0x150);
                         M.Copy16(x + 0x140, x + 0x160);
                         f = (f & 0xFFFFFFFFFFFDFFFFUL) | (((M.Q(zd) >> 25) & 1) << 17);
@@ -283,7 +289,7 @@ public sealed partial class GameCamera
         {
             ulong g = M.Q(x + 0x70) & 0xFFFFFFFFFFFDFFFFUL;
             M.Copy16(x + 0xE0, x + 0x20);
-            M.I(x + 0xD4, GameMath.Trunc(M.F(zd + 0x10) * M.F(TicksPerSecond)));
+            M.I(x + 0xD4, Trunc(Ps2Mul(M.F(zd + 0x10), M.F(TicksPerSecond)))); // 2026-12-16
             M.Copy16(x + 0x130, x + 0x150);
             M.Copy16(x + 0x140, x + 0x160);
             g |= ((M.Q(zd) >> 25) & 1) << 17;

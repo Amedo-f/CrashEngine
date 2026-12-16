@@ -41,11 +41,11 @@ internal sealed class PlayerCameraStart
         mem.V(c + 0x60, new Vector4(0f, 0f, 0f, 1f));
         mem.V(c + 0xD0, new Vector4(crash.Translation, 1f));
         cam.SetTime(0, 0);
-        uint comp = cam.CreatePlayerCamera(inst, c);
-        uint c9 = cam.CameraComponent(cam.Handle(comp + 0x20));
         uint comp12 = cam.Alloc(0x20, "crash comp12");
         mem.U(comp12 + 0x18, c);
-        mem.U(inst + 0xD8 + 0xC * 4, comp12);
+        mem.U(inst + 0xD8 + 0xC * 4, comp12); // Amedo 2026-12-16
+        uint comp = cam.CreatePlayerCamera(inst); // Amedo 2026-12-16
+        uint c9 = cam.CameraComponent(cam.Handle(comp + 0x20));
         mem.U(inst + 0xD8 + 0x16 * 4, comp);
         cam.CreateGlobals(inst, cam.Handle(comp + 0x20));
         var pose = Matrix4x4.Identity;
@@ -55,7 +55,7 @@ internal sealed class PlayerCameraStart
             now += StepTicks;
             cam.SetTime(now, StepTicks);
             cam.SetInput(comp + 0x50, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
-            cam.PlayerCameraUpdate_172A48(comp, GameCamera.TimeStruct, inst, c);
+            cam.PlayerCameraUpdate_172A48(comp, GameCamera.TimeStruct); // Amedo 2026-12-16
             uint camNode = mem.U(cam.Handle(comp + 0x20) + 8);
             cam.NodeRefresh_18AFA8(camNode);
             (pose, int fov) = cam.CameraUpdate_26FD80(c9, GameCamera.TimeStruct, mem.M(camNode));

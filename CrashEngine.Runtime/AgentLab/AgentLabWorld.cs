@@ -100,6 +100,7 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
     public Matrix4x4? ViewProjection { get; set; }
     public Vector3 ViewerPosition { get; set; }
     public Action? CameraGroup_172A48 { get; set; } // Amedo 2026-10-02
+    public Action<WorldChunk>? OtherCameras_172A48 { get; set; } // Amedo 2026-12-16
     public int Frame { get; private set; }
     public int SteppedAgents { get; private set; } // Amedo 2026-09-28
     public bool GateActive => UpdateGate && Tree?.Root is not null && ViewProjection is not null;
@@ -461,10 +462,8 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
         var order = UpdateOrder_1999F0();
         bool gate = GateActive;
         SteppedAgents = 0;
-        foreach (var agent in Agents) agent.StepChunk = agent.Chunk; // Amedo 2026-12-10
         if (!MoviePlaying) // Amedo
             foreach (var chunk in ChunkOrder_1EC350(order)) StepChunk_1ED448(chunk, gate, (float)worldDt, held); // Amedo
-        foreach (var agent in Agents) agent.StepChunk = null; // Amedo 2026-12-10
         Current = null;
         if (!held && !MoviePlaying) // Amedo
             using (CrashEngine.Core.PerfStats.Measure(CrashEngine.Core.PerfSection.SimPhysics)) StepPhysicsWorld_290170(); // Amedo
@@ -735,7 +734,8 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
         }
         if (Steps(22)) // 2026-12-06
         {
-            if (ReferenceEquals(chunk, _chunkOrder[0])) CameraGroup_172A48?.Invoke(); // Amedo 2026-10-02
+            if (ChunkClocksRunning) OtherCameras_172A48?.Invoke(chunk); // 2026-12-16
+            if (Player is { Destroyed: false } cameraOwner ? ReferenceEquals(cameraOwner.Chunk, chunk) : ReferenceEquals(chunk, _chunkOrder[0])) CameraGroup_172A48?.Invoke(); // Amedo 2026-12-16
             StepQueuedObjects_1985C0(); // Amedo
         }
         if (!held) // Amedo

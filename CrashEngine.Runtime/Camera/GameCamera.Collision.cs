@@ -14,9 +14,8 @@ public sealed partial class GameCamera
 
     private static Vector3 P3(Vector4 v) => new(v.X, v.Y, v.Z);
 
-    public bool Segment_281ED8(Vector4 from, Vector4 to, uint mask, out Vector4 hitPoint)
+    public bool Segment_281ED8(Vector4 from, Vector4 to, uint mask, ref Vector4 hitPoint) // 2026-12-16
     {
-        hitPoint = to;
         if (Collision is null) { Missing("camera collision world"); return false; }
         var cast = new CollisionWorld.CastOut { WantPoint = true }; // 2026-12-07
         if (!CollisionWorld.GetCollisionCheck_281ED8(Collision, from, to, mask, ref cast)) return false; // 2026-12-07
@@ -24,11 +23,10 @@ public sealed partial class GameCamera
         return true;
     }
 
-    public bool LineOfSight_275F80(uint y, Vector4 from, Vector4 to, bool objects, bool losMask, out Vector4 hitPoint)
+    public bool LineOfSight_275F80(uint y, Vector4 from, Vector4 to, bool objects, bool losMask, ref Vector4 hitPoint) // 2026-12-16
     {
         uint mask = losMask ? 0x80u : 0x20u;
-        if (!objects) return Segment_281ED8(from, to, mask, out hitPoint);
-        hitPoint = to; // 2026-12-07
+        if (!objects) return Segment_281ED8(from, to, mask, ref hitPoint); // 2026-12-16
         var query = _query.Start(0x10, 1, 0x10, true); // 2026-12-07
         if (CellAt?.Invoke(M.U(y + 0x3F0)) is { } second) query.Skipped_1C = second; // 2026-12-07
         var cast = new CollisionWorld.CastOut { WantShare = true, WantPoint = true }; // 2026-12-07
@@ -48,23 +46,25 @@ public sealed partial class GameCamera
         bool blocked = false;
         if ((f & 0x600000000UL) != 0)
         {
-            float dx = eye.X - target.X, dy = eye.Y - target.Y, dz = eye.Z - target.Z;
-            if (dx * dx + dy * dy + dz * dz < 4f) blocked = true;
+            float dx = Ps2Sub(eye.X, target.X), dy = Ps2Sub(eye.Y, target.Y), dz = Ps2Sub(eye.Z, target.Z); // 2026-12-16
+            if (Ps2Add(Ps2Add(Ps2Mul(dx, dx), Ps2Mul(dy, dy)), Ps2Mul(dz, dz)) < 4f) blocked = true; // 2026-12-16
         }
         if (blocked) return true;
         var above = M.V(M.U(y + 0x50) + 0x40);
-        above.Y += 1f;
-        return LineOfSight_275F80(y, above, eye, (f & 0x400000000UL) != 0, true, out _); // Amedo
+        above.Y = Ps2Add(above.Y, 1f); // 2026-12-16
+        var hit = default(Vector4); // 2026-12-16
+        return LineOfSight_275F80(y, above, eye, (f & 0x400000000UL) != 0, true, ref hit); // Amedo
     }
 
     public bool Obstruction_2760B8(uint y, Vector4 eye, Vector4 target, out Vector4 result, bool objects) // Amedo
     {
         float r = M.F(y + 0x3C0);
-        float far = r + 2f + 0.1f;
-        float lim2 = r * r + 4f;
+        float far = Ps2Add(Ps2Add(r, 2f), 0.1f); // 2026-12-16
+        float lim2 = Ps2Add(Ps2Mul(r, r), 4f); // 2026-12-16
         bool ok = false;
         result = eye;
-        if (!LineOfSight_275F80(y, target, eye, objects, false, out var h)) { result = eye; ok = true; }
+        var h = default(Vector4); // 2026-12-16
+        if (!LineOfSight_275F80(y, target, eye, objects, false, ref h)) { result = eye; ok = true; } // 2026-12-16
         else if (TryPull(target, h, 4f, lim2, 0.2f, far, out var pulled)) { result = pulled; ok = true; }
         int yawAlt = (M.I(y + 0x108) & 0xFFFF) - 0x8000;
         if (!ok)
@@ -72,7 +72,7 @@ public sealed partial class GameCamera
             var m = GameMath.RotXY_182AD0(M.I(0x30A658), yawAlt);
             m.M41 = target.X; m.M42 = target.Y; m.M43 = target.Z; m.M44 = target.W;
             var cand = GameMath.Transform_18E4F0(m, new Vector4(0f, 0f, -10f, 1f));
-            if (!LineOfSight_275F80(y, target, cand, objects, false, out h)) { result = cand; ok = true; }
+            if (!LineOfSight_275F80(y, target, cand, objects, false, ref h)) { result = cand; ok = true; } // 2026-12-16
             else if (TryPull(target, h, 4f, lim2, 0.2f, far, out var pulled)) { result = pulled; ok = true; }
         }
         if (!ok)
@@ -80,7 +80,7 @@ public sealed partial class GameCamera
             var m = GameMath.RotXY_182AD0(M.I(y + 0x68), yawAlt);
             m.M41 = target.X; m.M42 = target.Y; m.M43 = target.Z; m.M44 = target.W;
             var cand = GameMath.Transform_18E4F0(m, new Vector4(0f, 0f, -10f, 1f));
-            if (!LineOfSight_275F80(y, target, cand, objects, false, out h)) { result = cand; ok = true; }
+            if (!LineOfSight_275F80(y, target, cand, objects, false, ref h)) { result = cand; ok = true; } // 2026-12-16
             else if (TryPull(target, h, 4f, far, 0.2f, lim2, out var pulled)) { result = pulled; ok = true; }
         }
         if (!ok) return false;
@@ -90,13 +90,14 @@ public sealed partial class GameCamera
 
     private static bool TryPull(in Vector4 target, in Vector4 hit, float min2, float near2, float nearPull, float farPull, out Vector4 result)
     {
-        var d = new Vector4(hit.X - target.X, hit.Y - target.Y, hit.Z - target.Z, 1f);
-        float d2 = d.X * d.X + d.Y * d.Y + d.Z * d.Z;
+        var d = new Vector4(Ps2Sub(hit.X, target.X), Ps2Sub(hit.Y, target.Y), Ps2Sub(hit.Z, target.Z), 1f); // 2026-12-16
+        float d2 = Ps2Add(Ps2Add(Ps2Mul(d.X, d.X), Ps2Mul(d.Y, d.Y)), Ps2Mul(d.Z, d.Z)); // 2026-12-16
         result = hit;
         if (!(min2 < d2)) return false;
         float pull = d2 <= near2 ? nearPull : farPull;
         float k = GameMath.InvLength_11C030(2.4999998e-09f, d);
-        result = new Vector4(target.X + (d.X - d.X * k * pull), target.Y + (d.Y - d.Y * k * pull), target.Z + (d.Z - d.Z * k * pull), 1f);
+        result = new Vector4(Ps2Add(target.X, Ps2Sub(d.X, Ps2Mul(Ps2Mul(d.X, k), pull))), Ps2Add(target.Y, Ps2Sub(d.Y, Ps2Mul(Ps2Mul(d.Y, k), pull))), // 2026-12-16
+            Ps2Add(target.Z, Ps2Sub(d.Z, Ps2Mul(Ps2Mul(d.Z, k), pull))), 1f); // 2026-12-16
         return true;
     }
 
@@ -106,27 +107,32 @@ public sealed partial class GameCamera
         int count = 0;
         bool floorClip = false;
         float k = M.F(y + 0x64);
-        var dir = target - eye;
-        float inv = GameMath.InvLength_11C030(2.4999998e-09f, dir);
-        dir = new Vector4(dir.X * inv, dir.Y * inv, dir.Z * inv, target.W);
-        var right = new Vector4(-dir.Z, 0f, dir.X, 1f);
-        var up = new Vector4(right.Y * dir.Z - right.Z * dir.Y, right.Z * dir.X - right.X * dir.Z, right.X * dir.Y - right.Y * dir.X, 1f);
+        var d = new Vector4(Ps2Sub(target.X, eye.X), Ps2Sub(target.Y, eye.Y), Ps2Sub(target.Z, eye.Z), target.W); // 2026-12-16
+        float inv = GameMath.InvLength_11C030(2.4999998e-09f, d);
+        float dx = Ps2Mul(d.X, inv), dy = Ps2Mul(d.Y, inv), dz = Ps2Mul(d.Z, inv); // 2026-12-16
+        var dir = new Vector4(dx, dy, dz, target.W); // 2026-12-16
+        var right = new Vector4(Ps2Sub(Ps2Mul(dy, 0f), Ps2Mul(dz, 1f)), Ps2Sub(Ps2Mul(dz, 0f), Ps2Mul(dx, 0f)), Ps2Sub(Ps2Mul(dx, 1f), Ps2Mul(dy, 0f)), 1f); // 2026-12-16
+        var up = new Vector4(Ps2Sub(Ps2Mul(right.Y, dz), Ps2Mul(right.Z, dy)), Ps2Sub(Ps2Mul(right.Z, dx), Ps2Mul(right.X, dz)), // 2026-12-16
+            Ps2Sub(Ps2Mul(right.X, dy), Ps2Mul(right.Y, dx)), 1f); // 2026-12-16
+        var axes = Rows(right, up, dir, default); // 2026-12-16
         Vector4 nearTarget;
         if ((M.Q(y + 0x40) & 4) == 0)
         {
-            var off = Lerp3(M.V(y + 0x220), M.V(y + 0x230), k);
-            off = RotateRows(right, up, dir, off);
+            var off = Rotate3_18E4B8(axes, Lerp3(M.V(y + 0x220), M.V(y + 0x230), k)); // 2026-12-16
             var baseP = M.V(M.U(y + 0x50) + 0x40);
-            nearTarget = new Vector4(off.X + baseP.X, off.Y + baseP.Y + 1f, off.Z + baseP.Z, 1f);
+            nearTarget = new Vector4(Ps2Add(off.X, baseP.X), Ps2Add(off.Y, Ps2Add(baseP.Y, 1f)), Ps2Add(off.Z, baseP.Z), off.W); // 2026-12-16
         }
         else nearTarget = target;
-        var nearEye = RotateRows(right, up, dir, Lerp3(M.V(y + 0x240), M.V(y + 0x250), k));
-        nearEye = new Vector4(nearEye.X + eye.X, nearEye.Y + eye.Y, nearEye.Z + eye.Z, 1f);
+        var nearEye = Rotate3_18E4B8(axes, Lerp3(M.V(y + 0x240), M.V(y + 0x250), k)); // 2026-12-16
+        nearEye = new Vector4(Ps2Add(nearEye.X, eye.X), Ps2Add(nearEye.Y, eye.Y), Ps2Add(nearEye.Z, eye.Z), nearEye.W); // 2026-12-16
+        var atTarget = Rows(right, up, dir, nearTarget); // 2026-12-16
+        var atEye = Rows(right, up, dir, nearEye); // 2026-12-16
         Span<float> a = stackalloc float[4], b = stackalloc float[4];
+        float rest = Ps2Sub(1f, k); // 2026-12-16
         for (uint i = 0; i < 4; i++)
         {
-            a[(int)i] = M.F(y + 0x1F8 + i * 4) * k + M.F(y + 0x1D8 + i * 4) * (1f - k);
-            b[(int)i] = M.F(y + 0x208 + i * 4) * k + M.F(y + 0x1E8 + i * 4) * (1f - k);
+            a[(int)i] = Ps2Add(Ps2Mul(M.F(y + 0x1F8 + i * 4), k), Ps2Mul(M.F(y + 0x1D8 + i * 4), rest)); // 2026-12-16
+            b[(int)i] = Ps2Add(Ps2Mul(M.F(y + 0x208 + i * 4), k), Ps2Mul(M.F(y + 0x1E8 + i * 4), rest)); // 2026-12-16
         }
         ulong Idx() => (M.Q(y + 0x40) >> 43) & 3;
         void Advance(ulong keepMask, int resultBit, uint value)
@@ -137,16 +143,17 @@ public sealed partial class GameCamera
             if (commit) f = (f & keepMask) | ((ulong)value << resultBit);
             M.Q(y + 0x40, f);
         }
+        var none = default(Vector4); // 2026-12-16
         if (((M.I(y + 0x54) >> 3) & 1) != 0)
         {
-            M.V(y + 0x260, Place(right, up, dir, nearTarget, new Vector4(0f, a[0], 0f, 1f)));
-            M.V(y + 0x270, Place(right, up, dir, nearTarget, new Vector4(0f, a[1], 0f, 1f)));
-            M.V(y + 0x2A0, Place(right, up, dir, nearEye, new Vector4(0f, b[0], 0f, 1f)));
-            M.V(y + 0x2B0, Place(right, up, dir, nearEye, new Vector4(0f, b[1], 0f, 1f)));
+            M.V(y + 0x260, Transform_18E4F0(atTarget, new Vector4(0f, a[0], 0f, 1f))); // 2026-12-16
+            M.V(y + 0x270, Transform_18E4F0(atTarget, new Vector4(0f, a[1], 0f, 1f))); // 2026-12-16
+            M.V(y + 0x2A0, Transform_18E4F0(atEye, new Vector4(0f, b[0], 0f, 1f))); // 2026-12-16
+            M.V(y + 0x2B0, Transform_18E4F0(atEye, new Vector4(0f, b[1], 0f, 1f))); // 2026-12-16
             bool skipRest = false;
             if ((M.Q(y + 0x40) & 0x180000000000UL) == 0)
             {
-                bool hit = Segment_281ED8(M.V(y + 0x2A0), M.V(y + 0x260), 0x20, out _);
+                bool hit = Segment_281ED8(M.V(y + 0x2A0), M.V(y + 0x260), 0x20, ref none); // 2026-12-16
                 bits = hit ? 1u : 0u;
                 Advance(0xFFFFFDFFFFFFFFFFUL, 41, bits);
                 count = 1;
@@ -161,7 +168,7 @@ public sealed partial class GameCamera
             {
                 if (count < 4 && Idx() == 1)
                 {
-                    if (Segment_281ED8(M.V(y + 0x2B0), M.V(y + 0x270), 0x20, out _)) bits |= 2;
+                    if (Segment_281ED8(M.V(y + 0x2B0), M.V(y + 0x270), 0x20, ref none)) bits |= 2; // 2026-12-16
                     count++;
                     Advance(0xFFFFFBFFFFFFFFFFUL, 42, bits >> 1);
                 }
@@ -170,20 +177,20 @@ public sealed partial class GameCamera
         }
         if (((M.I(y + 0xF4) >> 3) & 1) != 0)
         {
-            M.V(y + 0x280, Place(right, up, dir, nearTarget, new Vector4(a[2], 0f, 0f, 1f)));
-            M.V(y + 0x290, Place(right, up, dir, nearTarget, new Vector4(a[3], 0f, 0f, 1f)));
-            M.V(y + 0x2C0, Place(right, up, dir, nearEye, new Vector4(b[2], 0f, -0.42f, 1f)));
-            M.V(y + 0x2D0, Place(right, up, dir, nearEye, new Vector4(b[3], 0f, -0.42f, 1f)));
+            M.V(y + 0x280, Transform_18E4F0(atTarget, new Vector4(a[2], 0f, 0f, 1f))); // 2026-12-16
+            M.V(y + 0x290, Transform_18E4F0(atTarget, new Vector4(a[3], 0f, 0f, 1f))); // 2026-12-16
+            M.V(y + 0x2C0, Transform_18E4F0(atEye, new Vector4(b[2], 0f, -0.42f, 1f))); // 2026-12-16
+            M.V(y + 0x2D0, Transform_18E4F0(atEye, new Vector4(b[3], 0f, -0.42f, 1f))); // 2026-12-16
             if (count < 4 && (M.Q(y + 0x40) & 0x180000000000UL) == 0x100000000000UL)
             {
-                if (Segment_281ED8(M.V(y + 0x2C0), M.V(y + 0x280), 0x20, out _)) bits |= 4;
+                if (Segment_281ED8(M.V(y + 0x2C0), M.V(y + 0x280), 0x20, ref none)) bits |= 4; // 2026-12-16
                 count++;
                 Advance(0xFFFFFF7FFFFFFFFFUL, 39, bits >> 2);
             }
             else if ((M.Q(y + 0x40) & 0x8000000000UL) != 0) bits |= 4;
             if (count < 4 && (M.Q(y + 0x40) & 0x180000000000UL) == 0x180000000000UL)
             {
-                if (Segment_281ED8(M.V(y + 0x2D0), M.V(y + 0x290), 0x20, out _)) bits |= 8;
+                if (Segment_281ED8(M.V(y + 0x2D0), M.V(y + 0x290), 0x20, ref none)) bits |= 8; // 2026-12-16
                 ulong f = M.Q(y + 0x40) & 0xFFFFE7FFFFFFFFFFUL;
                 if (commit) f = (f & 0xFFFFFEFFFFFFFFFFUL) | ((ulong)(bits >> 3) << 40);
                 M.Q(y + 0x40, f);
@@ -209,16 +216,10 @@ public sealed partial class GameCamera
     }
 
     private static Vector4 Lerp3(in Vector4 a, in Vector4 b, float k) =>
-        new(a.X + (b.X - a.X) * k, a.Y + (b.Y - a.Y) * k, a.Z + (b.Z - a.Z) * k, 1f);
+        new(Ps2Add(a.X, Ps2Mul(Ps2Sub(b.X, a.X), k)), Ps2Add(a.Y, Ps2Mul(Ps2Sub(b.Y, a.Y), k)), Ps2Add(a.Z, Ps2Mul(Ps2Sub(b.Z, a.Z), k)), 1f); // 2026-12-16
 
-    private static Vector4 RotateRows(in Vector4 r, in Vector4 u, in Vector4 f, in Vector4 v) =>
-        new(r.X * v.X + u.X * v.Y + f.X * v.Z, r.Y * v.X + u.Y * v.Y + f.Y * v.Z, r.Z * v.X + u.Z * v.Y + f.Z * v.Z, v.W);
-
-    private static Vector4 Place(in Vector4 r, in Vector4 u, in Vector4 f, in Vector4 origin, in Vector4 v)
-    {
-        var p = RotateRows(r, u, f, v);
-        return new Vector4(p.X + origin.X, p.Y + origin.Y, p.Z + origin.Z, r.W * v.X + u.W * v.Y + f.W * v.Z + origin.W * v.W);
-    }
+    private static Matrix4x4 Rows(in Vector4 a, in Vector4 b, in Vector4 c, in Vector4 d) => // 2026-12-16
+        new(a.X, a.Y, a.Z, a.W, b.X, b.Y, b.Z, b.W, c.X, c.Y, c.Z, c.W, d.X, d.Y, d.Z, d.W);
 
     public bool CollideScenery_275B00(uint y, Vector4 eye, Vector4 target, out Vector4 result)
     {
@@ -227,26 +228,30 @@ public sealed partial class GameCamera
         if ((M.Q(y + 0x48) & 0x40) == 0)
         {
             var old = M.V(y + 0x20);
-            if (Segment_281ED8(old, eye, 0x20, out var h))
+            var h = default(Vector4); // 2026-12-16
+            if (Segment_281ED8(old, eye, 0x20, ref h)) // 2026-12-16
             {
-                var back = new Vector4(old.X - h.X, old.Y - h.Y, old.Z - h.Z, 1f);
+                var back = new Vector4(Ps2Sub(old.X, h.X), Ps2Sub(old.Y, h.Y), Ps2Sub(old.Z, h.Z), 1f); // 2026-12-16
                 float k = GameMath.InvLength_11C030(2.4999998e-09f, back);
-                pos = new Vector4(h.X + back.X * k * 0.01f, h.Y + back.Y * k * 0.01f, h.Z + back.Z * k * 0.01f, 1f);
+                pos = new Vector4(Ps2Add(h.X, Ps2Mul(Ps2Mul(back.X, k), 0.01f)), Ps2Add(h.Y, Ps2Mul(Ps2Mul(back.Y, k), 0.01f)), // 2026-12-16
+                    Ps2Add(h.Z, Ps2Mul(Ps2Mul(back.Z, k), 0.01f)), h.W); // 2026-12-16
             }
         }
-        result = new Vector4(pos.X, pos.Y, pos.Z, 1f);
+        result = pos; // 2026-12-16
         float r = M.F(y + 0x3C0);
         if (Collision is { } world)
         {
             if (!_eyeCaches.TryGetValue(y, out var cache)) _eyeCaches[y] = cache = new TriangleCache(0x20);
-            var min = new Vector3(pos.X - r - 0.1f, pos.Y - r - 0.1f, pos.Z - r - 0.1f);
-            var max = new Vector3(pos.X + r + 0.1f, pos.Y + r + 0.1f, pos.Z + r + 0.1f);
+            var min = new Vector3(Ps2Sub(pos.X, r), Ps2Sub(pos.Y, r), Ps2Sub(pos.Z, r)); // 2026-12-16
+            var max = new Vector3(Ps2Add(pos.X, r), Ps2Add(pos.Y, r), Ps2Add(pos.Z, r)); // 2026-12-16
+            CollisionWorld.GrowBox_1FF8F8(0.1f, ref min, ref max); // 2026-12-16
             cache.Refresh(world, min, max);
             foreach (var tri in cache.Triangles)
             {
                 if (!CollisionWorld.SphereTouchesTriangle_27F980(r, tri, P3(result), out var pushed)) continue; // 2026-12-07
                 hitAny = true;
-                result = new Vector4(result.X + (pushed.X - pos.X), result.Y + (pushed.Y - pos.Y), result.Z + (pushed.Z - pos.Z), 1f);
+                result = new Vector4(Ps2Add(result.X, Ps2Sub(pushed.X, pos.X)), Ps2Add(result.Y, Ps2Sub(pushed.Y, pos.Y)), // 2026-12-16
+                    Ps2Add(result.Z, Ps2Sub(pushed.Z, pos.Z)), result.W); // 2026-12-16
             }
         }
         else Missing("camera collision world");
@@ -259,13 +264,17 @@ public sealed partial class GameCamera
         else
         {
             ulong cleared = f40 & 0xFFFFFFBFFFFFFFFFUL;
-            float dOld = LenSq(eye - target), dNew = LenSq(result - target);
-            M.Q(y + 0x40, dOld - dNew < 5e-5f ? cleared | 0x200200000000UL : (f40 & 0xFFFFDFBFFFFFFFFFUL) | 0x200000000UL);
+            float dOld = DistSq(eye, target), dNew = DistSq(result, target); // 2026-12-16
+            M.Q(y + 0x40, Ps2Sub(dOld, dNew) < 5e-5f ? cleared | 0x200200000000UL : (f40 & 0xFFFFDFBFFFFFFFFFUL) | 0x200000000UL); // 2026-12-16
         }
         return hitAny;
     }
 
-    private static float LenSq(Vector4 v) => v.X * v.X + v.Y * v.Y + v.Z * v.Z;
+    private static float DistSq(in Vector4 a, in Vector4 b) // 2026-12-16
+    {
+        float x = Ps2Sub(a.X, b.X), y = Ps2Sub(a.Y, b.Y), z = Ps2Sub(a.Z, b.Z);
+        return Ps2Add(Ps2Add(Ps2Mul(x, x), Ps2Mul(y, y)), Ps2Mul(z, z));
+    }
 
     public bool CollideObjects_275728(uint y, Vector4 eye, Vector4 current, out Vector4 result)
     {

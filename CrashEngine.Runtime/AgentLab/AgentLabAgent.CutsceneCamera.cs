@@ -30,6 +30,7 @@ public sealed partial class AgentLabAgent
         switch (op)
         {
             case 594: cam.ToggleCutsceneCamera_111520(a); break;
+            case 592: cam.CameraSaveParams_1111D8(a); break; // 2026-12-16
             case 595: cam.CutsceneTargets_1118C8(this, a); break;
             case 591: cam.CutsceneShot_110360(a); break;
             case 626: // Amedo
@@ -38,8 +39,7 @@ public sealed partial class AgentLabAgent
             case 560:
             case 652: cam.CameraNode_1201B8(op, a); break; // Amedo
             case 559: // Amedo
-                uint flags = a.Count > 0 ? a[0] : 0u;
-                cam.SetCamera_10F1D0(flags, (flags & 1) != 0 ? RootController().AngleValue_209320(a.Count > 1 ? a[1] : 0u) : 0, a.Count > 2 ? BitConverter.UInt32BitsToSingle(a[2]) : 0f);
+                cam.SetCamera_10F1D0(a, word => RootController().AngleValue_209320(word)); // 2026-12-16
                 break;
         }
     }

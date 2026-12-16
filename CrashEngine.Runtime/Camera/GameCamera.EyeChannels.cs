@@ -1,5 +1,6 @@
 using System.Numerics;
 using CrashEngine.Core;
+using static CrashEngine.Core.GameMath;
 
 namespace CrashEngine.Runtime.Camera;
 
@@ -40,7 +41,8 @@ public sealed partial class GameCamera
         {
             ulong f48 = M.Q(y + 0x48);
             var target = M.V(M.U(y + 0x50) + 0x20);
-            float f = M.I(time + 8) * M.F(SecondsPerTick);
+            float spt = M.F(SecondsPerTick); // 2026-12-16
+            float f = Ps2Mul(CvtSW(M.I(time + 8)), spt); // 2026-12-16
             if ((f48 & 2) == 0) f = 1f;
             else
             {
@@ -55,8 +57,8 @@ public sealed partial class GameCamera
                         {
                             if ((f48 & 0x40) == 0)
                             {
-                                float durS = dur * M.F(SecondsPerTick);
-                                f = GameMath.Trunc(el * M.F(SecondsPerTick) / durS * M.F(TicksPerSecond)) * M.F(SecondsPerTick);
+                                float share = Ps2Div(Ps2Mul(CvtSW(el), spt), Ps2Mul(CvtSW(dur), spt)); // 2026-12-16
+                                f = Ps2Mul(CvtSW(Trunc(Ps2Mul(share, M.F(TicksPerSecond)))), spt); // 2026-12-16
                             }
                             else
                             {
@@ -64,12 +66,12 @@ public sealed partial class GameCamera
                                 M.Copy16(y + 0x1B0, y + 0x1A0);
                             }
                         }
-                        else f = f / ((dur - el) * M.F(SecondsPerTick));
+                        else f = Ps2Div(f, Ps2Mul(CvtSW(dur - el), spt)); // 2026-12-16
                     }
                     else if (mode == 2)
                     {
-                        f = el * M.F(SecondsPerTick) / (dur * M.F(SecondsPerTick));
-                        f = f * f * f;
+                        float share = Ps2Div(Ps2Mul(CvtSW(el), spt), Ps2Mul(CvtSW(dur), spt)); // 2026-12-16
+                        f = Ps2Mul(share, Ps2Mul(share, share)); // 2026-12-16
                     }
                 }
                 else
@@ -80,15 +82,15 @@ public sealed partial class GameCamera
             }
             f48 = M.Q(y + 0x48);
             Vector4 v;
-            if ((f48 & 0x800) == 0) v = new Vector4(target.X - M.F(y + 0x1A0), target.Y - M.F(y + 0x1A4), target.Z - M.F(y + 0x1A8), target.W);
+            if ((f48 & 0x800) == 0) v = new Vector4(Ps2Sub(target.X, M.F(y + 0x1A0)), Ps2Sub(target.Y, M.F(y + 0x1A4)), Ps2Sub(target.Z, M.F(y + 0x1A8)), target.W); // 2026-12-16
             else
             {
-                float px = (M.F(y + 0x1A0) - M.F(y + 0x1B0)) * f + M.F(y + 0x1B0);
-                float py = (M.F(y + 0x1A4) - M.F(y + 0x1B4)) * f + M.F(y + 0x1B4);
-                float pz = (M.F(y + 0x1A8) - M.F(y + 0x1B8)) * f + M.F(y + 0x1B8);
-                v = new Vector4(target.X - px, target.Y - py, target.Z - pz, target.W);
+                float px = Ps2Add(Ps2Mul(Ps2Sub(M.F(y + 0x1A0), M.F(y + 0x1B0)), f), M.F(y + 0x1B0)); // 2026-12-16
+                float py = Ps2Add(Ps2Mul(Ps2Sub(M.F(y + 0x1A4), M.F(y + 0x1B4)), f), M.F(y + 0x1B4)); // 2026-12-16
+                float pz = Ps2Add(Ps2Mul(Ps2Sub(M.F(y + 0x1A8), M.F(y + 0x1B8)), f), M.F(y + 0x1B8)); // 2026-12-16
+                v = new Vector4(Ps2Sub(target.X, px), Ps2Sub(target.Y, py), Ps2Sub(target.Z, pz), target.W); // 2026-12-16
             }
-            float d = MathF.Sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z);
+            float d = Ps2Sqrt(Ps2Add(Ps2Add(Ps2Mul(v.X, v.X), Ps2Mul(v.Y, v.Y)), Ps2Mul(v.Z, v.Z))); // 2026-12-16
             int yaw = GameMath.Yaw_18C830(v);
             var flat = GameMath.Rotate3_18E4B8(GameMath.RotY_18BBC0(-yaw), v);
             int pitch = GameMath.Pitch_18C898(flat);
@@ -112,27 +114,27 @@ public sealed partial class GameCamera
             {
                 if ((M.U(y + 0x54) & 8) != 0)
                 {
-                    M.I(y + 0x6C, GameMath.Trunc(Wrap(pitch - M.I(y + 0x68)) * f));
+                    M.I(y + 0x6C, Trunc(Ps2Mul(Wrap(pitch - M.I(y + 0x68)), f))); // 2026-12-16
                     ChannelClamp_270360(y + 0x54, pitch, pitch);
                     M.U(y + 0x54, M.U(y + 0x54) | 0x10);
                 }
                 if ((M.U(y + 0xF4) & 8) != 0)
                 {
-                    M.I(y + 0x10C, GameMath.Trunc(Wrap(yaw - M.I(y + 0x108)) * f));
+                    M.I(y + 0x10C, Trunc(Ps2Mul(Wrap(yaw - M.I(y + 0x108)), f))); // 2026-12-16
                     ChannelClamp_270360(y + 0xF4, yaw, yaw);
                     M.U(y + 0xF4, M.U(y + 0xF4) | 0x10);
                 }
                 changed = ((M.U(y + 0x54) >> 4) & 1) != 0 || ((M.U(y + 0xF4) >> 4) & 1) != 0;
                 if ((M.U(dist) & 8) != 0)
                 {
-                    float step = (d - M.F(y + 0x158)) * f;
-                    float next = M.F(y + 0x158) + step;
+                    float step = Ps2Mul(Ps2Sub(d, M.F(y + 0x158)), f); // 2026-12-16
+                    float next = Ps2Add(M.F(y + 0x158), step); // 2026-12-16
                     M.F(y + 0x15C, step);
                     uint fl = M.U(dist);
                     uint lo = next <= d ? 1u : 0u, hi = d <= next ? 1u : 0u;
                     M.U(dist, (fl & 0xFFFFFF9F) | (lo << 5) | (hi << 6));
-                    if (lo != 0) { if (d <= M.F(y + 0x158)) M.F(y + 0x15C, d - M.F(y + 0x158)); }
-                    else if (hi != 0 && M.F(y + 0x158) <= d) M.F(y + 0x15C, d - M.F(y + 0x158));
+                    if (lo != 0) { if (d <= M.F(y + 0x158)) M.F(y + 0x15C, Ps2Sub(d, M.F(y + 0x158))); } // 2026-12-16
+                    else if (hi != 0 && M.F(y + 0x158) <= d) M.F(y + 0x15C, Ps2Sub(d, M.F(y + 0x158))); // 2026-12-16
                     M.F(y + 0x154, 0.5f);
                     M.U(dist, M.U(dist) | 0x10);
                 }
@@ -147,21 +149,19 @@ public sealed partial class GameCamera
     {
         uint x = M.U(y + 0x50);
         bool valid = true;
-        Vector4 fwd;
-        if (x == 0) fwd = GameMath.Rotate3_18E4B8(Matrix4x4.Identity, new Vector4(0f, 0f, 1f, 1f));
-        else if (M.B(x + 0x60) == 0)
-            fwd = GameMath.Rotate3_18E4B8(GameMath.QuatToMatrix_18E620(ToQ(M.V(x + 0x10))), new Vector4(0f, 0f, 1f, 1f));
+        Matrix4x4 m; // 2026-12-16
+        if (x == 0) m = Matrix4x4.Identity; // 2026-12-16
+        else if (M.B(x + 0x60) == 0) m = QuatToMatrix_18E620(ToQ(M.V(x + 0x10))); // 2026-12-16
         else
         {
             var vel = M.V(x + 0x50);
             vel.Y = 0f;
-            valid = 2.4999998e-09f < GameMath.LengthSq3(vel);
-            var between = GameMath.MatrixBetween_185480(new Vector4(0f, 0f, 1f, 1f), vel); // Amedo
-            fwd = new Vector4(between.M31, between.M32, between.M33, between.M34);
+            valid = 2.4999998e-09f < LengthSquared_18AE00(new Vector3(vel.X, vel.Y, vel.Z)); // 2026-12-16
+            m = MatrixBetween_185480(new Vector4(0f, 0f, 1f, 1f), vel); // 2026-12-16
         }
         if (valid)
         {
-            int yaw = GameMath.Yaw_18C830(fwd);
+            int yaw = Yaw_18C830(new Vector4(m.M31, m.M32, m.M33, m.M34)); // 2026-12-16
             M.I(y + 0x2E8, yaw);
             return yaw;
         }

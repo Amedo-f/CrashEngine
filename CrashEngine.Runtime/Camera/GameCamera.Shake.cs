@@ -1,5 +1,6 @@
 using System.Numerics;
 using CrashEngine.Core;
+using static CrashEngine.Core.GameMath;
 
 namespace CrashEngine.Runtime.Camera;
 
@@ -24,7 +25,7 @@ public sealed partial class GameCamera
         M.F(s + 0x84, 1f);
     }
 
-    public void ShakeTarget_177A90(uint cameraObj)
+    public void ShakeTarget(uint cameraObj) // 2026-12-16
     {
         if (Handle(ShakeHandle) == cameraObj) return;
         M.U(ShakeHandle, cameraObj == 0 ? 0u : HandleOf(cameraObj));
@@ -36,10 +37,11 @@ public sealed partial class GameCamera
         StorePlace(node); // Amedo 2026-12-07
     }
 
-    public void NodeSetMatrix_18AF40(uint node, Matrix4x4 m)
+    public uint NodeSetMatrix_18AF40(uint node, Matrix4x4 m) // 2026-12-16
     {
-        LoadPlace(node).SetPlaceMatrix_18AF40(m); // 2026-12-07
+        uint moved = LoadPlace(node).SetPlaceMatrix_18AF40(m); // 2026-12-16
         StorePlace(node); // Amedo 2026-12-07
+        return moved; // 2026-12-16
     }
 
     public void ShakeUpdate_26FB40(uint s)
@@ -52,24 +54,24 @@ public sealed partial class GameCamera
         M.M(s + 0x40, GameMath.RigidInverse_18E808(M.M(node)));
         var p = M.V(s);
         var add = M.V(s + 0x20);
-        p = new Vector4(p.X + add.X, p.Y + add.Y, p.Z + add.Z, p.W);
+        p = new Vector4(Ps2Add(p.X, add.X), Ps2Add(p.Y, add.Y), Ps2Add(p.Z, add.Z), p.W); // 2026-12-16
         M.V(s, p);
         Zero4(s + 0x20);
         var prev = M.V(s + 0x10);
-        float nx = p.X + (p.X - prev.X), ny = p.Y + (p.Y - prev.Y), nz = p.Z + (p.Z - prev.Z);
+        float nx = Ps2Add(p.X, Ps2Sub(p.X, prev.X)), ny = Ps2Add(p.Y, Ps2Sub(p.Y, prev.Y)), nz = Ps2Add(p.Z, Ps2Sub(p.Z, prev.Z)); // 2026-12-16
         M.V(s + 0x10, p);
         float k = M.F(s + 0x88);
-        nx -= nx * k;
-        ny -= ny * k;
-        nz -= nz * k;
-        float len = MathF.Sqrt(nx * nx + ny * ny + nz * nz);
+        nx = Ps2Sub(nx, Ps2Mul(nx, k)); // 2026-12-16
+        ny = Ps2Sub(ny, Ps2Mul(ny, k)); // 2026-12-16
+        nz = Ps2Sub(nz, Ps2Mul(nz, k)); // 2026-12-16
+        float len = Ps2Sqrt(Ps2Add(Ps2Add(Ps2Mul(nx, nx), Ps2Mul(ny, ny)), Ps2Mul(nz, nz))); // 2026-12-16
         float max = M.F(s + 0x80);
         if (max < len)
         {
-            float r = max / len;
-            nz *= r;
-            nx *= r;
-            ny *= r;
+            float r = Ps2Div(max, len); // 2026-12-16
+            nz = Ps2Mul(nz, r); // 2026-12-16
+            nx = Ps2Mul(nx, r); // 2026-12-16
+            ny = Ps2Mul(ny, r); // 2026-12-16
         }
         M.F(s, nx);
         M.F(s + 4, ny);
@@ -81,22 +83,24 @@ public sealed partial class GameCamera
         uint node = M.U(Handle(s + 0x30) + 8);
         NodeSyncPosition(node);
         var e = M.V(node + 0x40);
-        return GameMath.Rotate3_18E4B8(M.M(s + 0x40), new Vector4(e.X - source.X, e.Y - source.Y, e.Z - source.Z, e.W));
+        return GameMath.Rotate3_18E4B8(M.M(s + 0x40), new Vector4(Ps2Sub(e.X, source.X), Ps2Sub(e.Y, source.Y), Ps2Sub(e.Z, source.Z), e.W)); // 2026-12-16
     }
+
+    private static float LenSqPs2(in Vector4 v) => LengthSquared_18AE00(new Vector3(v.X, v.Y, v.Z)); // 2026-12-16
 
     public void Impulse_26F5E8(float strength, float falloff, uint s, Vector4 source)
     {
         if (Handle(s + 0x30) == 0) return;
         var v = ShakeLocal(s, source);
-        if (0.0001f < falloff) strength /= GameMath.LengthSq3(v) * falloff + 1f;
+        if (0.0001f < falloff) strength = Ps2Div(strength, Ps2Add(Ps2Mul(LenSqPs2(v), falloff), 1f)); // 2026-12-16
         float inv = GameMath.InvLength_11C030(ShakeEps, v);
-        v = new Vector4(v.X * inv, v.Y * inv, v.Z * inv, v.W);
+        v = new Vector4(Ps2Mul(v.X, inv), Ps2Mul(v.Y, inv), Ps2Mul(v.Z, inv), v.W); // 2026-12-16
         var jittered = Rng.JitterVector_23C848(new Vector3(v.X, v.Y, v.Z), 0.2f, 1f, 1f, 1f);
         v = new Vector4(jittered, v.W);
-        float ix = v.X * strength, iy = v.Y * strength, iz = v.Z * strength;
-        M.F(s + 0x20, M.F(s + 0x20) + ix);
-        M.F(s + 0x24, M.F(s + 0x24) + iy);
-        M.F(s + 0x28, M.F(s + 0x28) + iz);
+        float ix = Ps2Mul(v.X, strength), iy = Ps2Mul(v.Y, strength), iz = Ps2Mul(v.Z, strength); // 2026-12-16
+        M.F(s + 0x20, Ps2Add(M.F(s + 0x20), ix)); // 2026-12-16
+        M.F(s + 0x24, Ps2Add(M.F(s + 0x24), iy)); // 2026-12-16
+        M.F(s + 0x28, Ps2Add(M.F(s + 0x28), iz)); // 2026-12-16
         Rumble_27B4F0(strength);
     }
 
@@ -107,8 +111,8 @@ public sealed partial class GameCamera
         float ox, oy, oz, peak;
         if (0.0001f < falloff)
         {
-            float k = 1f / (GameMath.LengthSq3(v) * falloff + 1f);
-            float kz = az * k, kx = ax * k, ky = ay * k;
+            float k = Ps2Div(1f, Ps2Add(Ps2Mul(LenSqPs2(v), falloff), 1f)); // 2026-12-16
+            float kz = Ps2Mul(az, k), kx = Ps2Mul(ax, k), ky = Ps2Mul(ay, k); // 2026-12-16
             ox = 0f < v.X ? kx : -kx;
             oy = 0f < v.Y ? ky : -ky;
             oz = 0f < v.Z ? kz : -kz;
@@ -119,33 +123,37 @@ public sealed partial class GameCamera
         else
         {
             float inv = GameMath.InvLength_11C030(ShakeEps, v);
-            ox = v.X * inv * ax;
-            oy = v.Y * inv * ay;
-            oz = v.Z * inv * az;
+            ox = Ps2Mul(Ps2Mul(v.X, inv), ax); // 2026-12-16
+            oy = Ps2Mul(Ps2Mul(v.Y, inv), ay); // 2026-12-16
+            oz = Ps2Mul(Ps2Mul(v.Z, inv), az); // 2026-12-16
             peak = ax;
             if (peak < ay) peak = ay;
             if (peak < az) peak = az;
         }
-        M.F(s + 0x20, M.F(s + 0x20) + ox);
-        M.F(s + 0x24, M.F(s + 0x24) + oy);
-        M.F(s + 0x28, M.F(s + 0x28) + oz);
+        M.F(s + 0x20, Ps2Add(M.F(s + 0x20), ox)); // 2026-12-16
+        M.F(s + 0x24, Ps2Add(M.F(s + 0x24), oy)); // 2026-12-16
+        M.F(s + 0x28, Ps2Add(M.F(s + 0x28), oz)); // 2026-12-16
         Rumble_27B4F0(peak);
     }
 
     public void Rumble_27B4F0(float strength)
     {
-        int level = GameMath.Trunc(strength * 1024f);
+        int level = Trunc(Ps2Mul(strength, 1024f)); // 2026-12-16
         if (!(level < 0x100)) level = 0xFF;
         if (!(0x13 < level)) level = 0x14;
-        RumbleSet_2B36D0(0x21u | ((uint)(level & 0xFF) << 7), 0.4f);
+        SetRumble(0x21u | ((uint)(level & 0xFF) << 7), BitConverter.SingleToUInt32Bits(0.4f)); // 2026-12-16
     }
 
-    public void RumbleSet_2B36D0(uint word, float seconds)
+    // 2026-12-16
+    public void RumbleSet_2B36D0(uint request) => SetRumble(M.U(request), M.U(request + 4));
+
+    private void SetRumble(uint word, uint seconds) // 2026-12-16
     {
         if (!M.IsMapped(RumbleTable)) M.Map(RumbleTable, 0x100, "pad rumble table");
         uint e = RumbleTable + ((word & 0x1F) - 1) * 8;
-        M.U(e, word | 0x20);
-        M.F(e + 4, seconds);
-        Rumble?.Invoke(word | 0x20, seconds);
+        M.U(e, word);
+        M.U(e + 4, seconds);
+        M.U(e, M.U(e) | 0x20);
+        Rumble?.Invoke(M.U(e), BitConverter.UInt32BitsToSingle(seconds));
     }
 }

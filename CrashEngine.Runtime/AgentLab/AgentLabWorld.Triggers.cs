@@ -10,8 +10,8 @@ public interface ICameraZones
 {
     void LoadZonesOf_26DF60(WorldChunk chunk, BaseTwinSection cameras, BaseTwinSection? instances, long order);
     void DropZonesOf(WorldChunk? chunk);
-    void TakeChosenCamera_15E9D8();
-    void OfferCamera(ZoneCell zone);
+    void TakeChosenCamera_15E9D8(AgentLabAgent character); // 2026-12-16
+    void OfferCamera(AgentLabAgent character, ZoneCell zone); // 2026-12-16
 }
 
 // Amedo 2026-09-28
@@ -91,7 +91,15 @@ public sealed partial class AgentLabWorld
                     CellsSort_1EB020(trigger.Cell, CellsOf_160(chunk));
                 }
             if (layout?.GetItem<BaseTwinSection>((uint)Constants.LAYOUT_CAMERAS_SECTION) is { } cameras) // 2026-12-15
+            {
                 _cameraZones?.LoadZonesOf_26DF60(chunk, cameras, instances, LayoutOrder(seq, lid, Constants.LAYOUT_CAMERAS_SECTION, 0));
+                for (int i = 0; i < cameras.GetItemsAmount(); i++) // 2026-12-16
+                    if (cameras.GetItem(i) is PS2AnyCamera cam && (LayoutTrigger.BaseFlags_1F5898(cam.CamTrigger.Header, (uint)cam.CamTrigger.ObjectActivatorMask) & LayoutTrigger.CharacterFlag) == 0)
+                        Triggers.Add(new LayoutTrigger(this, cam, instances ?? NoInstances, lid - Constants.LEVEL_LAYOUT_1_SECTION)
+                        {
+                            Index = _nextTriggerIndex++, Chunk = chunk, Order = LayoutOrder(seq, lid, Constants.LAYOUT_CAMERAS_SECTION, i),
+                        });
+            }
         }
     }
 
@@ -191,10 +199,10 @@ public sealed partial class AgentLabWorld
     {
         var e = new CrashEngine.Core.Entity(t.Name);
         e.Transform.LocalMatrix = t.Matrix;
-        var p = t.Source.Trigger.Position;
+        var p = t.Data.Position; // 2026-12-16
         var data = e.Add(new CrashEngine.Importer.InstanceData { ObjectId = 0xFFFF, Source = new PS2AnyInstance { Position = new(p.X, p.Y, p.Z, 1f) } });
         var agent = e.Add(new AgentLabAgent(this, data, null, null) { Chunk = t.Chunk ?? RootChunk });
-        var r = t.Source.Trigger.Rotation;
+        var r = t.Data.Rotation; // 2026-12-16
         agent.MakePlace_25D828(new System.Numerics.Vector4(p.X, p.Y, p.Z, p.W), new System.Numerics.Vector4(r.X, r.Y, r.Z, r.W)); // 2026-12-07
         return agent;
     }
@@ -230,11 +238,12 @@ public sealed partial class AgentLabWorld
     // 2026-12-15
     internal void CheckTriggers_131320(AgentLabAgent agent, Character.CharacterController c)
     {
+        if (!agent.ControlsNode_17B130) return; // 2026-12-16
         if (c.InstanceInt_2619D8?.Invoke(0) == 4 && (int)(Progression >> 8 & 0xF) != 4) return;
         if (!_triggersLoaded) LoadTriggers(); // Amedo
         if (agent.Destroyed) return; // Amedo 2026-12-04
         GatherTriggerInstances_1F4540(agent, c);
-        _cameraZones?.TakeChosenCamera_15E9D8();
+        _cameraZones?.TakeChosenCamera_15E9D8(agent); // 2026-12-16
         var held = c.Triggers_110;
         int i = 0, j = 0;
         while (i < held.Count && j < _touching.Count)
@@ -281,7 +290,7 @@ public sealed partial class AgentLabWorld
     private void TellTrigger_131218(AgentLabAgent character, InstanceCell cell, bool inside)
     {
         if (cell is TriggerCell tc) CharacterInTrigger(tc.Trigger, character, inside);
-        else if (cell is ZoneCell zc && inside) _cameraZones?.OfferCamera(zc);
+        else if (cell is ZoneCell zc && inside) _cameraZones?.OfferCamera(character, zc); // 2026-12-16
     }
 
     private void CharacterInTrigger(LayoutTrigger t, AgentLabAgent character, bool inside)

@@ -12,6 +12,7 @@ public sealed partial class GameCamera
 
     public uint Alloc(int size, string name)
     {
+        if (Alloc_181560 is { } heap) return heap(size); // Amedo 2026-12-16
         uint a = _heap;
         M.Map(a, size, name);
         _heap += (uint)((size + 0x3F) & ~0xF) + 0x40;
@@ -34,14 +35,61 @@ public sealed partial class GameCamera
         return h;
     }
 
-    // 2026-12-04
+    // 2026-12-16
     public void RemoveReference_11C118(uint slot)
     {
         uint h = M.U(slot);
         if (h == 0) return;
         uint w = M.U(h + 4);
-        M.U(h + 4, (w & 0xFF000000) | (((w & 0xFFFFFF) - 1) & 0xFFFFFF));
+        w = (w & 0xFF000000) | (((w & 0xFFFFFF) - 1) & 0xFFFFFF);
+        M.U(h + 4, w);
+        if ((w & 0xFFFFFF) == 0 && (w & 0x1000000) != 0)
+        {
+            uint owned = M.U(h);
+            if (owned != 0) DestroyOwned(owned);
+            M.U(h, 0);
+        }
+        if ((M.U(h + 4) & 0xFFFFFF) != 0) return;
+        uint at = M.U(slot);
+        uint obj = M.U(at);
+        if (obj == 0)
+        {
+            if (at != 0)
+            {
+                if ((M.U(at + 4) & 0x1000000) != 0) M.U(at, 0);
+                FreeHandle(at);
+            }
+            M.U(slot, 0);
+            return;
+        }
+        uint own = M.U(obj + 0xB0);
+        if (own != 0)
+        {
+            if ((M.U(own + 4) & 0x1000000) != 0)
+            {
+                uint owned = M.U(own);
+                if (owned != 0) DestroyOwned(owned);
+                M.U(own, 0);
+            }
+            FreeHandle(own);
+            M.U(obj + 0xB0, 0);
+        }
+        M.U(slot, 0);
     }
+
+    private void DestroyOwned(uint obj) // Amedo 2026-12-16
+    {
+        if (DestroyObject_A4 is null) Missing("vtable +0xA4 (destroy 3) of an owned object");
+        else DestroyObject_A4(obj, 3);
+    }
+
+    private void FreeHandle(uint h) => FreeHandle_181590?.Invoke(h); // Amedo 2026-12-16
+    public Action<uint, int>? DestroyObject_A4 { get; set; } // Amedo 2026-12-16
+    public Action<uint>? FreeHandle_181590 { get; set; } // Amedo 2026-12-16
+    public Func<int, uint>? Alloc_181560 { get; set; } // Amedo 2026-12-16
+    public Action<uint, uint>? MoveToChunk_1ED188 { get; set; } // Amedo 2026-12-16
+    public Func<uint, uint, int, uint>? ConstructCollisionCache_2926D0 { get; set; } // Amedo 2026-12-16
+    public Action<uint, int>? DestroyCollisionCache_292718 { get; set; } // Amedo 2026-12-16
 
     // 2026-12-04
     public void DestroyInstance_197328(uint obj)
@@ -92,13 +140,19 @@ public sealed partial class GameCamera
         M.I(d + 0x6F0, GameMath.FromValue_11BFA0(0f, 0));
         M.U(d + 0x50, 0);
         M.Q(d + 0x50, (M.Q(d + 0x50) & ~3UL) | 4);
+        FollowLink_15E1B0(d); // 2026-12-16
+        for (uint k = 0; k < 5; k++) M.U(d + 0x60 + k * 4, 0);
+        for (uint k = 0; k < 3; k++) M.U(d + 0x54 + k * 4, 0);
+        ResetDefaults_142668(d, true);
+    }
+
+    // 2026-12-16
+    public void FollowLink_15E1B0(uint d)
+    {
         M.U(d + 0x10, d + 0xE0);
         M.U(d + 0xC, d + 0xB0);
         M.U(d + 0x14, d + 0x2F0);
         M.U(d + 8, d + 0x80);
-        for (uint k = 0; k < 5; k++) M.U(d + 0x60 + k * 4, 0);
-        for (uint k = 0; k < 3; k++) M.U(d + 0x54 + k * 4, 0);
-        ResetDefaults_142668(d, true);
     }
 
     public void FilterCtor_27D610(uint f)
@@ -150,7 +204,7 @@ public sealed partial class GameCamera
         M.U(x + 0x78, 0);
         M.U(x + 0x7C, 0);
         M.F(x + 0x90, 0.5f);
-        for (uint k = 0; k < 12; k += 4) M.F(x + 0xA0 + k, (M.F(x + 0xA0 + k) + M.F(x + 0x100 + k)) * 0.5f);
+        for (uint k = 0; k < 12; k += 4) M.F(x + 0xA0 + k, GameMath.Ps2Mul(GameMath.Ps2Add(M.F(x + 0xA0 + k), M.F(x + 0x100 + k)), 0.5f)); // 2026-12-16
         uint inst = Handle(x + 0x74);
         if (inst == 0)
         {
@@ -179,9 +233,9 @@ public sealed partial class GameCamera
                 off = GameMath.RotateByQuat_186D98(ref rotation, M.V(x + 0xA0), false); // 2026-12-06
                 M.V(x + 0x10, ToV(rotation)); // 2026-12-06
             }
-            M.F(x + 0xB0, M.F(x + 0xB0) + off.X);
-            M.F(x + 0xB4, M.F(x + 0xB4) + off.Y);
-            M.F(x + 0xB8, M.F(x + 0xB8) + off.Z);
+            M.F(x + 0xB0, GameMath.Ps2Add(M.F(x + 0xB0), off.X)); // 2026-12-16
+            M.F(x + 0xB4, GameMath.Ps2Add(M.F(x + 0xB4), off.Y)); // 2026-12-16
+            M.F(x + 0xB8, GameMath.Ps2Add(M.F(x + 0xB8), off.Z)); // 2026-12-16
         }
         M.U(x + 0x170, 0);
         M.U(x + 0x88, M.U(x + 0x8C));
@@ -216,7 +270,7 @@ public sealed partial class GameCamera
         int range = M.I(c + 0x38) - M.I(c + 0x34);
         M.I(c + 0x2C, M.I(c + 0x24));
         M.I(c + 0x18, 0);
-        float ratio = range != 0 ? (M.I(c + 0xC) - M.I(c + 0x34)) / (float)range : 0.5f;
+        float ratio = range != 0 ? GameMath.Ps2Div(GameMath.CvtSW(M.I(c + 0xC) - M.I(c + 0x34)), GameMath.CvtSW(range)) : 0.5f; // 2026-12-16
         M.F(c + 0x10, ratio);
         M.I(c + 0x20, 0);
         uint fl = M.U(c);
@@ -228,10 +282,10 @@ public sealed partial class GameCamera
 
     public void DistanceChannelReset_27BA58(uint c)
     {
-        float range = M.F(c + 0x38) - M.F(c + 0x34);
+        float range = GameMath.Ps2Sub(M.F(c + 0x38), M.F(c + 0x34)); // 2026-12-16
         M.I(c + 0x18, 0);
         M.U(c + 0x14, M.U(c + 0xC));
-        if (5e-5f < MathF.Abs(range)) M.F(c + 0x10, (M.F(c + 0xC) - M.F(c + 0x34)) / range);
+        if (5e-5f < MathF.Abs(range)) M.F(c + 0x10, GameMath.Ps2Div(GameMath.Ps2Sub(M.F(c + 0xC), M.F(c + 0x34)), range)); // 2026-12-16
         else M.U(c + 0x10, 0x7149F2CA);
         M.U(c + 0x2C, M.U(c + 0x24));
         M.U(c, M.U(c) & 1);
@@ -291,7 +345,7 @@ public sealed partial class GameCamera
     {
         M.F(y + 0x17C, dist);
         M.F(y + 0x178, dist);
-        M.F(y + 0x150, (dist + dist) * 0.5f);
+        M.F(y + 0x150, GameMath.Ps2Mul(GameMath.Ps2Add(dist, dist), 0.5f)); // 2026-12-16
         M.I(y + 0x60, pitch);
         EyeInit_273218(y);
     }
@@ -307,11 +361,11 @@ public sealed partial class GameCamera
         M.I(y + 0x100, DefaultYaw_2711B8(y));
         ChannelReset_270770(y + 0xF4);
         Zero4(y + 0x1A0);
-        if (tied != 0) M.F(y + 0x150, M.F(y + 0x17C) * M.F(y + 0x64) + M.F(y + 0x178) * (1f - M.F(y + 0x64)));
-        float range = M.F(y + 0x17C) - M.F(y + 0x178);
+        if (tied != 0) M.F(y + 0x150, GameMath.Ps2Add(GameMath.Ps2Mul(M.F(y + 0x17C), M.F(y + 0x64)), GameMath.Ps2Mul(M.F(y + 0x178), GameMath.Ps2Sub(1f, M.F(y + 0x64))))); // 2026-12-16
+        float range = GameMath.Ps2Sub(M.F(y + 0x17C), M.F(y + 0x178)); // 2026-12-16
         M.F(y + 0x15C, 0f);
         M.F(y + 0x158, M.F(y + 0x150));
-        if (5e-5f < MathF.Abs(range)) M.F(y + 0x154, (M.F(y + 0x150) - M.F(y + 0x178)) / range);
+        if (5e-5f < MathF.Abs(range)) M.F(y + 0x154, GameMath.Ps2Div(GameMath.Ps2Sub(M.F(y + 0x150), M.F(y + 0x178)), range)); // 2026-12-16
         else M.U(y + 0x154, 0x7149F2CA);
         M.U(y + 0x144, M.U(y + 0x144) & 1);
         M.U(y + 0x170, M.U(y + 0x168));
@@ -326,7 +380,7 @@ public sealed partial class GameCamera
         M.Q(y + 0x40, (M.Q(y + 0x40) & 0xFFFF9FFBFFFFFEFDUL) | (((old >> 46) & 1) << 46) | (tied << 1) | (((old >> 8) & 1) << 8));
         uint xs = M.U(y + 0x50);
         var target = xs == 0 ? new Vector4(0f, 0f, 0f, 1f) : M.V(xs + 0x20);
-        var eye = EyeFromAngles_2712D0(y, target, false);
+        var eye = EyeFromAngles_2712D0(y, target, 0, false); // 2026-12-16
         if (xs == 0) Zero4(y + 0x20);
         else M.V(y + 0x20, eye);
         M.U(y + 4, M.U(y + 0xB8));
@@ -349,7 +403,7 @@ public sealed partial class GameCamera
         M.U(y + 0x3F0, 0);
         if (xs == 0) return;
         var above = M.V(xs + 0x40);
-        above.Y += 1f;
+        above.Y = GameMath.Ps2Add(above.Y, 1f); // 2026-12-16
         if (Obstructed_276780(y, M.V(y + 0x20), above) && Obstruction_2760B8(y, M.V(y + 0x20), above, out var moved, false))
         {
             M.V(y + 0x20, moved);
@@ -360,8 +414,8 @@ public sealed partial class GameCamera
     public void EyeSnapToEye_273640(uint y)
     {
         uint xs = M.U(y + 0x50);
-        var v = new Vector4(M.F(xs + 0x20) - M.F(y + 0x20), M.F(xs + 0x24) - M.F(y + 0x24), M.F(xs + 0x28) - M.F(y + 0x28), 1f);
-        M.F(y + 0x158, MathF.Sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z));
+        var v = new Vector4(GameMath.Ps2Sub(M.F(xs + 0x20), M.F(y + 0x20)), GameMath.Ps2Sub(M.F(xs + 0x24), M.F(y + 0x24)), GameMath.Ps2Sub(M.F(xs + 0x28), M.F(y + 0x28)), 1f); // 2026-12-16
+        M.F(y + 0x158, GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(new Vector3(v.X, v.Y, v.Z)))); // 2026-12-16
         int yaw = GameMath.Yaw_18C830(v);
         var flat = GameMath.Rotate3_18E4B8(GameMath.RotY_18BBC0(-yaw), v);
         M.I(y + 0x68, GameMath.Wrap16(GameMath.Pitch_18C898(flat)));
@@ -370,7 +424,7 @@ public sealed partial class GameCamera
         M.I(y + 0x10C, GameMath.FromValue_11BFA0(0f, 0));
         M.F(y + 0x15C, 0f);
         var target = M.V(xs + 0x20);
-        M.V(y + 0x20, EyeFromAngles_2712D0(y, target, true));
+        EyeFromAngles_2712D0(y, target, y + 0x20, true); // 2026-12-16
         EyeFinish_2714A8(y, target, M.V(y + 0x20), false);
     }
 
@@ -378,7 +432,12 @@ public sealed partial class GameCamera
     {
         M.U(y + 0x50, x);
         M.U(y + 0x4C, cameraObj);
+        uint old = M.U(y + 0x380); // 2026-12-16
+        if (old != 0) DestroyCollisionCache_292718?.Invoke(old, 3); // 2026-12-16
+        M.U(y + 0x380, 0); // 2026-12-16
         _eyeCaches.Remove(y);
+        uint block = ConstructCollisionCache_2926D0 is null && old != 0 ? old : Alloc(0x50, "eye collision cache"); // Amedo 2026-12-16
+        M.U(y + 0x380, ConstructCollisionCache_2926D0?.Invoke(block, cameraObj, 0x20) ?? block); // 2026-12-16
         EyeInit_273218(y);
     }
 
@@ -395,7 +454,7 @@ public sealed partial class GameCamera
         uint y = M.U(d + 0x14);
         if (y == 0) return;
         if (M.U(y + 0x34) == VtCutEyeRig) CutEyeInit_277FE8(y); // Amedo 2026-09-29
-        else EyeAttach_27BC98(y, cameraObj, x);
+        else if (M.U(y + 0x34) != VtFreeEyeRig) EyeAttach_27BC98(y, cameraObj, x); // 2026-12-16
         uint fb = M.U(d + 0xC);
         if (fb != 0) FilterSnap_27D6F8(fb, y + 0x20);
     }
@@ -404,7 +463,7 @@ public sealed partial class GameCamera
     public void DirectorActivateVirtual(uint d, uint cameraObj)
     {
         uint vt = M.U(d + 0x30);
-        if (vt == VtPlayerDirector || vt == VtCutDirector) DirectorActivate_26EAD8(d, cameraObj);
+        if (vt == VtPlayerDirector || vt == VtCutDirector || vt == VtFreeDirector) DirectorActivate_26EAD8(d, cameraObj); // 2026-12-16
         else Missing($"director vt+0x14 for vtable 0x{vt:X}");
     }
 
@@ -471,7 +530,7 @@ public sealed partial class GameCamera
         return obj;
     }
 
-    public void ControllerInit_15E6A0(uint p, uint cameraObj, uint owner, uint c)
+    public void ControllerInit_15E6A0(uint p, uint cameraObj, uint owner) // 2026-12-16
     {
         uint c9 = CameraComponent(cameraObj);
         ulong old = M.Q(p);
@@ -481,16 +540,43 @@ public sealed partial class GameCamera
         M.U(p + 4, 0);
         M.U(p + 0xC, 0);
         M.U(p + 0x10, 0);
-        DirectorInit_141F68(p + 0x20, owner, c);
+        uint chunk = M.U(owner + 0xA0); // 2026-12-16
+        if (chunk != 0) // 2026-12-16
+        {
+            if (MoveToChunk_1ED188 is null) Missing("MoveToChunk 0x1ED188 (the camera object into its owner's chunk)");
+            else MoveToChunk_1ED188(chunk, cameraObj);
+        }
+        DirectorInit_141F68(p + 0x20, owner); // 2026-12-16
         M.U(p + 0x720, SetDirector_27B888(c9, p + 0x20, true));
     }
 
-    public void DirectorInit_141F68(uint d, uint owner, uint c)
+    // 2026-12-16
+    public void SetTarget_1433F8(uint d, uint obj)
+    {
+        uint x = d + 0xE0;
+        M.B(x + 0x61, 0);
+        M.Q(x + 0x70, ((M.Q(x + 0x70) & ~0x20UL) | 0x20 | 0x2000) & 0xFFFFFFFFFFFF7FFFUL);
+        if (Handle(d + 0x154) != obj)
+        {
+            RemoveReference_11C118(d + 0x154);
+            M.U(d + 0x154, obj == 0 ? 0u : HandleOf(obj));
+        }
+        uint y = d + 0x2F0;
+        M.Q(y + 0x48, (M.Q(y + 0x48) | 0x40) & ~0x80UL);
+        M.Q(y + 0x40, (M.Q(y + 0x40) & ~0x2000UL) | 0x2000);
+        M.B(y + 0x30, 0);
+    }
+
+    public void DirectorInit_141F68(uint d, uint owner) // 2026-12-16
     {
         M.F(d + 0xA4, 6f);
         M.Q(d + 0x80, (M.Q(d + 0x80) & 0xFFFFFF0FFFFFFFFFUL) | 0x3000000000UL);
         uint have = Handle(d + 0x154);
-        if (have != owner) M.U(d + 0x154, owner == 0 ? 0u : HandleOf(owner));
+        if (have != owner)
+        {
+            RemoveReference_11C118(d + 0x154); // 2026-12-16
+            M.U(d + 0x154, owner == 0 ? 0u : HandleOf(owner));
+        }
         M.Copy16(d + 0x1D0, 0x30B7B0);
         M.F(d + 0xD4, 6f);
         M.F(d + 0x4E8, 1f);
@@ -520,7 +606,7 @@ public sealed partial class GameCamera
         M.U(d + 0x4BC, M.U(0x30A1C8));
         M.Q(d + 0x330, (M.Q(d + 0x330) & ~2UL) | 2);
         float tps = M.F(TicksPerSecond);
-        int tenth = GameMath.Trunc(tps * 0.1f);
+        int tenth = GameMath.Trunc(GameMath.Ps2Mul(tps, 0.1f)); // 2026-12-16
         M.U(d + 0x36C, M.U(0x30A1D8));
         M.U(d + 0x37C, M.U(0x30A1F0));
         M.U(d + 0x378, M.U(0x30A1E8));
@@ -536,7 +622,7 @@ public sealed partial class GameCamera
         M.F(d + 0x45C, 10f);
         M.U(d + 0x3B0, 0);
         M.U(d + 0x3B8, M.U(0x30A200));
-        PlayerMode_1428B0(d, c);
+        PlayerMode_1428B0(d, CharacterAgentOf_13FD78(owner)); // 2026-12-16
     }
 
     public void PlayerBind_1422F0(uint d, uint c)
@@ -560,24 +646,47 @@ public sealed partial class GameCamera
         M.Q(p + 0x350, (M.Q(p + 0x350) & 0xFFFFBFFFFFFFFFFFUL) | (((M.Q(p) >> 1) & 1) << 46));
     }
 
-    public uint PlayerComponentInit_17B310(uint comp, uint owner, uint c)
+    // 2026-12-16
+    public uint PlayerComponentInit_17B310(uint comp, uint owner)
     {
-        uint cam = CameraObject_259488();
-        uint have = Handle(comp + 0x20);
-        if (have != cam) M.U(comp + 0x20, HandleOf(cam));
-        M.B(cam + 0x153, 0);
-        ControllerInit_15E6A0(comp + 0x30, cam, owner, c);
-        ControllerBind_15E7C8(comp + 0x30, c);
+        uint chunk = Handle(M.U(comp + 0x1C) + 0x14);
+        SetContextIfNone_191E18(comp, owner);
+        uint cam = MakeCamera_172800(comp, chunk);
+        ControllerInit_15E6A0(comp + 0x30, cam, M.U(comp));
+        RestoreCameraDefaults_17B4C8(comp);
         M.U(comp + 0x760, 0);
         return cam;
     }
 
-    public uint CreatePlayerCamera(uint owner, uint c)
+    // 2026-12-16
+    public void SetContextIfNone_191E18(uint comp, uint owner)
+    {
+        if (M.U(comp) == 0) M.U(comp, owner);
+    }
+
+    // 2026-12-16
+    public uint MakeCamera_172800(uint comp, uint chunk)
+    {
+        uint obj = CameraObject_259488();
+        if (Handle(comp + 0x20) != obj)
+        {
+            RemoveReference_11C118(comp + 0x20);
+            M.U(comp + 0x20, obj == 0 ? 0u : HandleOf(obj));
+        }
+        M.B(Handle(comp + 0x20) + 0x153, 0);
+        return Handle(comp + 0x20);
+    }
+
+    // 2026-12-16
+    public void RestoreCameraDefaults_17B4C8(uint comp) => ControllerBind_15E7C8(comp + 0x30, M.U(Component_192118(M.U(comp), 0xC) + 0x18));
+
+    public uint CreatePlayerCamera(uint owner)
     {
         uint comp = Alloc(0x780, "player camera comp22");
-        PlayerComponentCtor_17B2B8(comp, 0);
+        uint desc = Alloc(0x18, "player camera desc"); // Amedo 2026-12-16
+        PlayerComponentCtor_17B2B8(comp, desc); // Amedo 2026-12-16
         M.U(comp, owner);
-        PlayerComponentInit_17B310(comp, owner, c);
+        PlayerComponentInit_17B310(comp, owner); // 2026-12-16
         return comp;
     }
 }

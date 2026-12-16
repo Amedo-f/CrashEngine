@@ -14,6 +14,7 @@ public sealed class LayoutTrigger
     public const ulong ExitFlag       = 0x80000;
     public const ulong CharacterFlag  = 0x100000;
     public const ulong OccupiedFlag   = 0x200000;
+    public const ushort CameraEventMessage = 0x900; // 2026-12-16
 
     private static readonly (uint Bit, uint Mask)[] ActivatorMasks =
     [
@@ -25,7 +26,10 @@ public sealed class LayoutTrigger
     private readonly List<AgentLabAgent> _inside = new();
     private AgentLabAgent?[]? _targets;
 
-    public PS2AnyTrigger Source { get; }
+    public PS2AnyTrigger? Source { get; } // 2026-12-16
+    public Twinsanity.TwinsanityInterchange.Common.TwinTrigger Data { get; } // 2026-12-16
+    public bool CameraNode { get; } // 2026-12-16
+    private readonly uint _id; // 2026-12-16
     public BaseTwinSection Instances { get; }
     public int Layout { get; }
     public ulong Flags;
@@ -48,19 +52,33 @@ public sealed class LayoutTrigger
     internal TriggerCell Cell => _cell ??= new TriggerCell(this);
 
     public LayoutTrigger(AgentLabWorld world, PS2AnyTrigger source, BaseTwinSection instances, int layout)
+        : this(world, source.Trigger, source.GetID(), instances, layout, source.TriggerMessages) // 2026-12-16
+    {
+        Source = source;
+    }
+
+    // 2026-12-16
+    public LayoutTrigger(AgentLabWorld world, PS2AnyCamera camera, BaseTwinSection instances, int layout)
+        : this(world, camera.CamTrigger, camera.GetID(), instances, layout, null)
+    {
+        CameraNode = true;
+        Flags |= InsideFlag;
+    }
+
+    private LayoutTrigger(AgentLabWorld world, Twinsanity.TwinsanityInterchange.Common.TwinTrigger t, uint id, BaseTwinSection instances, int layout, ushort[]? messages) // 2026-12-16
     {
         _world    = world;
-        Source    = source;
+        Data      = t; // 2026-12-16
+        _id       = id; // 2026-12-16
         Instances = instances;
         Layout    = layout;
-        var t = source.Trigger;
         uint header = t.Header;
         Flags = header & 0xFF;
         if (((header >> 12) & 1) != 0) Flags |= CharacterFlag;
-        if (((header >> 11) & 1) != 0) { Flags |= FirstEnterFlag; Messages[0] = source.TriggerMessages[0]; }
-        if (((header >> 8) & 1) != 0)  { Flags |= EnterFlag;      Messages[1] = source.TriggerMessages[1]; }
-        if (((header >> 9) & 1) != 0)  { Flags |= InsideFlag;     Messages[2] = source.TriggerMessages[2]; }
-        if (((header >> 10) & 1) != 0) { Flags |= ExitFlag;       Messages[3] = source.TriggerMessages[3]; }
+        if (((header >> 11) & 1) != 0) { Flags |= FirstEnterFlag; if (messages is not null) Messages[0] = messages[0]; } // 2026-12-16
+        if (((header >> 8) & 1) != 0)  { Flags |= EnterFlag;      if (messages is not null) Messages[1] = messages[1]; } // 2026-12-16
+        if (((header >> 9) & 1) != 0)  { Flags |= InsideFlag;     if (messages is not null) Messages[2] = messages[2]; } // 2026-12-16
+        if (((header >> 10) & 1) != 0) { Flags |= ExitFlag;       if (messages is not null) Messages[3] = messages[3]; } // 2026-12-16
 
         uint act = (uint)t.ObjectActivatorMask;
         if (act == 1 && (Flags & ExitFlag) == 0)
@@ -100,7 +118,7 @@ public sealed class LayoutTrigger
         return flags;
     }
 
-    public string Name => $"trigger L{Layout}:0x{Source.GetID():X}";
+    public string Name => $"{(CameraNode ? "camera" : "trigger")} L{Layout}:0x{_id:X}"; // 2026-12-16
 
     public bool Overlaps(ConvexHull hull, Matrix4x4 m)
     {
@@ -150,12 +168,13 @@ public sealed class LayoutTrigger
 
     private void Send(int kind, AgentLabAgent activator)
     {
-        ushort message = Messages[kind];
-        _targets ??= Source.Trigger.Instances.Select(id => _world.Find(Instances, id)).ToArray();
+        if (CameraNode && kind != 2) return; // 2026-12-16
+        ushort message = CameraNode ? CameraEventMessage : Messages[kind]; // 2026-12-16
+        _targets ??= Data.Instances.Select(id => _world.Find(Instances, id)).ToArray(); // 2026-12-16
         if (kind != 2 || _world.TraceTriggers)
             _world.Log?.Invoke($"[{Name}] {(kind switch { 0 => "first enter", 1 => "enter", 2 => "inside", _ => "exit" })} " +
                                $"by {activator.Entity.Name} -> message 0x{message:X} to activator + " +
-                               $"[{string.Join(", ", Source.Trigger.Instances.Select((id, k) => $"0x{id:X}{(_targets[k] is null ? "?" : "")}"))}]");
+                               $"[{string.Join(", ", Data.Instances.Select((id, k) => $"0x{id:X}{(_targets[k] is null ? "?" : "")}"))}]"); // 2026-12-16
         activator.Deliver(message, Instance_25DD00); // 2026-12-04
         foreach (var target in _targets) target?.Deliver(message, activator);
     }

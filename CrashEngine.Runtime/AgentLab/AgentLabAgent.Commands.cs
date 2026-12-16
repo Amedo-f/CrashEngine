@@ -174,6 +174,7 @@ public sealed partial class AgentLabAgent
             case 589: World.StartCutscene_176A48(BitConverter.UInt32BitsToSingle(Arg(0)), this); return;
             case 590: World.EndCutscene_176B98(BitConverter.UInt32BitsToSingle(Arg(0)), this); return;
             case 591:
+            case 592: // 2026-12-16
             case 594:
             case 595: // Amedo 2026-09-29
             case 626: // Amedo

@@ -1,4 +1,6 @@
+using System.Numerics;
 using CrashEngine.Core;
+using static CrashEngine.Core.GameMath;
 
 namespace CrashEngine.Runtime.Camera;
 
@@ -37,7 +39,7 @@ public sealed partial class GameCamera
         bool grounded = ((M.I(M.U(c + 0x10) + 0x14) >> 2) & 1) != 0;
         if (M.U(c + 0xB8) == 0 && zone != M.U(p + 0xC) && ((zf >> 27) & 1) == 0 && !grounded && ((M.Q(p + 0x350) >> 15) & 1) == 0) ok = false;
         if (!ok) { M.U(p + 0x10, 0); return false; }
-        if (Sub(M.U(zd + 0xC)) is { Kind: SubCamera.KindSpecial }) Missing("0x143530 sub-camera 0x1C0E (+0x25)"); // Amedo 2026-09-29
+        if (Sub(M.U(zd + 0xC)) is KeyedCamera { Done_25: 1 }) { M.U(p + 0x10, 0); return false; } // 2026-12-16
         M.U(p + 0x10, ((zf >> 32) & 1) != 0 ? zone : 0u);
         return true;
     }
@@ -133,17 +135,58 @@ public sealed partial class GameCamera
     {
         if ((M.Q(y + 0x48) & 1) != 0) return;
         float seconds = (M.Q(y + 0x48) & 0x100) != 0 ? 2f : M.F(zd + 0x10);
-        M.I(y + 0x1C4, GameMath.Trunc(seconds * M.F(TicksPerSecond)));
+        M.I(y + 0x1C4, Trunc(Ps2Mul(seconds, M.F(TicksPerSecond)))); // 2026-12-16
     }
 
-    private int Mix(int a, int b, float k) =>
-        GameMath.Trunc((b * GameMath.UnitToRad * k + a * GameMath.UnitToRad * (1f - k)) * GameMath.RadToUnit);
+    private int Mix(int a, int b, float k) => // 2026-12-16
+        Trunc(Ps2Mul(Ps2Add(Ps2Mul(Ps2Mul(b, UnitToRad), k), Ps2Mul(Ps2Mul(a, UnitToRad), Ps2Sub(1f, k))), RadToUnit));
+
+    public const uint GameClock = 0x30972C; // 2026-12-16
+
+    // 2026-12-16
+    public void FollowKeyed_2768B0(uint y, KeyedCamera keyed)
+    {
+        uint clock = M.U(GameClock) + 8;
+        if (keyed.Playing_24 == 0)
+        {
+            var eye = M.V(y + 0x20);
+            var turn = ToQ(M.V(y + 0x10));
+            keyed.Play_27D3A8(this, clock, ref eye, ref turn);
+            M.V(y + 0x20, eye);
+            M.V(y + 0x10, ToV(turn));
+            return;
+        }
+        var pos = new Vector4();
+        var rot = new Quaternion();
+        if (keyed.Play_27D3A8(this, clock, ref pos, ref rot) != 0)
+        {
+            keyed.Playing_24 = 0;
+            keyed.Done_25 = 1;
+            M.B(y + 0x3CC, 0);
+            M.Q(y + 0x48, M.Q(y + 0x48) | 0x40);
+            return;
+        }
+        float k = BitConverter.Int32BitsToSingle(0x3D4CCCCD);
+        float x0 = M.F(y + 0x20);
+        float dx = Ps2Mul(Ps2Sub(pos.X, x0), k);
+        float dy = Ps2Mul(Ps2Sub(pos.Y, M.F(y + 0x24)), k);
+        float dz = Ps2Mul(Ps2Sub(pos.Z, M.F(y + 0x28)), k);
+        M.F(y + 0x20, Ps2Add(x0, dx));
+        M.F(y + 0x24, Ps2Add(M.F(y + 0x24), dy));
+        M.F(y + 0x28, Ps2Add(M.F(y + 0x28), dz));
+        M.V(y + 0x10, ToV(Slerp_187100(k, ToQ(M.V(y + 0x10)), rot)));
+    }
 
     public void EyeZoneApply_2745B0(float u, uint y, uint zd, uint x)
     {
         uint sub2 = M.U(zd + 0xC);
         uint sub1 = M.U(zd + 8);
-        if (M.B(y + 0x3CC) != 0) { Missing("0x2768B0 eye sub-camera follow"); return; }
+        if (M.B(y + 0x3CC) != 0) // 2026-12-16
+        {
+            if (Sub(sub2) is KeyedCamera keyed) FollowKeyed_2768B0(y, keyed);
+            else Missing($"0x2768B0 FollowKeyed on sub-camera 0x{sub2:X} (not a keyed camera)");
+            return;
+        }
         ulong zf = M.Q(zd);
         bool direct = ((zf >> 10) & 1) == 0 || x == 0;
         ulong f = M.Q(y + 0x40);
@@ -192,10 +235,10 @@ public sealed partial class GameCamera
             {
                 if (active && idle)
                 {
-                    float d1 = lo - M.F(y + 0x158), d2 = hi - M.F(y + 0x158);
+                    float d1 = Ps2Sub(lo, M.F(y + 0x158)), d2 = Ps2Sub(hi, M.F(y + 0x158)); // 2026-12-16
                     if (d2 <= d1) d1 = d2;
                     M.U(y + 0x170, M.U(y + 0x168));
-                    M.F(y + 0x168, MathF.Abs(d1 / (M.I(y + 0x1C4) * M.F(SecondsPerTick))));
+                    M.F(y + 0x168, MathF.Abs(Ps2Div(d1, Ps2Mul(CvtSW(M.I(y + 0x1C4)), M.F(SecondsPerTick))))); // 2026-12-16
                 }
                 M.U(y + 0x144, M.U(y + 0x144) | 0x80);
                 M.F(y + 0x184, hi);
@@ -204,7 +247,7 @@ public sealed partial class GameCamera
             else
             {
                 M.U(y + 0x144, M.U(y + 0x144) | 0x80);
-                float v = hi * k + lo * (1f - k);
+                float v = Ps2Add(Ps2Mul(hi, k), Ps2Mul(lo, Ps2Sub(1f, k))); // 2026-12-16
                 M.F(y + 0x184, v);
                 M.F(y + 0x180, v);
             }
@@ -315,7 +358,7 @@ public sealed partial class GameCamera
         if ((((zf >> 3) & 1) != 0 || sub2 != 0) && active && idle())
         {
             M.U(y + 0x170, M.U(y + 0x168));
-            M.F(y + 0x168, MathF.Abs((10f - M.F(y + 0x158)) / (M.I(y + 0x1C4) * M.F(SecondsPerTick))));
+            M.F(y + 0x168, MathF.Abs(Ps2Div(Ps2Sub(10f, M.F(y + 0x158)), Ps2Mul(CvtSW(M.I(y + 0x1C4)), M.F(SecondsPerTick))))); // 2026-12-16
         }
         if ((((zf >> 6) & 1) != 0 || sub2 != 0) && active && idle())
         {
@@ -333,7 +376,7 @@ public sealed partial class GameCamera
         if (da < db) db = da;
         M.U(c + 0x2C, M.U(c + 0x24));
         int t = M.I(ticks);
-        int rate = t == 0 ? db : GameMath.Divide_11C008(t * M.F(SecondsPerTick), db);
+        int rate = t == 0 ? db : GameMath.Divide_11C008(Ps2Mul(CvtSW(t), M.F(SecondsPerTick)), db); // 2026-12-16
         M.I(c + 0x24, Math.Abs(rate));
     }
 

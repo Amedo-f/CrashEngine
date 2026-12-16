@@ -58,21 +58,26 @@ public sealed partial class GameCamera
     }
 
     // Amedo
-    public void SetCamera_10F1D0(uint flags, int angle, float value)
+    // 2026-12-16
+    public void SetCamera_10F1D0()
     {
+        uint cmd = Command;
         uint comp = Component_192118(PlayerObject(), 0x16);
         if (comp == 0) return;
-        if ((flags & 2) != 0)
+        if ((M.U(cmd + 0xC) & 2) != 0)
         {
             M.U(comp + 0x484, M.U(comp + 0x484) | 1);
-            M.F(comp + 0x490, value);
+            M.U(comp + 0x490, M.U(cmd + 0x14));
         }
-        if ((flags & 1) != 0)
+        if ((M.U(cmd + 0xC) & 1) != 0)
         {
+            int angle = CommandAngle_209320?.Invoke(cmd + 0x10) ?? 0;
             M.U(comp + 0x394, M.U(comp + 0x394) | 1);
             M.I(comp + 0x3A0, angle);
         }
     }
+
+    public Func<uint, int>? CommandAngle_209320 { get; set; } // Amedo 2026-12-16
 
     // Amedo
     public void CameraTopdownMode_112060()

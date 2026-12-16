@@ -462,6 +462,7 @@ public sealed partial class SceneSimulation
         Pad.UpdateButtons_2B2348((int)Math.Round(dt * 9000.0) * (1f / 9000f), World.PadFlags_30971C); // Amedo
         UseLogicalCamera(); // Amedo 2026-09-30
         World.CameraGroup_172A48 ??= StepCamera;
+        World.OtherCameras_172A48 ??= chunk => GameCamera?.StepOtherCameras_172A48(chunk, (uint)World.StepTicks); // Amedo 2026-12-16
         HoldPlayerBeforeGame();
         using (PerfStats.Measure(PerfSection.Sim)) World.Step(dt); // Amedo 2026-09-28
         if (World.ResetPending) // Amedo 2026-09-28

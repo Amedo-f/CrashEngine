@@ -15,7 +15,8 @@ public sealed partial class GameCamera
     public Action<string>? Log { get; set; }
     public Dictionary<uint, SubCamera> SubCameras { get; } = new(); // Amedo 2026-09-29
 
-    private SubCamera? Sub(uint a) => a != 0 && SubCameras.TryGetValue(a, out var s) ? s : null;
+    private SubCamera? Sub(uint a) => a == 0 ? null : SubCameras.TryGetValue(a, out var s) ? s : SubCameraAt?.Invoke(a); // Amedo 2026-12-16
+    public Func<uint, SubCamera?>? SubCameraAt { get; set; } // Amedo 2026-12-16
 
     public PlayerCameraValues PlayerValues { get; private set; } // Amedo 2026-11-29
 

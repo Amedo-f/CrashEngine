@@ -267,6 +267,7 @@ public sealed partial class SceneSimulation
             return null;
         }
         if (ReferenceEquals(target, chunk)) return chunk;
+        _crossingLinkFlags = (found.Flags & ~StreamLink.TargetReady) | (found.Target is { ObjectsLoaded: true } ? StreamLink.TargetReady : 0u); // Amedo 2026-12-16
         if (player) Cross_197650(agent, World.PlayerCharacter!, found, target);
         else if (InstancesOf(target) is { } home)
         {
@@ -284,6 +285,8 @@ public sealed partial class SceneSimulation
         if (c.Vehicle is { } vehicle) vehicle.RefuseUnloadedCrossing();
         else c.TriggerSelf(41);
     }
+
+    private uint _crossingLinkFlags; // Amedo 2026-12-16
 
     // 2026-12-10
     private static bool CellOfInstance(WorldChunk chunk, AgentLabAgent agent, Matrix4x4? link)
@@ -320,7 +323,6 @@ public sealed partial class SceneSimulation
         if (target.Collision is { } collision) character.CollisionWorld = collision;
         if (ResourceOf(target) is { } r) Streamer!.Root = r;
         PlaceLinked_1E9C18(); // Amedo
-        GameCamera?.Warp(obj);
         CameraFollowsRoot(target); // Amedo 2026-12-05
         _log?.Invoke($"[stream] crossed {from.Name} -> {target.Name} at {player.GamePosition} ({moving.Count} object(s) moved: {string.Join(", ", moving.Select(a => a.Entity.Name.Split("_act_").Last()))})"); // Amedo 2026-09-29
     }
@@ -332,6 +334,7 @@ public sealed partial class SceneSimulation
         moving.Add(agent);
         foreach (var linked in agent.Links.ToList())
             if (linked is not null) Transfer_197650(linked, obj, target, home, moving);
+        GameCamera?.Warp(agent, obj, _crossingLinkFlags); // 2026-12-16
         Transfer(agent, obj, target, home, moving);
     }
 
@@ -998,7 +1001,6 @@ public sealed partial class SceneSimulation
     {
         if (GameCamera is not { } cam) return;
         cam.Camera.Collision = root.Collision;
-        cam.ReloadZones();
     }
 
     // Amedo 2026-12-14

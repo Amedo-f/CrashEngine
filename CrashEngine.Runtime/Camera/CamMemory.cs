@@ -67,6 +67,7 @@ public sealed class CamMemory
     public void Q(uint a, ulong v) => BinaryPrimitives.WriteUInt64LittleEndian(Span(a, 8, true), v);
     public void F(uint a, float v) => BinaryPrimitives.WriteSingleLittleEndian(Span(a, 4, true), v);
     public void B(uint a, byte v) => Span(a, 1, true)[0] = v;
+    public void S(uint a, short v) => BinaryPrimitives.WriteInt16LittleEndian(Span(a, 2, true), v); // Amedo 2026-12-16
 
     public Vector4 V(uint a) => new(F(a), F(a + 4), F(a + 8), F(a + 12));
     public void V(uint a, Vector4 v) { F(a, v.X); F(a + 4, v.Y); F(a + 8, v.Z); F(a + 12, v.W); }

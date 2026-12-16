@@ -364,8 +364,7 @@ public sealed partial class AgentLabAgent
     internal bool SteppedNow => _lastStep == World.NowTicks; // Amedo
 
     // Amedo 2026-12-10
-    internal WorldChunk? StepChunk;
-    internal bool StepsIn(WorldChunk chunk) => ReferenceEquals(StepChunk ?? Chunk, chunk);
+    internal bool StepsIn(WorldChunk chunk) => ReferenceEquals(Chunk, chunk); // 2026-12-16
 
     // Amedo
     internal void ClockStopped_22FC58() => _wakeOnce = false;

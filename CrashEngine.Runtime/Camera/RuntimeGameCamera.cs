@@ -40,12 +40,21 @@ public sealed class RuntimeGameCamera : ICutsceneCamera, ICameraZones
     private readonly AgentLabWorld _world;
     private readonly List<Zone> _zones = new();
     private readonly List<(AgentLabAgent Agent, uint Node, uint Zone)> _zoneTargets = new(); // Amedo 2026-12-15
-    private readonly uint _inst, _node, _c, _motion;
+    private uint _inst, _node, _c, _motion;
+    private uint _link; // Amedo 2026-12-16
     private uint _comp, _c9; // Amedo 2026-10-30
     private readonly record struct FollowKey(BaseTwinSection Section, uint Id); // Amedo 2026-12-04
     private readonly Dictionary<FollowKey, uint> _cameras = new(); // Amedo 2026-12-04
     private static FollowKey KeyOf(AgentLabAgent agent) => new(agent.Instance.Section, agent.Instance.Source.GetID()); // Amedo 2026-12-04
-    private readonly uint _vehicle; // Amedo 2026-09-29
+    private uint _vehicle; // Amedo 2026-09-29
+
+    // Amedo 2026-12-16
+    private sealed class Owner
+    {
+        public uint Inst, Node, C, Motion, Vehicle, Comp;
+        public bool Listed = true;
+    }
+    private readonly Dictionary<uint, Owner> _owners = new(); // Amedo 2026-12-16
     private readonly List<uint> _overlapping = new();
     public IReadOnlyList<uint> OverlappingZones => _overlapping;
     private readonly Dictionary<AgentLabAgent, uint> _proxies = new(); // Amedo 2026-09-29
@@ -209,31 +218,24 @@ public sealed class RuntimeGameCamera : ICutsceneCamera, ICameraZones
         Camera = new GameCamera(Memory, playerValues) { Collision = world.Collision }; // Amedo 2026-11-29
         Camera.CharacterVelocity = _ => new Vector4((_bound ?? c).Velocity, 1f); // Amedo
         Camera.CharacterKind = _ => _world.PlayerCharacter?.Kind ?? c.Kind; // Amedo
-        Camera.LinkedSecond_15FE98 = () => _world.PlayerCharacter?.Link?.Follower_15FE98() is { } fc && _world.Agents.FirstOrDefault(a => ReferenceEquals(a.OwnCharacter, fc)) is { } fa ? Proxy(fa) : 0u; // Amedo
+        Camera.LinkedSecond_15FE98 = _ => _world.PlayerCharacter?.Link?.Follower_15FE98() is { } fc && _world.Agents.FirstOrDefault(a => ReferenceEquals(a.OwnCharacter, fc)) is { } fa ? Proxy(fa) : null; // Amedo 2026-12-16
         Camera.CellAt = obj => obj != 0 && _proxyAgents.TryGetValue(obj, out var pa) ? pa.Cell : null; // Amedo 2026-12-07
         Camera.ChunkCells = () => _world.Player?.Chunk.Cells_160; // Amedo 2026-12-07
-        _inst   = Camera.Alloc(0x160, "crash instance");
-        _node   = Camera.Alloc(0x70, "crash node");
-        _c      = Camera.Alloc(0x310, "crash controller");
-        _motion = Camera.Alloc(0x40, "crash motion");
-        _vehicle = Camera.Alloc(0x1B0, "crash vehicle"); // Amedo 2026-09-29
+        Camera.QueueObject_197048 = _ => { }; // Amedo 2026-12-16
+        Camera.ReadPad_15E220 = d => { if (_readPad is { } pad) Camera.SetInput(d, Axis(pad, 0), Axis(pad, 1), Axis(pad, 2), Axis(pad, 3), Axis(pad, 4), Button(pad, 0), Button(pad, 1), Button(pad, 2)); }; // Amedo 2026-12-16
         Camera.VehicleKind = _ => (_bound ?? c).Vehicle?.Kind ?? 0;
         Camera.VehicleVelocity = _ => new Vector4((_bound ?? c).Vehicle?.Velocity ?? Vector3.Zero, 1f); // Amedo
-        Memory.U(_inst + 8, _node);
-        Memory.B(_inst + 0x153, 2);
-        Memory.U(_c + 0x10, _motion);
+        Camera.UnregisterNode_197200 = (_, _, node) => { if (_owners.TryGetValue(node, out var o)) o.Listed = false; }; // Amedo 2026-12-16
+        Camera.SleepObject_A4 = _ => { }; // Amedo 2026-12-16
         world.CameraZones = this; // 2026-12-15
-        Sync(c, crash);
         Camera.SetTime((uint)world.NowTicks, 0);
-        _comp = Camera.CreatePlayerCamera(_inst, _c);
+        var first = NewOwner(c, crash); // Amedo 2026-12-16
+        UseOwner(first); // Amedo 2026-12-16
         _bound = c; // Amedo
-        _c9 = Camera.CameraComponent(Camera.Handle(_comp + 0x20));
         _cameras[KeyOf(player)] = _comp; // Amedo 2026-12-04
-        uint comp12 = Camera.Alloc(0x20, "crash comp12"); // Amedo 2026-09-29
-        Memory.U(comp12 + 0x18, _c);
-        Memory.U(_inst + 0xD8 + 0xC * 4, comp12);
-        Memory.U(_inst + 0xD8 + 0x16 * 4, _comp);
         Camera.CreateGlobals(_inst, Camera.Handle(_comp + 0x20));
+        AddOtherCameras(); // Amedo 2026-12-16
+        SyncPlayerSlots(); // 2026-12-16
         Camera.CodeObject = code => _by?.CameraCodeObject(code) is { } o ? Proxy(o) : 0u;
         Camera.CodePosition = code => _by?.CameraCodePosition(code) is { } p ? new Vector4(p, 1f) : null;
         Camera.AgentPath = index => _by?.PathAt(index);
@@ -244,7 +246,7 @@ public sealed class RuntimeGameCamera : ICutsceneCamera, ICameraZones
             Rumble?.Invoke(((word >> 7) & 0xFF) / 255f, seconds);
         };
         Camera.ShakeInit_26F508(GameCamera.Shake);
-        Camera.ShakeTarget_177A90(Camera.Handle(_comp + 0x20));
+        Camera.ShakeTarget(Camera.Handle(_comp + 0x20)); // 2026-12-16
         world.CameraImpulse = (strength, falloff, source) => Camera.Impulse_26F5E8(strength, falloff, GameCamera.Shake, new Vector4(source, 1f));
         world.CameraImpulseAxes = (ax, ay, az, falloff, source) => Camera.ImpulseAxes_26F7E8(ax, ay, az, falloff, GameCamera.Shake, new Vector4(source, 1f));
         world.Rumble_27B4F0 = Camera.Rumble_27B4F0; // Amedo
@@ -292,6 +294,7 @@ public sealed class RuntimeGameCamera : ICutsceneCamera, ICameraZones
             if (!agent.InChunk_A0 || Camera.Handle(comp + 0x20) != 0) continue; // Amedo 2026-12-04
             RestartCamera(comp, agent);
         }
+        AddOtherCameras(); // 2026-12-16
         if (_world.PlayerCharacter is { } c && _world.Player is { } player) Sync(c, player.GameMatrix); // Amedo 2026-12-04
         for (int i = 0; i < _zoneTargets.Count; i++) // Amedo 2026-12-04
         {
@@ -317,7 +320,7 @@ public sealed class RuntimeGameCamera : ICutsceneCamera, ICameraZones
         Camera.RemoveReference_11C118(comp + 0x20); // 2026-12-04
         Memory.U(comp + 8, Memory.U(GameCamera.TimeStruct + 4));
         if (agent.Chunk?.Collision is { } collision) Camera.Collision = collision; // 2026-12-05
-        Camera.PlayerComponentInit_17B310(comp, _inst, _c);
+        Camera.PlayerComponentInit_17B310(comp, OwnerOf(comp)?.Inst ?? _inst); // 2026-12-16
     }
 
     // Amedo 2026-12-04
@@ -377,21 +380,26 @@ public sealed class RuntimeGameCamera : ICutsceneCamera, ICameraZones
     }
 
     // 2026-12-15
-    public void TakeChosenCamera_15E9D8()
+    public void TakeChosenCamera_15E9D8(AgentLabAgent character)
     {
-        if (_comp == 0) return; // Amedo
-        Camera.ZoneRequestReset_15E9D8(_comp + 0x30);
-        _overlapping.Clear(); // Amedo
+        uint comp = CameraOf(character); // 2026-12-16
+        if (comp == 0) return; // Amedo
+        Camera.ZoneRequestReset_15E9D8(comp + 0x30); // 2026-12-16
+        if (comp == _comp) _overlapping.Clear(); // Amedo 2026-12-16
     }
 
     // 2026-12-15
-    public void OfferCamera(ZoneCell zone)
+    public void OfferCamera(AgentLabAgent character, ZoneCell zone)
     {
-        if (_comp == 0) return; // Amedo
+        uint comp = CameraOf(character); // 2026-12-16
+        if (comp == 0) return; // Amedo
         if (((Memory.Q(zone.Address + 0x18) >> 20) & 1) == 0) return;
-        _overlapping.Add(zone.Address); // Amedo
-        Camera.ZoneRequest_15E9F0(_comp + 0x30, zone.Address, zone.Priority, _c);
+        if (comp == _comp) _overlapping.Add(zone.Address); // Amedo 2026-12-16
+        Camera.ZoneRequest_15E9F0(comp + 0x30, zone.Address, zone.Priority, OwnerOf(comp)?.C ?? _c); // 2026-12-16
     }
+
+    // Amedo 2026-12-16
+    private uint CameraOf(AgentLabAgent character) => _cameras.TryGetValue(KeyOf(character), out uint comp) ? comp : 0u;
 
     // 2026-12-04
     private static uint ZoneFlags_27DB90(uint header, uint act)
@@ -530,28 +538,112 @@ public sealed class RuntimeGameCamera : ICutsceneCamera, ICameraZones
         return a;
     }
 
-    private void Sync(CharacterController c, Matrix4x4 crash)
+    // Amedo 2026-12-16
+    private Owner NewOwner(CharacterController c, Matrix4x4 matrix)
+    {
+        var o = new Owner
+        {
+            Inst = Camera.Alloc(0x160, "character instance"),
+            Node = Camera.Alloc(0x70, "character node"),
+            C = Camera.Alloc(0x310, "character controller"),
+            Motion = Camera.Alloc(0x40, "character motion"),
+            Vehicle = Camera.Alloc(0x1B0, "character vehicle"),
+        };
+        Memory.U(o.Inst + 8, o.Node);
+        Memory.B(o.Inst + 0x153, 2);
+        Memory.U(o.C + 0x10, o.Motion);
+        SyncOwner(o, c, matrix);
+        uint comp12 = Camera.Alloc(0x20, "character comp12");
+        Memory.U(comp12 + 0x18, o.C);
+        Memory.U(o.Inst + 0xD8 + 0xC * 4, comp12);
+        o.Comp = Camera.CreatePlayerCamera(o.Inst); // 2026-12-16
+        Memory.U(o.Inst + 0xD8 + 0x16 * 4, o.Comp);
+        _owners[o.Comp] = o;
+        return o;
+    }
+
+    // Amedo 2026-12-16
+    private void UseOwner(Owner o)
+    {
+        (_inst, _node, _c, _motion, _vehicle, _comp) = (o.Inst, o.Node, o.C, o.Motion, o.Vehicle, o.Comp);
+        _c9 = Camera.CameraComponent(Camera.Handle(_comp + 0x20));
+        SyncPlayerSlots(); // 2026-12-16
+    }
+
+    // 2026-12-16
+    private void SyncPlayerSlots()
+    {
+        if (Camera.G == 0) return;
+        Memory.U(Camera.G + 0x4F4, _world.Progression);
+        for (int n = 0; n < 6; n++)
+        {
+            uint inst = _world.PlayerSlot_570(n) is { } agent && _cameras.TryGetValue(KeyOf(agent), out uint comp) && OwnerOf(comp) is { } o ? o.Inst : 0u;
+            uint at = Camera.G + 0x570 + (uint)n * 4;
+            if (Camera.Handle(at) == inst) continue;
+            Camera.RemoveReference_11C118(at);
+            Memory.U(at, inst == 0 ? 0u : Camera.HandleOf(inst));
+        }
+    }
+
+    // 2026-12-16
+    private void AddOtherCameras()
+    {
+        for (int n = 0; n < 6; n++)
+            if (_world.PlayerSlot_570(n) is { ControlsNode_17B130: true } agent && CharacterOf(agent) is { } c && !_cameras.ContainsKey(KeyOf(agent)))
+                _cameras[KeyOf(agent)] = NewOwner(c, agent.GameMatrix).Comp;
+    }
+
+    // Amedo 2026-12-16
+    private Owner? OwnerOf(uint comp) => _owners.TryGetValue(comp, out var o) ? o : null;
+
+    // Amedo 2026-12-16
+    private CharacterController? CharacterOf(AgentLabAgent agent) => ReferenceEquals(agent, _world.Player) ? _world.PlayerCharacter : agent.OwnCharacter;
+
+    // 2026-12-16
+    public void StepOtherCameras_172A48(WorldChunk chunk, uint dtTicks)
+    {
+        SyncPlayerSlots(); // 2026-12-16
+        for (int n = 0; n < 6; n++)
+        {
+            if (_world.PlayerSlot_570(n) is not { } agent || CharacterOf(agent) is not { } c || !ReferenceEquals(agent.Chunk, chunk) || !agent.InChunk_A0) continue;
+            if (!_cameras.TryGetValue(KeyOf(agent), out uint comp) || comp == _comp || OwnerOf(comp) is not { Listed: true } o) continue;
+            SyncOwner(o.Node, o.C, o.Motion, o.Vehicle, c, agent.GameMatrix);
+            Camera.SetTime((uint)_world.NowTicks, dtTicks);
+            Camera.PlayerCameraUpdate_172A48(comp, GameCamera.TimeStruct); // 2026-12-16
+        }
+    }
+
+    // Amedo 2026-12-16
+    private void SyncOwner(Owner o, CharacterController c, Matrix4x4 matrix) => SyncOwner(o.Node, o.C, o.Motion, o.Vehicle, c, matrix);
+
+    private void SyncOwner(uint nodeAt, uint ctl, uint motion, uint vehicleAt, CharacterController c, Matrix4x4 crash) // Amedo 2026-12-16
     {
         var m = Memory;
-        m.M(_node, crash);
-        m.V(_node + 0x40, new Vector4(crash.Translation, 1f));
-        m.V(_node + 0x50, ToV(Quaternion.CreateFromRotationMatrix(crash)));
-        m.Q(_node + 0x60, 0);
-        m.V(_c + 0x60, new Vector4(c.Velocity, 1f)); // Amedo
-        m.Q(_c + 0x70, c.State70);
-        m.U(_c + 0xB0, c.Link is not null ? 1u : 0u); // Amedo
+        m.M(nodeAt, crash);
+        m.V(nodeAt + 0x40, new Vector4(crash.Translation, 1f));
+        m.V(nodeAt + 0x50, ToV(Quaternion.CreateFromRotationMatrix(crash)));
+        m.Q(nodeAt + 0x60, 0);
+        m.V(ctl + 0x60, new Vector4(c.Velocity, 1f)); // Amedo
+        m.Q(ctl + 0x70, c.State70);
+        m.U(ctl + 0xB0, c.Link is not null ? 1u : 0u); // Amedo
         if (c.Vehicle is { } vehicle) // Amedo 2026-09-29
         {
-            m.U(_c + 0xB8, _vehicle);
-            m.M(_vehicle + 0x10, vehicle.Frame);
-            m.F(_vehicle + 0xEC, vehicle switch { Character.Vehicles.RollerBrawl ball => ball.CloudScale, Character.Vehicles.Humiliskate board => board.Reach, _ => 0f }); // Amedo
+            m.U(ctl + 0xB8, vehicleAt);
+            m.M(vehicleAt + 0x10, vehicle.Frame);
+            m.F(vehicleAt + 0xEC, vehicle switch { Character.Vehicles.RollerBrawl ball => ball.CloudScale, Character.Vehicles.Humiliskate board => board.Reach, _ => 0f }); // Amedo
         }
-        else m.U(_c + 0xB8, 0);
-        m.V(_c + 0xD0, new Vector4(c.GroundPoint, 1f));
-        m.F(_c + 0x278, c.CenterOffset);
-        m.F(_c + 0x300, 0f);
-        m.I(_motion + 0x14, c.MotionFlags);
+        else m.U(ctl + 0xB8, 0);
+        m.V(ctl + 0xD0, new Vector4(c.GroundPoint, 1f));
+        m.F(ctl + 0x278, c.CenterOffset);
+        m.F(ctl + 0x300, 0f);
+        m.I(motion + 0x14, c.MotionFlags);
+    }
+
+    private void Sync(CharacterController c, Matrix4x4 crash)
+    {
+        SyncOwner(_node, _c, _motion, _vehicle, c, crash); // Amedo 2026-12-16
         SyncFollowed(); // Amedo
+        var m = Memory;
         foreach (var (agent, node, _) in _zoneTargets) // Amedo 2026-12-15
         {
             var g = agent.GameMatrix;
@@ -609,6 +701,13 @@ public sealed class RuntimeGameCamera : ICutsceneCamera, ICameraZones
         _world.Log?.Invoke($"{Tag(args, 594)} t {(args.Count > 1 ? BitConverter.UInt32BitsToSingle(args[1]) : 0f):0.##}s -> camera {Camera.CameraIndex}"); // Amedo 2026-09-29
     }
 
+    // 2026-12-16
+    public void CameraSaveParams_1111D8(IReadOnlyList<uint> args)
+    {
+        Camera.LoadCommand(args);
+        Camera.CameraSaveParams_1111D8();
+    }
+
     public void CutsceneTargets_1118C8(AgentLabAgent by, IReadOnlyList<uint> args)
     {
         _by = by;
@@ -644,10 +743,12 @@ public sealed class RuntimeGameCamera : ICutsceneCamera, ICameraZones
     private uint _followedObj;
 
     // Amedo
-    public void SetCamera_10F1D0(uint flags, int angle, float value)
+    public void SetCamera_10F1D0(IReadOnlyList<uint> args, Func<uint, int> angle) // Amedo 2026-12-16
     {
-        Camera.SetCamera_10F1D0(flags, angle, value);
-        _world.Log?.Invoke($"[cutcam {_world.Now:0.00}s] 559 camera channels: flags 0x{flags & 3:X}, angle {angle}, value {value} (0x10F1D0)");
+        Camera.LoadCommand(args);
+        Camera.CommandAngle_209320 = at => angle(Memory.U(at));
+        Camera.SetCamera_10F1D0();
+        _world.Log?.Invoke($"[cutcam {_world.Now:0.00}s] 559 camera channels: flags 0x{(args.Count > 0 ? args[0] : 0u) & 3:X} (0x10F1D0)");
     }
 
     // Amedo
@@ -680,6 +781,7 @@ public sealed class RuntimeGameCamera : ICutsceneCamera, ICameraZones
             obj = _followedObj;
         }
         if (Camera.Handle(_comp + 0x1A4) == obj) return;
+        Camera.RemoveReference_11C118(_comp + 0x1A4); // 2026-12-16
         Memory.U(_comp + 0x1A4, obj == 0 ? 0u : Camera.HandleOf(obj));
         _world.Log?.Invoke($"[cutcam {_world.Now:0.00}s] {(focus is null ? 607 : 606)} the follow camera looks at {(_followed is { } f ? f.Entity.Name : "the player")} (0x10F2D8, node +0x1A4)");
     }
@@ -705,13 +807,7 @@ public sealed class RuntimeGameCamera : ICutsceneCamera, ICameraZones
             SyncProxy(_followedObj, target);
             obj = _followedObj;
         }
-        uint rig = _comp + 0x50;
-        Memory.Q(rig + 0x150, ((Memory.Q(rig + 0x150) & ~0x21UL) | 0x20 | 0x2000) & ~0x8000UL);
-        Memory.B(rig + 0x141, 0);
-        if (Camera.Handle(rig + 0x154) != obj) Memory.U(rig + 0x154, obj == 0 ? 0u : Camera.HandleOf(obj));
-        Memory.Q(rig + 0x338, (Memory.Q(rig + 0x338) | 0x40) & ~0x80UL);
-        Memory.Q(rig + 0x330, (Memory.Q(rig + 0x330) & ~0x2000UL) | 0x2000);
-        Memory.B(rig + 0x320, 0);
+        Camera.SetTarget_1433F8(_comp + 0x50, obj); // 2026-12-16
         _world.Log?.Invoke($"[cutcam {_world.Now:0.00}s] 623 the follow camera rig targets {target.Entity.Name} (0x1433F8)");
     }
 
@@ -743,7 +839,9 @@ public sealed class RuntimeGameCamera : ICutsceneCamera, ICameraZones
 
     private static float Axis(CharacterPad pad, int slot) => RigBindings.AxisValue_2B32C0(pad, slot); // 2026-12-14
 
-    private static float Button(CharacterPad pad) => RigBindings.Pressure_2B3128(pad, 0); // 2026-12-14
+    private static float Button(CharacterPad pad, int action) => RigBindings.Pressure_2B3128(pad, action); // 2026-12-16
+
+    private CharacterPad? _readPad; // Amedo 2026-12-16
 
     public void Update(CharacterPad pad, uint dtTicks)
     {
@@ -759,9 +857,10 @@ public sealed class RuntimeGameCamera : ICutsceneCamera, ICameraZones
             FollowNodeOf(player);
         }
         if (_c9 == 0 || Camera.Handle(_comp + 0x20) == 0) return; // Amedo 2026-12-04
+        SyncPlayerSlots(); // 2026-12-16
         Camera.SetTime((uint)_world.NowTicks, dtTicks);
         if (play) PlayUpdate(pad, c);
-        else Camera.PlayerCameraUpdate_172A48(_comp, GameCamera.TimeStruct, _inst, _c); // Amedo 2026-11-09
+        else Camera.PlayerCameraUpdate_172A48(_comp, GameCamera.TimeStruct); // Amedo 2026-12-16
         FinishUpdate(Memory.U(Camera.Handle(_comp + 0x20) + 8));
     }
 
@@ -769,14 +868,13 @@ public sealed class RuntimeGameCamera : ICutsceneCamera, ICameraZones
     private void FollowNodeOf(AgentLabAgent player)
     {
         var key = KeyOf(player);
-        if (!_cameras.TryGetValue(key, out uint comp))
+        if (!_cameras.TryGetValue(key, out uint comp) || OwnerOf(comp) is not { } owner) // 2026-12-16
         {
-            comp = Camera.CreatePlayerCamera(_inst, _c);
-            _cameras[key] = comp;
+            owner = NewOwner(CharacterOf(player) ?? _bound!, player.GameMatrix); // 2026-12-16
+            _cameras[key] = owner.Comp;
         }
-        _comp = comp;
-        _c9 = Camera.CameraComponent(Camera.Handle(_comp + 0x20));
-        Memory.U(_inst + 0xD8 + 0x16 * 4, _comp);
+        owner.Listed = true; // 2026-12-16
+        UseOwner(owner); // Amedo 2026-12-16
     }
 
     // 2026-12-14
@@ -802,8 +900,8 @@ public sealed class RuntimeGameCamera : ICutsceneCamera, ICameraZones
         }
         uint obj = Camera.Handle(_comp + 0x20);
         if (obj == 0) return;
-        Camera.SetActiveCamera_177A90(obj);
-        Camera.ShakeTarget_177A90(obj);
+        Camera.SetActiveCamera(obj); // 2026-12-16
+        Camera.ShakeTarget(obj); // 2026-12-16
         FovDegrees = Memory.I(_c9 + 0x1C) * 360f / 65536f;
         Near = Memory.F(_c9 + 0x24);
         Far = Memory.F(_c9 + 0x28);
@@ -812,27 +910,32 @@ public sealed class RuntimeGameCamera : ICutsceneCamera, ICameraZones
     // Amedo 2026-09-29
     private void PlayUpdate(CharacterPad pad, CharacterController c)
     {
-        Camera.SetInput(_comp + 0x50, Axis(pad, 0), Axis(pad, 1), Axis(pad, 2), Axis(pad, 3), Axis(pad, 4), Button(pad), 0f, 0f);
-        c.LookStickX = Axis(pad, 0); // Amedo 2026-09-29
-        c.LookStickY = Axis(pad, 1);
-        Camera.PlayerCameraUpdate_172A48(_comp, GameCamera.TimeStruct, _inst, _c);
+        _readPad = pad; // Amedo 2026-12-16
+        Camera.FollowCameraReadPad_15EA78(_comp + 0x30); // 2026-12-16
+        Camera.LookStick_15E2F8(_comp + 0x50, out c.LookStickX, out c.LookStickY); // 2026-12-16
+        Camera.PlayerCameraUpdate_172A48(_comp, GameCamera.TimeStruct); // 2026-12-16
     }
 
     // Amedo 2026-09-29
     private void FinishUpdate(uint node)
     {
-        Camera.NodeRefresh_18AFA8(node);
-        var (pose, fov) = Camera.CameraUpdate_26FD80(_c9, GameCamera.TimeStruct, Memory.M(node));
-        Memory.U(_c9 + 0x18, Memory.U(_c9 + 0x18) | 1);
-        Memory.I(_c9 + 0x1C, fov);
-        Camera.NodeSetMatrix_18AF40(node, pose);
-        _pose = pose;
-        FovDegrees = fov * 360f / 65536f;
+        Camera.CameraLensUpdate_270280(_c9, GameCamera.TimeStruct); // 2026-12-16
+        _pose = Memory.M(node); // Amedo 2026-12-16
+        FovDegrees = Memory.I(_c9 + 0x1C) * 360f / 65536f; // Amedo 2026-12-16
     }
 
-    public void Warp(Matrix4x4 transform)
+    // 2026-12-16
+    public void Warp(AgentLabAgent character, Matrix4x4 transform, uint linkFlags)
     {
-        if (_c9 != 0 && Camera.Handle(_comp + 0x20) != 0) Camera.CameraTransform_27B760(_c9, transform); // Amedo 2026-12-04
+        if (!_cameras.TryGetValue(KeyOf(character), out uint comp)) return;
+        if (_link == 0) _link = Camera.Alloc(0x50, "chunk link"); // Amedo 2026-12-16
+        Memory.Q(_link, linkFlags); // Amedo 2026-12-16
+        Memory.M(_link + 0x10, transform); // Amedo 2026-12-16
+        if (OwnerOf(comp) is { } owner) owner.Listed = true; // 2026-12-16
+        uint obj = Camera.Handle(comp + 0x20);
+        uint c9 = obj != 0 ? Camera.CameraComponent(obj) : 0u;
+        if (c9 != 0) Camera.CameraTransform_27B760(c9, _link); // 2026-12-16
+        if (comp != _comp) return;
         _pose *= transform; // Amedo 2026-10-02
         _prevPose *= transform; // Amedo 2026-11-14
     }

@@ -53,7 +53,7 @@ public sealed partial class GameCamera
             EyeUpdate_2737F0(y, time, x);
         }
         else if (vy == VtCutEyeRig) CutEyeUpdate_278108(y, time, x);
-        else { Missing($"eye rig vtable 0x{vy:X}"); return; }
+        else if (vy != VtFreeEyeRig) { Missing($"eye rig vtable 0x{vy:X}"); return; } // 2026-12-16
         uint b = M.U(d + 0xC);
         if (b == 0) return;
         if ((flags & 1) == 0 || M.B(y + 0x30) == 0)
@@ -63,10 +63,10 @@ public sealed partial class GameCamera
         }
         if (M.B(y + 0x31) == 0)
         {
-            FilterAccelerate_27D5D0(b, false);
+            FilterAccelerate_27D5D0(b, 0); // 2026-12-16
             FilterDefaults_27D858(b);
         }
-        else FilterAccelerate_27D5D0(b, true);
+        else FilterAccelerate_27D5D0(b, 1); // 2026-12-16
         FilterUpdate_27A0C0(b, time, y + 0x20);
         if ((flags & 2) != 0) return;
         uint zd2 = ZoneData(M.U(d + 4));
@@ -96,16 +96,19 @@ public sealed partial class GameCamera
         if (M.U(d + 0x10) != 0)
         {
             ShakeUpdate_26FB40(0x3BD7B0);
-            if (y == 0 || ((M.Q(y + 0x40) >> 12) & 1) != 0) rot = ToQ(M.V(d + 0x20));
+            if (y == 0 || KeepsRigRotationVirtual(y)) rot = ToQ(M.V(d + 0x20)); // 2026-12-16
             M.V(d + 0x20, ToV(rot));
         }
         return (rot, eye, fov);
     }
 
+    // 2026-12-16
+    public bool KeepsRigRotationVirtual(uint y) => M.U(y + 0x34) == VtEyeRig && KeepsRigRotation_27BBB0(y);
+
     public void DirectorUpdateVirtual(uint d, uint time)
     {
         uint vt = M.U(d + 0x30); // Amedo 2026-09-29
-        if (vt == VtPlayerDirector || vt == VtCutDirector) DirectorUpdate_26EB98(d, time);
+        if (vt == VtPlayerDirector || vt == VtCutDirector || vt == VtFreeDirector) DirectorUpdate_26EB98(d, time); // 2026-12-16
         else Missing($"director vtable 0x{vt:X}");
     }
 
@@ -125,11 +128,12 @@ public sealed partial class GameCamera
             {
                 DirectorUpdateVirtual(next, time);
                 (newRot, newEye, newFov) = Pose_26F028(next, current);
-                t = el * M.F(SecondsPerTick) / (M.I(c9 + 0x38) * M.F(SecondsPerTick));
+                t = GameMath.Ps2Div(GameMath.Ps2Mul(GameMath.CvtSW(el), M.F(SecondsPerTick)), GameMath.Ps2Mul(GameMath.CvtSW(M.I(c9 + 0x38)), M.F(SecondsPerTick))); // 2026-12-16
                 if (((M.U(c9 + 0x18) >> 3) & 7) == 2)
                 {
-                    float t3 = t * t * t;
-                    t = t * t * 3f - (t3 + t3);
+                    float tt = GameMath.Ps2Mul(t, t); // 2026-12-16
+                    float t3 = GameMath.Ps2Mul(t, tt); // 2026-12-16
+                    t = GameMath.Ps2Sub(GameMath.Ps2Mul(tt, 3f), GameMath.Ps2Add(t3, t3)); // 2026-12-16
                 }
             }
             else
@@ -158,15 +162,47 @@ public sealed partial class GameCamera
         }
         else
         {
-            fov = GameMath.Trunc((newFov * GameMath.UnitToRad * t + fov * GameMath.UnitToRad * (1f - t)) * GameMath.RadToUnit);
+            fov = Mix(fov, newFov, t); // 2026-12-16
             var q = GameMath.Slerp_187100(t, rot, newRot);
             m = GameMath.QuatToMatrix_18E620(q);
-            m.M41 = eye.X + (newEye.X - eye.X) * t;
-            m.M42 = eye.Y + (newEye.Y - eye.Y) * t;
-            m.M43 = eye.Z + (newEye.Z - eye.Z) * t;
+            m.M41 = GameMath.Ps2Add(eye.X, GameMath.Ps2Mul(GameMath.Ps2Sub(newEye.X, eye.X), t)); // 2026-12-16
+            m.M42 = GameMath.Ps2Add(eye.Y, GameMath.Ps2Mul(GameMath.Ps2Sub(newEye.Y, eye.Y), t)); // 2026-12-16
+            m.M43 = GameMath.Ps2Add(eye.Z, GameMath.Ps2Mul(GameMath.Ps2Sub(newEye.Z, eye.Z), t)); // 2026-12-16
             m.M44 = 1f;
         }
         return (m, fov);
+    }
+
+    // 2026-12-16
+    public void CameraLensUpdate_270280(uint c9, uint time)
+    {
+        if ((M.B(time) & 1) != 0)
+        {
+            uint node = M.U(M.U(c9) + 8);
+            NodeRefresh_18AFA8(node);
+            var (pose, fov) = CameraUpdate_26FD80(c9, time, M.M(node));
+            M.U(c9 + 0x18, M.U(c9 + 0x18) | 1);
+            M.I(c9 + 0x1C, fov);
+            uint obj = M.U(c9);
+            if (NodeSetMatrix_18AF40(M.U(obj + 8), pose) != 0)
+            {
+                if (QueueObject_197048 is null) Missing("0x197048 QueueObject (the world's moved queue)");
+                else QueueObject_197048(obj);
+            }
+        }
+        UpdateNode_191E30(c9, time);
+    }
+
+    public Action<uint>? QueueObject_197048 { get; set; } // Amedo 2026-12-16
+
+    // 2026-12-16
+    public void CameraLensStep_27B810(uint c9, uint time)
+    {
+        uint d = M.U(c9 + 0x2C);
+        if (d != 0) DirectorActivateVirtual(d, M.U(c9));
+        d = M.U(c9 + 0x30);
+        if (d != 0) DirectorActivateVirtual(d, M.U(c9));
+        M.U(c9 + 8, M.U(time + 4));
     }
 
     public uint StartTransition_2700C0(uint c9, uint director, int ticks, uint mode)
