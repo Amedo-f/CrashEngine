@@ -157,11 +157,12 @@ public sealed partial class AgentLabWorld
     // Amedo
     public bool StartCutscene_176A48(float seconds, AgentLabAgent by)
     {
-        float fade = seconds * 0.5f;
+        float fade = GameMath.Ps2Mul(seconds, 0.5f); // 2026-12-18
         if (GameMode == ModePlay)
         {
             _requestedMode = ModeCutscene;
             BottomShown = true; // Amedo
+            GalleryWord_08 &= ~4ul; // 2026-12-18
             HoldPlayer_178038();
             DisablePlayerControl_17C190();
             ClearBottomText_120FF8(); // Amedo
@@ -172,6 +173,7 @@ public sealed partial class AgentLabWorld
             return true;
         }
         if (GameMode != ModeCutsceneAlt) return false;
+        GalleryWord_08 &= ~4ul; // 2026-12-18
         BottomShown = true; // Amedo
         Oleg.Show_259B20(Oleg.Groups_08[Oleg.CutsceneGroup], Seconds(fade), 0); // Amedo
         return true;
@@ -180,10 +182,11 @@ public sealed partial class AgentLabWorld
     // Amedo
     public bool EndCutscene_176B98(float seconds, AgentLabAgent by)
     {
-        float fade = seconds * 0.5f;
+        float fade = GameMath.Ps2Mul(seconds, 0.5f); // 2026-12-18
         if (GameMode == ModeCutscene)
         {
             _requestedMode = ModeExitCutscene;
+            GalleryWord_08 &= ~4ul; // 2026-12-18
             Oleg.Hide_259BC0(Oleg.Groups_08[Oleg.CutsceneGroup], Seconds(fade), 0); // Amedo
             Log?.Invoke($"[mode {Now:0.00}s] CutsceneEnd({seconds:0.##}) by {by.Entity.Name}: 0xD -> 0xB, HUD back over {fade:0.##}s");
             Sounds?.Groups.DuckEnd_1E58F0(); // Amedo 2026-10-06

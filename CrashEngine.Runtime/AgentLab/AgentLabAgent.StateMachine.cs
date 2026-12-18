@@ -78,18 +78,14 @@ public sealed partial class AgentLabAgent
 
     private void OpenLevel(int depth, BehaviourScript script, int state)
     {
+        if (depth >= Levels.Count) Levels.Add(new Level().Construct_21FF00()); // 2026-12-18
+        var level  = Levels[depth]; // 2026-12-18
         var parent = Levels[depth - 1];
         int sub    = script.SubIndexOrSlot(state); // Amedo 2026-11-18
         var graph  = script.UsesObjectSlot(state) ? RootController().Slot(sub).Graph : World.Behaviour((ushort)sub); // Amedo
-        var level  = new Level
-        {
-            Graph     = graph,
-            Current   = graph?.StartState ?? -1,
-            EnterTime = parent.EnterTime,
-            Depth     = depth,
-        };
-        if (depth < Levels.Count) Levels[depth] = level;
-        else Levels.Add(level);
+        level.Start_21FF80(graph, World.Now); // 2026-12-18
+        level.Depth     = depth; // 2026-12-18
+        level.EnterTime = parent.EnterTime; // 2026-12-18
         ActiveDepth = depth;
     }
 
@@ -141,7 +137,7 @@ public sealed partial class AgentLabAgent
             if (winner >= 0)
             {
                 if (script.HasSub(self)) StopDeeper(ctx);
-                else EndPacket();
+                else EndPacket_20C268(); // 2026-12-18
                 return AfterBody(RunBody(winner, ctx), ctx);
             }
 
@@ -201,7 +197,7 @@ public sealed partial class AgentLabAgent
         if (winner < 0) return false;
 
         if (script.HasSub(state)) StopDeeper(ctx);
-        EndPacket();
+        EndPacket_20C268(); // 2026-12-18
         int old  = ctx.Current;
         int next = RunBody(winner, ctx);
         if (next < 0) next = old;

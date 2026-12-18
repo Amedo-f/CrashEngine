@@ -8,6 +8,7 @@ namespace CrashEngine.Runtime.AgentLab;
 public sealed partial class AgentLabAgent
 {
     private string? _textStyleKey; // Amedo 2026-10-01
+    internal byte Rank_8C = 0xFF; // 2026-12-18
     private string TextStyleKey => _textStyleKey ??= Screen.TextStyles.ObjectKey(Chunk.Name, Instance.Source.GetID());
 
     // 2026-12-02
@@ -20,6 +21,23 @@ public sealed partial class AgentLabAgent
     }
 
     private static readonly Level ObjectPackLevel = new(); // 2026-12-02
+
+    // 2026-12-18
+    private void TriggerInstancesByRank_250A88(uint arg0)
+    {
+        byte global = AgentLabWorld.TriggerRank_309D49;
+        int mode = (int)((arg0 >> 16) & 0xFF);
+        var query = World.StartQuery(0x400, 1, 0, true, this);
+        if (Chunk.Cells_160 is { } grid) InstanceCell.QueryChunkInstancesOfKinds_1F16B0(grid, 2, query);
+        if (global == 0xFF || mode > 3) return;
+        for (int k = 0; k < query.Count_4; k++)
+        {
+            if (query.Results_0[k] is not { Gone: false, Owner: AgentLabAgent other }) continue;
+            byte rank = other.Rank_8C;
+            if (mode == 0 ? rank == Rank_8C : mode == 1 ? rank == global : mode == 2 ? rank < global : global >= rank)
+                World.PostMessage_197A30(other, (ushort)(arg0 & 0xFFFF), this);
+        }
+    }
 
     private void Execute(PS2BehaviourCommand cmd, Level ctx)
     {
@@ -39,6 +57,26 @@ public sealed partial class AgentLabAgent
             case 582: AddSensor_23D9E8(a); return; // Amedo 2026-10-05
             case 136: SetSensor_223CB0(a); return; // Amedo 2026-10-05
             case 139: SetInfluence_223DB0(a); return; // Amedo 2026-10-05
+            case 137: if (FindSensor_23F910((int)(Arg(0) & 0xFF)) is { } weighted) weighted.Value = Clamp_18C2A0(GameMath.Ps2Add(weighted.Value, F(1)), 0f, 1f); return; // 2026-12-18
+            case 140: Influence08 = Clamp_18C2A0(GameMath.Ps2Add(Influence08, F(0)), -1f, 1f); return; // 2026-12-18
+            case 141: if (FindSensor_23F910((int)(Arg(0) & 0xFF)) is { } senseOff) senseOff.Enabled = false; return; // 2026-12-18
+            case 142: if (FindSensor_23F910((int)(Arg(0) & 0xFF)) is { } senseOn) senseOn.Enabled = true; return; // 2026-12-18
+            case 143: // 2026-12-18
+            case 144: if (_sensors110 is { } allSenses) foreach (var anySense in allSenses) anySense.Enabled = cmd.CommandIndex == 144; return; // 2026-12-18
+            case 175: if (_controller is { } ownerRef) _slot118 = ownerRef.Destroyed ? null : ownerRef; return; // 2026-12-18
+            case 624: AgentLabWorld.ScriptFlag_309560 = 1; return; // 2026-12-18
+            case 15: return; // 2026-12-18
+            case 208: Rank_8C = (byte)ValueOf(Arg(0)); return; // 2026-12-18
+            case 209: AgentLabWorld.TriggerRank_309D49 = (byte)ValueOf(Arg(0)); return; // 2026-12-18
+            case 210: TriggerInstancesByRank_250A88(Arg(0)); return; // 2026-12-18
+            case 16: NowStrafe_2224D0(Arg(0), true); return; // 2026-12-18
+            case 646: if (IconOgi_261548(Arg(0) & 0xFF) is var gaugeOgi && gaugeOgi != 0xFFFF) World.SetHudIcon_1711A8(2, gaugeOgi); return; // 2026-12-18
+            case 662: World.CutsceneCamera?.PlayerCameraReset_15E538(); return; // 2026-12-18
+            case 588: FaceTowardsCamera_10FC18(); return; // 2026-12-18
+            case 199: NextLinkInList_222A48(a); return; // 2026-12-18
+            case 18: NowTurn_2156F8(Arg(0), true); return; // 2026-12-18
+            case 19: NowTurn_2156F8(Arg(0), false); return; // 2026-12-18
+            case 17: NowStrafe_2224D0(Arg(0), false); return; // 2026-12-18
             case 118: SetLookTarget_21C930(Arg(0), Arg(1)); return; // Amedo 2026-09-28
             case 78: SetObject(Arg(0), Arg(1)); return;
             case 79: Keep_20FE50(Arg(0)); return; // Amedo 2026-09-30
@@ -69,6 +107,7 @@ public sealed partial class AgentLabAgent
             case 567: SetFocusPositionToPlayer_1212D0(); return; // 2026-12-09
             case 214: World.Rumble_27B4F0?.Invoke(BitConverter.UInt32BitsToSingle(Arg(0))); return; // Amedo
             case 187: case 188: case 189: case 190: case 191: ShadowCommand_224210(cmd.CommandIndex, a); return; // Amedo
+            case 192: ClearShadowSlot_224580(Arg(0)); return; // 2026-12-18
             case 204: SetFocusPositionOffset_2150C0(a); return; // Amedo
             case 205: SetFocusPositionAtAngle_2154D8(Arg(0), Arg(1)); return; // Amedo
             case 62:
@@ -81,6 +120,8 @@ public sealed partial class AgentLabAgent
             case 119: ClearImpact_2530D0(); return; // Amedo
             case 121: FocusBesidePlayer_213970(F(0)); return; // Amedo
             case 150: StrafeTowardsTarget_218278(a); return; // Amedo
+            case 113: SnapRotation_222608(Arg(0), F(1), F(2), F(3)); return; // 2026-12-18
+            case 553: AttachAllLinked_129250(Arg(0)); return; // 2026-12-18
             case 554: DetachAll_1292D0(); return; // Amedo 2026-10-05
             case 67:
             case 101:
@@ -114,7 +155,7 @@ public sealed partial class AgentLabAgent
             case 648: SetCountedValue_11FA08(F(0)); return; // 2026-12-03
             case 649: ClearCountedValue_11FA60(); return; // 2026-12-03
             case 63: ctx.Stopped = true; PacketEnded_23D8B0(); _pendingDefault = true; return; // Amedo
-            case 531: ctx.Stopped = true; _pendingDefault = true; return;
+            case 531: ctx.Stopped = true; PacketEnded_23D8B0(); _pendingDefault = true; return; // 2026-12-18
             case 66: Message = NoMessage; _messageSource = null; MessageTime = double.NegativeInfinity; return; // Amedo 2026-09-28
             case 68: SetCounter(Arg(0), Arg(1)); return;
             case 69: ModifyCounter(Arg(0), Arg(1), Arg(2)); return; // Amedo
@@ -122,7 +163,7 @@ public sealed partial class AgentLabAgent
             case 164: AddToLinkedObjectsByte_218FD8(Arg(0), Arg(1), Arg(2)); return; // Amedo
             case 85: DestroyMe_220A38(Arg(0)); return; // 2026-12-04
             case 86: // Amedo 2026-10-05
-                if (Chunk is { } scene)
+                if (ChunkA0 is { } scene) // 2026-12-17
                     scene.Sounds[Arg(6) & 1] = new SceneSound((byte)Arg(0), (Arg(0) & 0x100) != 0, (Arg(0) & 0x200) != 0,
                                                               BitConverter.UInt32BitsToSingle(Arg(1)), BitConverter.UInt32BitsToSingle(Arg(2)), BitConverter.UInt32BitsToSingle(Arg(3)));
                 return;
@@ -152,11 +193,12 @@ public sealed partial class AgentLabAgent
             case 57: RequestAttachmentFocus_221D68(Arg(0)); return; // Amedo 2026-09-30
             case 211: _timer5C = World.NowTicks; return; // Amedo 2026-09-30
             case 212: _timer5C = 0; return;
+            case 157: UnlinkTarget_220C58(Arg(0)); return; // 2026-12-18
             case 158: SetTouchMessage_253498(a); return; // Amedo 2026-09-30
             case 159: ClearTouchMessage_2534F8(); return;
             case 206: _lockDepth = ActiveDepth; return; // Amedo 2026-09-30
             case 207: _lockDepth = 0xFF; return;
-            case 566: if (World.Player is { } thrower) _slot118 = thrower; return; // Amedo 2026-09-30
+            case 566: if (World.Player is { } thrower && TakesPackets) _slot118 = thrower; return; // 2026-12-17
             case 110: _hasStoredPosition = false; return;
             case 173: _pathIndex = (int)(Arg(0) & 0xFF); return;
             case 171: RequestOnTarget(Arg(0), Arg(1)); return; // Amedo 2026-09-28
@@ -180,6 +222,7 @@ public sealed partial class AgentLabAgent
             case 626: // Amedo
             case 627:
             case 628:
+            case 629: // 2026-12-18
             case 560:
             case 559: // Amedo
             case 652: CutsceneCamera(cmd.CommandIndex, a); return; // Amedo
@@ -196,7 +239,7 @@ public sealed partial class AgentLabAgent
                 if (RootController().Slot((int)(Arg(0) & 0xFFFF)) is { Graph: { } g } r) // Amedo
                 {
                     var entered = EnterChannel((int)((Arg(0) >> 16) & 1)); // Amedo 2026-10-05
-                    _pendingBehaviour = (g, r.Starter, this, this); // 2026-12-04
+                    QueueStart_23E3F8(g, r.Starter, this, this); // 2026-12-19
                     LeaveChannel(entered);
                 }
                 return;
@@ -212,6 +255,7 @@ public sealed partial class AgentLabAgent
             case 602: World.FadeoutScreen_1124D0(Arg(0), F(1), F(3), F(4), F(5)); return; // Amedo
             case 527: SetChiChiGrass_11F348(Arg(0)); return; // 2026-12-09
             case 584: return; // Amedo
+            case 197: case 530: case 532: case 536: case 538: case 550: case 568: case 609: case 610: return; // 2026-12-17
             case 520: World.PickUpHealth_11A270(this); return; // Amedo 2026-10-04
             case 535: World.AddCrystal_122370(); return; // Amedo 2026-10-01
             case 537: World.AddGem_11A188((int)Arg(0)); return; // Amedo 2026-10-01
@@ -256,16 +300,16 @@ public sealed partial class AgentLabAgent
             case 587: TouchResponse_10D060(Arg(0)); return; // Amedo 2026-10-01
             case 575: FocusNearNav_113150(Arg(0)); return; // Amedo 2026-10-05
             case 169: PointToward_214CD0(Arg(0), F(1)); return;
-            case 196: StopStoredSound_23DB30(); return;
-            case 215: ModifyStoredSound_224CE8(Arg(0), F(1), F(2)); return; // Amedo
+            case 196: if (TakesPackets) StopStoredSound_23DB30(); return; // 2026-12-18
+            case 215: if (TakesPackets) ModifyStoredSound_224CE8(Arg(0), F(1), F(2)); return; // 2026-12-18
             case 599: ReleaseCharacter_122610(); return;
             case 605: DismissCharacter_1229F8(Arg(0)); return; // Amedo 2026-10-06
             case 616: PlaceCharacterInChunk_122AF8(Arg(0)); return; // Amedo
             case 611: SetCharacterHomeChunk_122B68(); return;
             case 613: World.DisablePlayerControl_17C190(); return; // Amedo
-            case 127: if (_physics is { } gravityCtrl) SetRigidBodyGravity_253988(gravityCtrl, F(0)); return; // Amedo
-            case 129: ActivatePhysics_2461C0(); return; // Amedo
-            case 128: if (_physics is { } sleptCtrl) DeactivateRigidBody_253830(sleptCtrl); return; // 2026-12-13
+            case 127: if (TakesPackets && _physics is { } gravityCtrl) SetRigidBodyGravity_253988(gravityCtrl, F(0)); return; // 2026-12-18
+            case 129: if (TakesPackets) ActivatePhysics_2461C0(); return; // 2026-12-18
+            case 128: if (TakesPackets && _physics is { } sleptCtrl) DeactivateRigidBody_253830(sleptCtrl); return; // 2026-12-18
             case 203: _physics?.Body?.SetBoxInertia_289630(F(0), 1f, 1f, 1f); return; // 2026-12-13
             case 70: ContinueColliderMotion_243F80(a); return; // 2026-12-13
             case 71: _physics?.RevertColliderMotion_253E48(); return; // 2026-12-13
@@ -284,7 +328,7 @@ public sealed partial class AgentLabAgent
             case 552: TriggerLinkedGenericObjects_129040(); return; // 2026-12-04
             case 77: AgentFlags &= ~0x40u; return;
             case 519: TriggerBalancedCrateFalling(); return;
-            case 166: TouchAround_22E888(FloatValueOf(Arg(0))); return; // Amedo 2026-10-05
+            case 166: TouchAround_22E888(RootController().FloatValueOf(Arg(0))); return; // 2026-12-18
             case 76: ApplyImpulse_244FC8(a); return; // Amedo 2026-10-06
             case 580: PushStandingOn_123668(a); return; // Amedo 2026-10-06
             case 49: ThrowAttachedObject_24DD10(a); return; // Amedo 2026-10-06
@@ -307,10 +351,11 @@ public sealed partial class AgentLabAgent
             case 542: ClearTrails(); return;
             case 44: SetCollisions(a); return; // Amedo 2026-09-27
             case 53: ReleaseRigidBody_23DED8(); return; // Amedo
-            case 12: SetWobble(a); return;
-            case 572: _searchEnded_88 = false; _foundCover_88 = false; _noCover_88 = false; SetWobble(a); return; // 2026-12-14
+            case 12: FollowMotionBlock_23DB78(a, ContextClock_197618()); return;
+            case 572: _searchEnded_88 = false; _foundCover_88 = false; _noCover_88 = false; FollowMotionBlock_23DB78(a, ContextClock_197618()); return; // 2026-12-14
             case 13: ClearWobble(); return;
             case 87: AlterWobblePhase_21C320(a); return; // Amedo
+            case 152: AddWobblePhase_21C570(a); return; // 2026-12-18
             case 148: SetWobbleAmplitude_223AF8(a); return; // Amedo
             case 631: PushPlayerSkate_11B830(F(0)); return; // Amedo
             case 650: SuspendPlayerVehicle_1299C8((int)Arg(0), true); return; // Amedo
@@ -333,7 +378,7 @@ public sealed partial class AgentLabAgent
             case 577: BecomeSticky_11F440(a); return; // Amedo
             case 581: BecomeNormal_11F4F8(Arg(0)); return;
             case 614: SetNode120Flag_11F610(Arg(0)); return;
-            case 84: ReleaseMotionBlock_23DDD0(); return; // Amedo
+            case 84: if (TakesPackets) ReleaseMotionBlock_23DDD0(); return; // 2026-12-18
             case 120:
                 if ((AgentFlags & 0x8000) == 0) return; // Amedo 2026-10-06
                 ActivateResponse_23D648();
@@ -342,7 +387,7 @@ public sealed partial class AgentLabAgent
             case 525: RaycastFocusPosition(a); return;
             case 125:
                 if (_hasFocusPosition)
-                    FocusAt(_focusPosition + new System.Numerics.Vector3(BitConverter.UInt32BitsToSingle(Arg(1)), BitConverter.UInt32BitsToSingle(Arg(2)), BitConverter.UInt32BitsToSingle(Arg(3))));
+                    FocusAt(new System.Numerics.Vector3(GameMath.Ps2Add(_focusPosition.X, F(1)), GameMath.Ps2Add(_focusPosition.Y, F(2)), GameMath.Ps2Add(_focusPosition.Z, F(3)))); // 2026-12-17
                 return;
             case 515:
             {
@@ -419,7 +464,7 @@ public sealed partial class AgentLabAgent
         int count = (int)(arg0 & 0xF);
         int pick = count == 1 ? 0 : World.Rng.GetRandom_18C018(count); // Amedo
         int slot = (int)((args[5 + pick / 4] >> (8 * (pick % 4))) & 0xFF);
-        float blend = FloatValueOf(args[1]); // Amedo 2026-09-27
+        float blend = RootController().FloatValueOf(args[1]); // 2026-12-18
         if (RootController() is { } root && !ReferenceEquals(root, this)) // Amedo 2026-09-28
         {
             if (ForeignSlot(root, slot, blend) is not { } foreign) return;
@@ -470,13 +515,13 @@ public sealed partial class AgentLabAgent
         float speed = 1f;
         if ((arg0 & 0x4000) != 0)
         {
-            speed = FloatValueOf(args[2]);
-            if ((arg0 & 0x10000) != 0) speed += World.Rng.GetRandFloat__18C130(FloatValueOf(args[3])); // Amedo
+            speed = RootController().FloatValueOf(args[2]); // 2026-12-18
+            if ((arg0 & 0x10000) != 0) speed = GameMath.Ps2Add(speed, World.Rng.GetRandFloat__18C130(RootController().FloatValueOf(args[3]))); // 2026-12-18
         }
         else if ((arg0 & 0x8000) != 0)
         {
-            float wanted = FloatValueOf(args[2]);
-            speed = wanted > 0f ? GameMath.Ps2Div(naturalDuration, wanted) : 1e30f; // 2026-12-10
+            float wanted = RootController().FloatValueOf(args[2]); // 2026-12-18
+            speed = wanted < 0f ? 1e30f : GameMath.Ps2Div(naturalDuration, wanted); // 2026-12-18
         }
         return speed;
     }
@@ -557,7 +602,7 @@ public sealed partial class AgentLabAgent
     private void DestroyMe_220A38(uint way)
     {
         if ((way & 7) >= 3) return;
-        ReleaseParts_23CF38();
+        NodeSleep_58(); // 2026-12-18
         Sleep_197508();
     }
 }

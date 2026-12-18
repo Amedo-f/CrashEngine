@@ -41,6 +41,7 @@ public sealed partial class AgentLabAgent
     // Amedo
     private void ClearComponent_23DC90()
     {
+        _mask?.Stop_121A58(); // 2026-12-18
         if (_bossAim?.Owner?.Anim is { } anim) _bossAim.Detach_121960(anim);
         _bossAim = null;
         _mask = null;
@@ -142,18 +143,23 @@ public sealed partial class AgentLabAgent
     internal void ObjectComponent_114()
     {
         if (_destroyed || !Entity.Active) return;
-        float dt = (int)Math.Round(World.Dt * 9000.0) * (1f / 9000f); // Amedo
         if (_mask is not null) _mask.Frame_117070(); // 2026-12-14
-        else if (_spline is { } spline) SplineUpdate_118E48(spline, dt);
+        else if (_spline is { } spline) SplineUpdate_118E48(spline); // 2026-12-18
         else if (_skate is { } skate) SkateFrame_1197D8(skate); // Amedo
     }
 
     // Amedo 2026-10-01
     internal void CrateGroup_17A9A0()
     {
-        if (!_destroyed && !Chunk.Drew_800000 && (AgentFlags & 0x200) != 0) SetDrawn_200(false); // 2026-12-03
         if (_destroyed || !Entity.Active || ControllerType != 13) return;
-        CrateStep((int)Math.Round(World.Dt * 9000.0) * (1f / 9000f));
+        CrateStep(CrashEngine.Core.GameMath.Ps2Mul(CrashEngine.Core.GameMath.CvtSW((int)Math.Round(World.Dt * 9000.0)), CrashEngine.Core.AnimationPlayback.SecondsPerClockUnit)); // 2026-12-18
+    }
+
+    // 2026-12-18
+    internal void AgentNodeUpdate_17A9A0()
+    {
+        if (_destroyed || !InChunk_A0) return; // Amedo
+        if (!Chunk.Drew_800000 && (AgentFlags & 0x200) != 0) SetDrawn_200(false);
     }
 
     public void SetRendered(bool on)

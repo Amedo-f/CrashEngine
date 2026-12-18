@@ -38,7 +38,7 @@ public sealed partial class AgentLabAgent
         if (controller is not null) _controller = controller;
         Trace($"request '{g.Name}' from {(controller ?? this).Entity.Name}{(channel != 0 ? " on channel 1" : "")}");
         var entered = EnterChannel(channel);
-        _pendingBehaviour = (g, starter, this, this);
+        QueueStart_23E3F8(g, starter, this, this); // 2026-12-19
         LeaveChannel(entered);
     }
 
@@ -77,7 +77,7 @@ public sealed partial class AgentLabAgent
     private void PlayMovie_121028(uint arg0, uint arg1)
     {
         int movie = RootController().ValueOf(arg0);
-        int fade = (int)(BitConverter.UInt32BitsToSingle(arg1) * 9000f);
+        int fade = CrashEngine.Core.GameMath.Trunc(CrashEngine.Core.GameMath.Ps2Mul(BitConverter.UInt32BitsToSingle(arg1), CrashEngine.Core.GameMath.SecToTick)); // 2026-12-18
         Trace($"play movie {movie} (fade {fade} ticks)");
         World.RequestMovie_17B868(fade, movie);
     }
@@ -121,12 +121,7 @@ public sealed partial class AgentLabAgent
         if (root.GameObject is not { } obj) return null;
         ushort animId = slot < obj.AnimationSlots.Count ? obj.AnimationSlots[slot] : (ushort)0xFFFF;
         ushort ogiId = slot < obj.OGISlots.Count ? obj.OGISlots[slot] : (ushort)0xFFFF;
-        if (ogiId == 0xFFFF)
-        {
-            if (animId != 0xFFFF) World.Unimplemented("animation", 0x211B08, "controller slot with an animation but no OGI");
-            else Anim?.RequestNone(blend);
-            return null;
-        }
+        if (ogiId == 0xFFFF) return null; // 2026-12-18
         var group = World.ForeignGroup(this, ogiId, animId);
         Anim ??= Entity.Get<AnimatedObject>();
         return group;

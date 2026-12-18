@@ -19,15 +19,17 @@ public sealed partial class AgentLabAgent : Component
         public int Else = -1; // Amedo 2026-11-18
         private Compiled.BehaviourScript? _script; // Amedo 2026-11-18
         private int _scriptVersion = -1;
+        private PS2BehaviourGraph? _scriptGraph; // Amedo 2026-12-18
 
         // Amedo 2026-11-18
         public Compiled.BehaviourScript? Script
         {
             get
             {
-                if (_scriptVersion == Compiled.CompiledBehaviours.Version) return _script;
+                if (_scriptVersion == Compiled.CompiledBehaviours.Version && ReferenceEquals(_scriptGraph, Graph)) return _script; // Amedo 2026-12-18
                 _script = Compiled.CompiledBehaviours.For(Graph);
                 _scriptVersion = Compiled.CompiledBehaviours.Version;
+                _scriptGraph = Graph; // Amedo 2026-12-18
                 return _script;
             }
         }
@@ -36,6 +38,34 @@ public sealed partial class AgentLabAgent : Component
         public bool Reenter;
         public int Depth;
         public ushort Value_1A = 0xFFFF; // Amedo
+
+        // 2026-12-18
+        public Level Construct_21FF00()
+        {
+            Stopped = false;
+            Reenter = false;
+            Value_1A = 0xFFFF;
+            Graph = null;
+            Else = -1;
+            Current = -1;
+            Entered = -1;
+            EnterTime = 0;
+            Depth = 0;
+            return this;
+        }
+
+        // 2026-12-18
+        public void Start_21FF80(PS2BehaviourGraph? graph, double time)
+        {
+            Graph = graph;
+            Current = graph?.StartState ?? -1;
+            Entered = -1;
+            Stopped = false;
+            Reenter = false;
+            EnterTime = time;
+            Else = -1;
+            Depth = 0;
+        }
     }
 
     public AgentLabWorld World { get; }
@@ -47,10 +77,11 @@ public sealed partial class AgentLabAgent : Component
     public int ActiveDepth { get; private set; }
     public PS2BehaviourGraph? Behaviour { get; private set; }
     public TwinBehaviourControlPacket? ControlPacket { get; private set; }
-    public int Priority { get; private set; } = -1;
-    public bool Restartable { get; private set; } // Amedo 2026-09-27
-    private object? _startedBy;
-    private int _startedPriority;
+    private StarterReceivers? _receivers; // 2026-12-18
+    public int Priority { get => _receivers?.Priority ?? -1; private set => (_receivers ??= new()).Priority = value; } // 2026-12-18
+    public bool Restartable { get => _receivers?.Restartable ?? false; private set => (_receivers ??= new()).Restartable = value; } // 2026-12-18
+    private object? _startedBy { get => _receivers?.Starter; set => (_receivers ??= new()).Starter = value; } // 2026-12-18
+    private int _startedPriority { get => _receivers?.StartedPriority ?? 0; set => (_receivers ??= new()).StartedPriority = value; } // 2026-12-18
     public int RunningPriority => Priority >= 0 ? Priority : _startedPriority;
     private uint _agentFlags; // Amedo 2026-10-01
     public uint AgentFlags
@@ -72,9 +103,18 @@ public sealed partial class AgentLabAgent : Component
     public const ushort NoMessage = 0xFFFF;
     private (ushort Message, AgentLabAgent? Sender)? _inbox;
     public Dictionary<int, int> Counters { get; } = new();
-    public List<AgentLabAgent?> Participants { get; private set; } = new(); // Amedo 2026-09-30
+    public List<AgentLabAgent?> Participants { get => _receivers?.Instances ?? NoParticipants; private set => (_receivers ??= new()).Instances = value; } // 2026-12-18
+    private static readonly List<AgentLabAgent?> NoParticipants = new(); // Amedo 2026-12-18
 
     private (PS2BehaviourGraph Graph, TwinBehaviourStarter? Starter, AgentLabAgent? Originator, AgentLabAgent? Requester)? _pendingBehaviour; // Amedo 2026-09-27
+    private bool _hasRunner_A0; // 2026-12-19: the node's runner 0 (+0xA0): made on its first queued start, gone at StopRunners (ours' channel 1 = _otherChannel)
+
+    // 2026-12-19: ObjectNodeBase::StartBehaviour (the runner of the channel made when it has none: 0x23E42C)
+    private void QueueStart_23E3F8(PS2BehaviourGraph graph, TwinBehaviourStarter? starter, AgentLabAgent? originator, AgentLabAgent? requester)
+    {
+        if (_channel == 0) _hasRunner_A0 = true;
+        _pendingBehaviour = (graph, starter, originator, requester);
+    }
     private bool _pendingDefault;
     private bool _destroyed;
     private Vector3 _initPosition;
@@ -185,7 +225,12 @@ public sealed partial class AgentLabAgent : Component
 
         // Amedo 2026-11-21
         if (_pendingBehaviour is not null) { if (Levels[0].Stopped) Finish(); }
-        else if (_pendingDefault) { _pendingDefault = false; RestartSpawnBehaviour(); }
+        else if (_pendingDefault)
+        {
+            _pendingDefault = false;
+            if (Levels[0].Stopped) Finish(); // 2026-12-18
+            RestartSpawnBehaviour();
+        }
         else if (Levels[0].Stopped) Finish();
     }
 
@@ -195,20 +240,39 @@ public sealed partial class AgentLabAgent : Component
         Trace($"start behaviour '{graph.Name}' ({graph.ScriptStates.Count} states, start {graph.StartState}){(_channel != 0 ? $" on channel {_channel}" : "")}"); // Amedo 2026-09-30
         if (IsCharacterObject && !ReferenceEquals(this, World.Player) && graph.Name?.Contains("DEATH", StringComparison.Ordinal) == true)
             World.Log?.Invoke($"[AgentLab {World.Now:0.00}s] {Entity.Name} (not the player) starts '{graph.Name}' (by {(requester ?? originator)?.Entity.Name ?? "-"})");
-        if (Behaviour is not null) Cleanup_23D820(); // Amedo 2026-09-30
-        EndPacket();
-        AssignParticipants(starter, originator); // 2026-12-04
-        Requester = requester; // Amedo 2026-09-27
-        Levels.Clear();
-        Levels.Add(new Level { Graph = graph, Current = graph.StartState, EnterTime = World.Now });
-        ActiveDepth = 0;
-        _lockDepth  = 0xFF; // Amedo 2026-09-30
-        Behaviour   = graph;
-        _startedBy       = (object?)starter ?? graph; // Amedo 2026-09-27
-        _startedPriority = (starter?.Priority ?? graph.Priority) & 0x7F;
-        Priority         = -1;
-        Restartable      = false;
+        if (_receivers is { } taken) // 2026-12-18
+        {
+            taken.ReleaseAll_2542F8(this);
+            _receivers = taken;
+            taken.Reset_2543E8(starter, graph);
+        }
+        else _receivers = new StarterReceivers().Construct_254280(starter, graph); // 2026-12-18
+        _lockDepth = 0xFF; // 2026-12-18
+        Requester = requester; // 2026-12-18
+        _receivers.Resolve_24C0C8(this, graph, starter); // 2026-12-18
         _timer5C         = 0; // 2026-12-02
+    }
+
+    // 2026-12-18
+    private void Start_20C350(StarterReceivers started, PS2BehaviourGraph graph)
+    {
+        if (_channel == 0) _hasRunner_A0 = true; // Amedo 2026-12-19: a runner started is there (a participant's is read straight, 0x24C1E4)
+        _receivers = started;
+        Behaviour = graph;
+        for (int i = 1; i < Levels.Count; i++) Levels[i].Start_21FF80(null, World.Now);
+        _lastPacket = null;
+        _packetRunning = false;
+        _packetApplied = false;
+        _lockDepth = 0xFF;
+        ControlPacket = null;
+        _packetEnd_54 = 0;
+        _syncUnit_50 = 0;
+        _packetStart = 0;
+        _pendingBehaviour = null;
+        Requester = started.Originator;
+        if (Levels.Count == 0) Levels.Add(new Level().Construct_21FF00());
+        Levels[0].Start_21FF80(graph, World.Now);
+        ActiveDepth = 0;
     }
 
     public void Deliver(ushort message, AgentLabAgent? sender = null) => World.PostMessage_197A30(this, message, sender); // Amedo 2026-09-30
@@ -221,11 +285,17 @@ public sealed partial class AgentLabAgent : Component
         MessageArrived_22E770(); // Amedo 2026-11-17
         Trace($"message {message} from {sender?.Entity.Name ?? "-"}"); // Amedo
         if (GameObject is null) return;
-        foreach (var tb in GameObject.TriggerBehaviours)
+        if (GameObject.TriggerBehaviours.Count != 0) OnTriggerMessage_233F28(message, sender); // 2026-12-18: the node's virtual +0x9C when its object lists triggers (0x22E848)
+    }
+
+    // 2026-12-18
+    private void OnTriggerMessage_233F28(ushort message, AgentLabAgent? sender)
+    {
+        foreach (var tb in GameObject!.TriggerBehaviours)
             if (tb.MessageID == message && World.ResolveBehaviour(tb.TriggerBehaviour) is { Graph: { } g } r)
             {
                 var entered = EnterChannel(tb.BehaviourCallerIndex & 1); // Amedo 2026-09-30
-                if (CanRequest(g, r.Starter)) _pendingBehaviour = (g, r.Starter, sender, sender); // Amedo 2026-09-28
+                if (CanRequest(g, r.Starter)) QueueStart_23E3F8(g, r.Starter, sender, sender); // 2026-12-19
                 LeaveChannel(entered);
                 break;
             }
@@ -237,7 +307,7 @@ public sealed partial class AgentLabAgent : Component
         object requested = (object?)starter ?? g;
         int priority = starter?.Priority ?? g.Priority;
         if (_pendingBehaviour is { } pending && priority < (pending.Starter?.Priority ?? pending.Graph.Priority)) return false;
-        if (Behaviour is null) return true;
+        if (_receivers is null) return true; // 2026-12-18
         int running = RunningPriority;
         if (priority < running) return false;
         return !(priority == running && ReferenceEquals(requested, _startedBy) && !Restartable);
@@ -267,7 +337,7 @@ public sealed partial class AgentLabAgent : Component
         else
         {
             Trace($"event slot 0x{slot:X} -> '{g.Name}'{(channel != 0 ? $" on channel {channel}" : "")}");
-            _pendingBehaviour = (g, r.Starter, originator, originator); // 2026-12-04
+            QueueStart_23E3F8(g, r.Starter, originator, originator); // 2026-12-19
         }
         LeaveChannel(entered);
     }
@@ -292,28 +362,19 @@ public sealed partial class AgentLabAgent : Component
     {
         if (World.ResolveBehaviour(id) is not { Graph: { } g } r) return;
         Trace($"behaviour 0x{id:X} -> '{g.Name}'");
-        _pendingBehaviour = (g, r.Starter, originator, originator); // 2026-12-04
+        QueueStart_23E3F8(g, r.Starter, originator, originator); // 2026-12-19
     }
 
-    private void AssignParticipants(TwinBehaviourStarter? starter, AgentLabAgent? originator)
+    // 2026-12-18
+    private AgentLabAgent? InstanceOfConvention_20FA48(TwinBehaviourAssigner a) => (int)a.AssignType switch
     {
-        Participants.Clear();
-        if (starter is null) { Participants.Add(this); return; }
-        foreach (var a in starter.Assigners)
-        {
-            switch ((int)a.AssignType)
-            {
-                case 0: Participants.Add(this); break;
-                case 2: Participants.Add(a.GlobalObjectId != 0xFFFF ? LinkAt(a.GlobalObjectId) : null); break; // Amedo
-                case 3: Participants.Add(a.GlobalObjectId != 0xFFFF ? World.GlobalAgent_3B5750(a.GlobalObjectId & 0xFF) : null); break; // Amedo
-                case 4: Participants.Add(World.Player); break;
-                case 8: Participants.Add(originator); break;
-                default: Participants.Add(null); break; // Amedo
-            }
-            if (Participants.Count > 1 && a.Behaviour > 0)
-                World.Unimplemented("participant", (int)a.AssignType, "controlled participant (own behaviour)");
-        }
-    }
+        0 => this,
+        2 => a.GlobalObjectId != 0xFFFF ? LinkAt(a.GlobalObjectId) : null, // Amedo
+        3 => a.GlobalObjectId != 0xFFFF ? World.GlobalAgent_3B5750(a.GlobalObjectId & 0xFF) : null, // Amedo
+        4 => World.Player,
+        8 => Requester,
+        _ => null,
+    };
 
     private void Finish()
     {
@@ -325,10 +386,16 @@ public sealed partial class AgentLabAgent : Component
     // Amedo
     private void Stop_20C4A8()
     {
+        if (_receivers is { } used) used.Users = (used.Users - 1) & 0xF; // 2026-12-18
+        _receivers = null; // 2026-12-18
         EndPacket();
         Behaviour = null;
-        Levels.Clear();
+        if (Levels.Count > 0) Levels[0].Graph = null; // 2026-12-18
+        _lockDepth = 0xFF; // 2026-12-18
+        _packetStart = 0; // 2026-12-18
+        _packetEnd_54 = 0; // 2026-12-18
         _timer5C = 0; // 2026-12-02
+        ActiveDepth = 0; // 2026-12-18
     }
 
     private bool Tracing => World.TraceFilter is not null && World.TraceMatches(Entity.Name); // Amedo 2026-10-05

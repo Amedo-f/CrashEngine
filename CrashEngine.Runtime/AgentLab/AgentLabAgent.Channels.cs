@@ -1,4 +1,3 @@
-using System.Numerics;
 using Twinsanity.TwinsanityInterchange.Common.AgentLab;
 using Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code.AgentLab;
 
@@ -13,11 +12,7 @@ public sealed partial class AgentLabAgent
         public int ActiveDepth;
         public PS2BehaviourGraph? Behaviour;
         public TwinBehaviourControlPacket? ControlPacket;
-        public int Priority = -1;
-        public bool Restartable;
-        public object? StartedBy;
-        public int StartedPriority;
-        public List<AgentLabAgent?> Participants = new();
+        public StarterReceivers? Receivers; // 2026-12-18
         public AgentLabAgent? Requester;
         public (PS2BehaviourGraph Graph, TwinBehaviourStarter? Starter, AgentLabAgent? Originator, AgentLabAgent? Requester)? Pending;
         public bool PendingDefault;
@@ -25,21 +20,91 @@ public sealed partial class AgentLabAgent
         public int LockDepth = 0xFF;
         public int Timer5C;
         public bool PacketApplied, PacketRunning;
-        public double PacketStart;
-        public long PacketDeadline; // Amedo 2026-12-01
-        public Vector3? SrcKey, SrcRoute, SrcSpecial;
-        public AgentLabAgent? SrcTarget;
-        public bool Moving, TranslationDone, RotationDone, Smooth;
-        public bool MotionUnused3; // 2026-12-15
-        public Vector3 MoveStart, MoveTarget;
-        public double MoveRate;
-        public Quaternion RotStart, RotTarget;
-        public bool Turns; // Amedo
-        public bool Chasing, ChaseAir, ChaseClimb; // Amedo
-        public float ChaseSpeed, ChaseCurrentSpeed, HomePower = 1f, Banking, Damping, MaxBank = 80f, SqrTolerance;
-        public bool Springing, SpringNoOvershoot; // Amedo
-        public float SpringK, SpringDamping;
-        public Vector3 SpringForce;
+        public int PacketStart; // 2026-12-15
+        public int PacketEnd; // 2026-12-15
+        public uint SyncUnit; // 2026-12-15
+        public TwinBehaviourControlPacket? LastPacket; // 2026-12-15
+        public byte Joint = NoJoint; // 2026-12-15
+        public float SqrTolerance;
+    }
+
+    // 2026-12-18
+    private sealed class StarterReceivers
+    {
+        public object? Starter;
+        public List<AgentLabAgent?> Instances = new();
+        public AgentLabAgent? Originator;
+        public int Priority = -1;
+        public int StartedPriority;
+        public bool Restartable;
+        public int AssignerCount;
+        public int Users;
+        public int Running;
+
+        // 2026-12-18
+        public StarterReceivers Construct_254280(TwinBehaviourStarter? starter, PS2BehaviourGraph graph)
+        {
+            Reset_2543E8(starter, graph);
+            Originator = null;
+            return this;
+        }
+
+        // 2026-12-18
+        public void Reset_2543E8(TwinBehaviourStarter? starter, PS2BehaviourGraph graph)
+        {
+            Starter = (object?)starter ?? graph;
+            StartedPriority = (starter?.Priority ?? graph.Priority) & 0x7F;
+            Priority = -1;
+            Restartable = false;
+            AssignerCount = (starter?.Assigners.Count ?? 1) & 0xF;
+        }
+
+        // 2026-12-18
+        public void ReleaseAll_2542F8(AgentLabAgent runner)
+        {
+            for (int index = 0; index < AssignerCount; index++)
+            {
+                if ((Running & 1 << index) == 0) continue;
+                var node = index < Instances.Count ? Instances[index] : null;
+                runner.Stop_20C4A8();
+                node?.Cleanup_23D820();
+            }
+            Running = 0;
+            Users = 0;
+        }
+
+        // 2026-12-18
+        public void Resolve_24C0C8(AgentLabAgent runner, PS2BehaviourGraph graph, TwinBehaviourStarter? starter)
+        {
+            Users = 0;
+            Running = 0;
+            SetInstance(0, runner);
+            Originator = runner.Requester;
+            int slot = runner._channel;
+            Running = 1;
+            Users = 1;
+            runner.Start_20C350(this, graph);
+            for (int index = 1; index < AssignerCount; index++)
+            {
+                var assigner = starter!.Assigners[index];
+                var instance = runner.InstanceOfConvention_20FA48(assigner);
+                SetInstance(index, instance);
+                var assigned = assigner.Behaviour > 0 ? runner.World.Behaviour((uint)(assigner.Behaviour - 1)) : null;
+                if (assigned is null || instance is null) continue;
+                var entered = instance.EnterChannel(slot);
+                instance.Start_20C350(this, assigned);
+                instance.LeaveChannel(entered);
+                Running |= 1 << index;
+                Users++;
+            }
+        }
+
+        // Amedo 2026-12-18
+        private void SetInstance(int index, AgentLabAgent? instance)
+        {
+            while (Instances.Count <= index) Instances.Add(null);
+            Instances[index] = instance;
+        }
     }
 
     private ChannelState? _otherChannel;
@@ -53,11 +118,7 @@ public sealed partial class AgentLabAgent
         (ActiveDepth, s.ActiveDepth) = (s.ActiveDepth, ActiveDepth);
         (Behaviour, s.Behaviour) = (s.Behaviour, Behaviour);
         (ControlPacket, s.ControlPacket) = (s.ControlPacket, ControlPacket);
-        (Priority, s.Priority) = (s.Priority, Priority);
-        (Restartable, s.Restartable) = (s.Restartable, Restartable);
-        (_startedBy, s.StartedBy) = (s.StartedBy, _startedBy);
-        (_startedPriority, s.StartedPriority) = (s.StartedPriority, _startedPriority);
-        (Participants, s.Participants) = (s.Participants, Participants);
+        (_receivers, s.Receivers) = (s.Receivers, _receivers); // 2026-12-18
         (Requester, s.Requester) = (s.Requester, Requester);
         (_pendingBehaviour, s.Pending) = (s.Pending, _pendingBehaviour);
         (_pendingDefault, s.PendingDefault) = (s.PendingDefault, _pendingDefault);
@@ -67,48 +128,27 @@ public sealed partial class AgentLabAgent
         (_packetApplied, s.PacketApplied) = (s.PacketApplied, _packetApplied);
         (_packetRunning, s.PacketRunning) = (s.PacketRunning, _packetRunning);
         (_packetStart, s.PacketStart) = (s.PacketStart, _packetStart);
-        (_packetDeadline, s.PacketDeadline) = (s.PacketDeadline, _packetDeadline);
-        (_srcKey, s.SrcKey) = (s.SrcKey, _srcKey);
-        (_srcRoute, s.SrcRoute) = (s.SrcRoute, _srcRoute);
-        (_srcTarget, s.SrcTarget) = (s.SrcTarget, _srcTarget);
-        (_srcSpecial, s.SrcSpecial) = (s.SrcSpecial, _srcSpecial);
-        (_moving, s.Moving) = (s.Moving, _moving);
-        (_translationDone, s.TranslationDone) = (s.TranslationDone, _translationDone);
-        (_rotationDone, s.RotationDone) = (s.RotationDone, _rotationDone);
-        (_motionUnused3, s.MotionUnused3) = (s.MotionUnused3, _motionUnused3); // 2026-12-15
-        (_smooth, s.Smooth) = (s.Smooth, _smooth);
-        (_moveStart, s.MoveStart) = (s.MoveStart, _moveStart);
-        (_moveTarget, s.MoveTarget) = (s.MoveTarget, _moveTarget);
-        (_moveRate, s.MoveRate) = (s.MoveRate, _moveRate);
-        (_rotStart, s.RotStart) = (s.RotStart, _rotStart);
-        (_rotTarget, s.RotTarget) = (s.RotTarget, _rotTarget);
-        (_turns, s.Turns) = (s.Turns, _turns); // Amedo
-        (_chasing, s.Chasing) = (s.Chasing, _chasing);
-        (_chaseAir, s.ChaseAir) = (s.ChaseAir, _chaseAir);
-        (_chaseClimb, s.ChaseClimb) = (s.ChaseClimb, _chaseClimb); // Amedo
-        (_chaseSpeed, s.ChaseSpeed) = (s.ChaseSpeed, _chaseSpeed);
-        (_chaseCurrentSpeed, s.ChaseCurrentSpeed) = (s.ChaseCurrentSpeed, _chaseCurrentSpeed);
-        (_homePower, s.HomePower) = (s.HomePower, _homePower);
-        (_banking, s.Banking) = (s.Banking, _banking);
-        (_damping, s.Damping) = (s.Damping, _damping);
-        (_maxBank, s.MaxBank) = (s.MaxBank, _maxBank);
+        (_packetEnd_54, s.PacketEnd) = (s.PacketEnd, _packetEnd_54); // 2026-12-15
+        (_syncUnit_50, s.SyncUnit) = (s.SyncUnit, _syncUnit_50); // 2026-12-15
+        (_lastPacket, s.LastPacket) = (s.LastPacket, _lastPacket); // 2026-12-15
+        (_joint_27, s.Joint) = (s.Joint, _joint_27); // 2026-12-15
         (_sqrTolerance, s.SqrTolerance) = (s.SqrTolerance, _sqrTolerance);
-        (_springing, s.Springing) = (s.Springing, _springing); // Amedo
-        (_springNoOvershoot, s.SpringNoOvershoot) = (s.SpringNoOvershoot, _springNoOvershoot);
-        (_springK, s.SpringK) = (s.SpringK, _springK);
-        (_springDamping, s.SpringDamping) = (s.SpringDamping, _springDamping);
-        (_springForce, s.SpringForce) = (s.SpringForce, _springForce);
         _channel ^= 1;
     }
 
     // Amedo
     internal void StopRunners_23E498()
     {
-        var entered = EnterChannel(0); // Amedo
-        Stop_20C4A8();
-        _pendingBehaviour = null;
-        _pendingDefault = false;
-        LeaveChannel(entered);
+        if (_hasRunner_A0) // 2026-12-19: runner 0 only when there is one (0x23E4B4)
+        {
+            var entered = EnterChannel(0); // Amedo
+            Stop_20C4A8();
+            _pendingBehaviour = null;
+            _pendingDefault = false;
+            Levels.Clear(); // 2026-12-18
+            LeaveChannel(entered);
+            _hasRunner_A0 = false; // 2026-12-19
+        }
         if (_otherChannel is { } other) // Amedo
         {
             var second = EnterChannel(1);
