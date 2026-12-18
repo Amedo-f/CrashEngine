@@ -13,7 +13,9 @@ public sealed partial class AgentLabWorld : IInstanceNodes
     // Amedo 2026-12-14
     void IInstanceNodes.AddNodes_198730(InstanceCell instance)
     {
-        if (instance is not AgentCell { Agent: var agent } || agent.NodesListed) return;
+        if (instance is not AgentCell { Agent: var agent }) return;
+        if (agent.HasLinkList) AddAttachmentsNode_198C20(agent); // 2026-12-17
+        if (agent.NodesListed) return;
         agent.NodesListed = true;
         Reregister_198730(agent);
     }
@@ -21,7 +23,9 @@ public sealed partial class AgentLabWorld : IInstanceNodes
     // Amedo 2026-12-14
     void IInstanceNodes.RemoveNodes_198888(InstanceCell instance)
     {
-        if (instance is AgentCell { Agent: var agent }) agent.NodesListed = false;
+        if (instance is not AgentCell { Agent: var agent }) return;
+        agent.NodesListed = false;
+        RemoveAttachmentsNode_198CA0(agent); // 2026-12-17
     }
 
     // Amedo 2026-12-14

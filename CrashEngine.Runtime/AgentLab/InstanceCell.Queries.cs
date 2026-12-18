@@ -245,6 +245,22 @@ public abstract partial class InstanceCell
         return (ushort)(query.Count_4 - before);
     }
 
+    // 2026-12-15
+    public static bool BoxAboveIsOverlapped_241538(InstanceCell self, InstanceCell?[]? chunkCells, uint kinds, InstanceSearch query)
+    {
+        var place = self.Place_8;
+        place.RotateAndTranslate_18AFA8();
+        var m = place.Matrix;
+        var col = self.Collision_10;
+        var hull = col.OwnBoxHull();
+        float up = Ps2Sub(Ps2Add(col.OwnBox_50.Max.Y, 0.01f), col.OwnBox_50.Min.Y);
+        m.M41 = Ps2Add(m.M41, 0f);
+        m.M43 = Ps2Add(m.M43, 0f);
+        m.M42 = Ps2Add(m.M42, up);
+        query.SkipInQuery_1EFCC8(self);
+        return ChunkInstancesInHull_1F17C8(chunkCells, hull, m, kinds, query, false) != 0;
+    }
+
     // 2026-12-07
     [System.Runtime.CompilerServices.SkipLocalsInit] // Amedo 2026-12-10
     public static uint ChunkInstancesInHull_1F17C8(InstanceCell?[]? lists, ConvexHull hull, in Matrix4x4 matrix, uint kinds, InstanceSearch query, bool byPlace)

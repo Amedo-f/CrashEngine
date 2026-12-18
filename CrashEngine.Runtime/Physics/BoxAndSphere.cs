@@ -57,6 +57,7 @@ public struct BoxAndSphere
     {
         low = box.Min;
         high = box.Max;
+        
     }
 
     // 2026-12-14

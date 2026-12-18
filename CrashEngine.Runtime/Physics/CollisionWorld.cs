@@ -33,6 +33,7 @@ public sealed partial class CollisionWorld
     public readonly record struct Triangle(Vector3 A, Vector3 B, Vector3 C, float WB, float WC, float WA, int Surface)
     {
         public Vector3 Vertex(int i) => i switch { 0 => A, 1 => B, _ => C }; // Amedo 2026-12-15
+        public Vector4 Corner(int i) => new(Vertex(i), i == 0 ? WA : i == 1 ? WB : WC); // 2026-12-15
     }
 
     public static CollisionWorld? FromLevel(PS2AnyTwinsanityRM2 rm2, PS2AnyTwinsanityRM2? globalRm2)

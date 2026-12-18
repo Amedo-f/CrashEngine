@@ -43,6 +43,9 @@ public abstract partial class InstanceCell
     public readonly InstanceHulls Collision_10; // 2026-12-07
     public abstract PlaceTransform Place_8 { get; } // 2026-12-07
     public virtual IReadOnlyList<Physics.ConvexHull>? DynamicSceneryHulls => null; // Amedo 2026-12-07
+
+    // 2026-12-19: GetGameNode (0x192118) on the instance: kind 4, its dynamic scenery node (the agent's kinds: AgentLabAgent.GetGameNode_192118)
+    internal object? GetGameNode_192118(int kind) => kind == 4 ? DynamicSceneryHulls : null;
     public virtual bool CopyModelJointTransform(uint joint, ref Matrix4x4 transform) => false; // Amedo 2026-12-07
     public virtual void QueueObject_197048() { } // Amedo 2026-12-07
     public virtual object Owner => this; // Amedo 2026-12-08
@@ -252,19 +255,8 @@ public sealed class TriggerCell : InstanceCell
     public override object Owner => Trigger; // Amedo 2026-12-08
     public override uint Flags_4 { get; set; } // Amedo 2026-12-09
     public override uint Components_D4 => TriggerComponent_80;
-    private PlaceTransform? _place; // Amedo 2026-12-07
 
-    // Amedo 2026-12-07
-    public override PlaceTransform Place_8
-    {
-        get
-        {
-            if (_place is not null) return _place;
-            _place = new PlaceTransform().Construct_18AE40();
-            _place.SetPlaceMatrix_18AF40(Trigger.Matrix);
-            return _place;
-        }
-    }
+    public override PlaceTransform Place_8 => Trigger.Place; // 2026-12-18
 }
 
 // 2026-12-15

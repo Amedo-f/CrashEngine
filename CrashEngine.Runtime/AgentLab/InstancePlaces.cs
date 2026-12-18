@@ -72,7 +72,7 @@ public sealed class InstancePlaces
     }
 
     // Amedo
-    public InstancePlace? FindIn_1982C0(AgentLabWorld world, WorldChunk chunk)
+    public InstancePlace? FindIn_1982C0(AgentLabWorld world, WorldChunk? chunk) // 2026-12-17
     {
         InstancePlace? found = null;
         foreach (var e in Entries)

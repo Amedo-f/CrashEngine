@@ -28,6 +28,19 @@ public sealed class InstanceHulls
     public int JointMatrixCount_78;
     public GameOgi? JointMatricesOgi_7C;
     public ushort[]? Surfaces_80;
+    private ConvexHull? _ownBoxHull; // Amedo
+    private MinMaxBox _ownBoxHullOf; // Amedo
+
+    // Amedo 2026-12-15
+    internal ConvexHull OwnBoxHull()
+    {
+        if (_ownBoxHull is null || OwnBox_50.Min != _ownBoxHullOf.Min || OwnBox_50.Max != _ownBoxHullOf.Max)
+        {
+            _ownBoxHull = ConvexHull.Box(new Vector3(OwnBox_50.Min.X, OwnBox_50.Min.Y, OwnBox_50.Min.Z), new Vector3(OwnBox_50.Max.X, OwnBox_50.Max.Y, OwnBox_50.Max.Z));
+            _ownBoxHullOf = OwnBox_50;
+        }
+        return _ownBoxHull;
+    }
 
     public InstanceHulls(InstanceCell owner)
     {
@@ -62,8 +75,8 @@ public sealed class InstanceHulls
     {
         if (Hull_4 is not null || GivenHull_8 is not null) return 1;
         if (Ogi_70 is { } ogi) return ogi.HullCount_48;
-        if (DynamicSceneryOf() is not { } model) return 0;
-        return model.Count;
+        if (Owner_0.GetGameNode_192118(4) is null) return 0; // 2026-12-19: its dynamic scenery node (0x1F04F8)
+        return ((IReadOnlyList<ConvexHull>)Owner_0.GetGameNode_192118(4)!).Count; // 2026-12-19: looked up again for its count (0x1F0514)
     }
 
     // 2026-12-07
