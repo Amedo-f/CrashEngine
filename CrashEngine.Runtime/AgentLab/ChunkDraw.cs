@@ -42,6 +42,8 @@ public class ChunkView
     private readonly Vector4[] _clip = new Vector4[6];
     private readonly Vector4[] _portal = new Vector4[4];
     private int _tested;
+    private int _meshTested; // 2026-12-17
+    public readonly ChunkCulling Culling = new(); // 2026-12-17
 
     // Amedo
     public void Lens(bool hasLens, int fov, float near, float far, Matrix4x4? toClip)
@@ -52,6 +54,7 @@ public class ChunkView
         Far = far;
         ToClip = toClip;
         if (toClip is { } m) GameMath.FrustumPlanes(m, _clip);
+        if (hasLens) Culling.SetViewFrustum_1EEC80(fov, near, far, Screen.Oleg.OverlayQueue.Widescreen_30A744 ? 1.7777778f : 1.3333334f); // 2026-12-17
     }
 
     // Amedo
@@ -65,6 +68,9 @@ public class ChunkView
         Viewer = place.Translation;
         ThroughPortal = !portal.IsEmpty;
         if (ThroughPortal) portal.Slice(1, 4).CopyTo(_portal);
+        if (!HasLens) return; // 2026-12-17
+        if (portal.IsEmpty) Culling.LoadChunkPlanes_1E8778(place); // 2026-12-17
+        else Culling.LoadPortalPlanes_1E8910(place, portal); // 2026-12-17
     }
 
     // Amedo
@@ -77,9 +83,35 @@ public class ChunkView
         return through == OutOfView ? OutOfView : through == PartlyInView ? PartlyInView : seen;
     }
 
-    public virtual void TestCell(Vector3 min, Vector3 max) => _tested = Test(min, max); // Amedo
+    // 2026-12-17
+    public virtual void TestCell(Vector3 min, Vector3 max)
+    {
+        if (HasLens) Culling.TestBox_1C0(new Vector4(min, 0f), new Vector4(max, 0f));
+        else _tested = Test(min, max); // Amedo
+    }
 
-    public virtual int CellResult() => _tested; // Amedo
+    public virtual int CellResult() => HasLens ? Culling.Result_1F5FB0() : _tested; // 2026-12-17
+
+    // 2026-12-17
+    public virtual void TestBoxOnVu0_1F5FE8(in Vector4 min, in Vector4 max, in Matrix4x4 model)
+    {
+        if (HasLens)
+        {
+            Culling.TestBoxAt_500(min, max, model);
+            return;
+        }
+        var lo = new Vector3(float.MaxValue);
+        var hi = new Vector3(float.MinValue);
+        for (int i = 0; i < 8; i++)
+        {
+            var corner = GameMath.Transform_18E4F0(model, new Vector4((i & 1) == 0 ? min.X : max.X, (i & 2) == 0 ? min.Y : max.Y, (i & 4) == 0 ? min.Z : max.Z, 1f));
+            lo = Vector3.Min(lo, new Vector3(corner.X, corner.Y, corner.Z));
+            hi = Vector3.Max(hi, new Vector3(corner.X, corner.Y, corner.Z));
+        }
+        _meshTested = Test(lo, hi);
+    }
+
+    public virtual int MeshResult_1F6028() => HasLens ? Culling.Result_1F5FB0() : _meshTested; // 2026-12-17
 
     // Amedo
     public static void LensPlanes(int fov, float near, float far, Span<Vector4> planes)

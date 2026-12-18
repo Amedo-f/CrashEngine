@@ -29,6 +29,14 @@ public sealed partial class AgentLabAgent
         return true;
     }
 
+    // 2026-12-18
+    private void ClearShadowSlot_224580(uint arg0)
+    {
+        if (!ShadowComponent(false)) return;
+        int slot = (int)(arg0 & 0xFF);
+        if (slot < Instance.RuntimeShadowSlots!.Length) Instance.RuntimeShadowSlots[slot] = null; // Amedo
+    }
+
     // Amedo
     private void SetShadowSlot_211B08(uint arg0)
     {

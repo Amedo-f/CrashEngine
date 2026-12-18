@@ -38,7 +38,7 @@ public sealed partial class AgentLabAgent
     public uint Metric => _metric;
     public ushort ActivityExtra => _extra;
     public bool InTree => _treeNode is not null;
-    public (Vector3 Min, Vector3 Max) TreeBox => WorldBox();
+    public (Vector3 Min, Vector3 Max) TreeBox => (Cell.BoxMin_40, Cell.BoxMax_50); // 2026-12-15
     public int Phase { get; internal set; }
     public int RegisterOrder { get; internal set; } // Amedo
     public bool LastGateRan { get; private set; } = true;
@@ -279,6 +279,7 @@ public sealed partial class AgentLabAgent
     }
 
     internal bool NodesListed = true; // Amedo 2026-12-14
+    internal bool AttachmentsListed; // 2026-12-17
 
     // Amedo
     internal void QueueDraw_1E9DA0(List<AgentLabAgent> front, List<AgentLabAgent> back)
@@ -286,6 +287,15 @@ public sealed partial class AgentLabAgent
         if (!Rendered || Asleep || Ogi is null) return;
         if (_modelSolid) back.Add(this);
         else front.Add(this);
+    }
+
+    // 2026-12-18
+    internal void QueueDrawCulled_1E9F90(List<AgentLabAgent> front, List<AgentLabAgent> back, int seen)
+    {
+        if (!Rendered || Asleep || Ogi is null) return;
+        if (_modelSolid) back.Add(this);
+        else if (seen == ChunkView.InView) front.Add(this);
+        else if (seen == ChunkView.PartlyInView) back.Add(this);
     }
 
     // 2026-12-10
@@ -391,7 +401,9 @@ public sealed partial class AgentLabAgent
             if (Instance is { } solidInst) solidInst.RuntimeMetric = _metric; // 2026-12-03
             return;
         }
-        float dSq = GameMath.DistanceSq(viewer, GamePosition);
+        var at = Place.Matrix; // 2026-12-18
+        float dx = GameMath.Ps2Sub(viewer.X, at.M41), dy = GameMath.Ps2Sub(viewer.Y, at.M42), dz = GameMath.Ps2Sub(viewer.Z, at.M43); // 2026-12-18
+        float dSq = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(dx, dx), GameMath.Ps2Mul(dy, dy)), GameMath.Ps2Mul(dz, dz)); // 2026-12-18
         int value = dSq >= 2147483520f ? int.MaxValue : (int)dSq;
         _metric = (uint)value & MetricFar;
         _seenFrame = World.Frame; // Amedo 2026-10-01

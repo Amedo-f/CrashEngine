@@ -34,6 +34,7 @@ public sealed class DynamicSceneryInstance
     internal IReadOnlyList<ConvexHull> Hulls => _hulls; // Amedo 2026-12-07
     private SceneryCell? _cell; // Amedo
     internal SceneryCell Cell => _cell ??= new SceneryCell(this);
+    public readonly SceneryMeshes Meshes_2C; // 2026-12-17
 
     public DynamicSceneryInstance(Entity entity, DynamicSceneryAnimator animator, TwinDynamicSceneryModel model, WorldChunk chunk)
     {
@@ -43,6 +44,8 @@ public sealed class DynamicSceneryInstance
         _animator = animator;
         _frames = animator.FrameCount;
         _hulls = model.BoundingBoxBuilders.Select(ConvexHull.From).ToArray();
+        Meshes_2C = new SceneryMeshes(model.LodFlag != 0 ? 0 : 1, model.LodFlag != 0 ? 1 : 0); // 2026-12-17
+        Meshes_2C.SetBox_1E9700(1f, Camera.SubCamera.V(model.BoundingBox[0]), Camera.SubCamera.V(model.BoundingBox[1]), 0); // 2026-12-17
         Body = new CharacterBody(this) { StateFlags = uint.MaxValue };
         Cell.Collision_10.Bits_20 |= InstanceHulls.StopsBodies; // 2026-12-14
         animator.LogicDriven = true;
@@ -106,6 +109,14 @@ public sealed class DynamicSceneryInstance
         Body.Parts.Clear();
         foreach (var hull in _hulls) Body.Parts.Add((hull, _matrix));
         if (_frames <= 0) Place.SetPlaceMatrix_18AF40(_matrix); // Amedo 2026-12-07
+        if ((AgentFlags & 0x400) != 0) PlaceMeshes_201288(); // 2026-12-17
+    }
+
+    // 2026-12-17
+    private void PlaceMeshes_201288()
+    {
+        Place.RotateAndTranslate_18AFA8();
+        Meshes_2C.Matrices_C[0] = Place.Matrix;
     }
 
     // Amedo

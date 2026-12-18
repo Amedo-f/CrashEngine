@@ -20,7 +20,7 @@ public sealed class SceneryTree
         public InstanceCell? DynamicInstances_24; // 2026-12-14
         public WorldChunk? Chunk_30; // 2026-12-14
         public bool Leaf; // Amedo 2026-12-14
-        public int Meshes; // Amedo 2026-12-14
+        public SceneryMeshes? Meshes_2C; // 2026-12-17
 
         // 2026-12-14
         public void SleepInstances_1F0A20(in InstanceFilter filter)
@@ -79,7 +79,7 @@ public sealed class SceneryTree
                 Min = new Vector3(src.UnkVec2.X, src.UnkVec2.Y, src.UnkVec2.Z),
                 Max = new Vector3(src.UnkVec3.X, src.UnkVec3.Y, src.UnkVec3.Z),
                 Leaf = src is not TwinSceneryNode, // Amedo 2026-12-14
-                Meshes = src.MeshIDs?.Count ?? 0, // Amedo 2026-12-14
+                Meshes_2C = SceneryMeshes.Read_1F34A8(src), // 2026-12-17
             };
             count++;
             if (src is TwinSceneryNode branch)
@@ -147,5 +147,66 @@ public sealed class SceneryTree
             if (dist - r < 0f) inside = false;
         }
         return inside ? 1 : 2;
+    }
+}
+
+// 2026-12-17
+public sealed class SceneryMeshes
+{
+    public readonly int MeshCount_0, LodCount_2;
+    public readonly Vector4[] Boxes_4;
+    public readonly Matrix4x4[] Matrices_C;
+    public bool FirstItem_8 = true; // Amedo 2026-12-17
+
+    // 2026-12-17
+    public SceneryMeshes(int meshCount, int lodCount)
+    {
+        MeshCount_0 = meshCount;
+        LodCount_2 = lodCount;
+        Boxes_4 = new Vector4[2 * (meshCount + lodCount)];
+        Matrices_C = new Matrix4x4[meshCount + lodCount];
+    }
+
+    // 2026-12-17
+    public static SceneryMeshes? Read_1F34A8(TwinSceneryBaseType source)
+    {
+        int meshes = source.MeshIDs.Count, total = meshes + source.LodIDs.Count;
+        if (total == 0) return null; // Amedo 2026-12-17
+        var set = new SceneryMeshes(meshes, total - meshes);
+        for (int i = 0; i < total; i++)
+        {
+            var box = source.BoundingBoxes[i];
+            set.Boxes_4[2 * i] = Camera.SubCamera.V(box[0]);
+            set.Boxes_4[2 * i + 1] = Camera.SubCamera.V(box[1]);
+            set.Matrices_C[i] = Camera.SubCamera.M(i < meshes ? source.MeshModelMatrices[i] : source.LodModelMatrices[i - meshes]);
+        }
+        return set;
+    }
+
+    // 2026-12-17
+    public void SetBox_1E9700(float extra, in Vector4 min, in Vector4 max, int index)
+    {
+        float x = GameMath.Ps2Mul(GameMath.Ps2Sub(min.X, max.X), 0.5f);
+        float y = GameMath.Ps2Mul(GameMath.Ps2Sub(min.Y, max.Y), 0.5f);
+        float z = GameMath.Ps2Mul(GameMath.Ps2Sub(min.Z, max.Z), 0.5f);
+        float radius = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(x, x), GameMath.Ps2Mul(y, y)), GameMath.Ps2Mul(z, z)));
+        Boxes_4[2 * index] = new Vector4(min.X, min.Y, min.Z, radius);
+        Boxes_4[2 * index + 1] = new Vector4(max.X, max.Y, max.Z, extra);
+    }
+
+    // 2026-12-17
+    public int Draw_1EDF38(ChunkView view) => MeshCount_0 + LodCount_2;
+
+    // 2026-12-17
+    public int DrawCulled_1EE130(ChunkView view)
+    {
+        if (!FirstItem_8) return 0;
+        int drawn = 0;
+        for (int i = 0; i < MeshCount_0 + LodCount_2; i++)
+        {
+            view.TestBoxOnVu0_1F5FE8(Boxes_4[2 * i], Boxes_4[2 * i + 1], Matrices_C[i]);
+            if (view.MeshResult_1F6028() != ChunkView.OutOfView) drawn++;
+        }
+        return drawn;
     }
 }

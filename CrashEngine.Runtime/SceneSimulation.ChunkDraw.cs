@@ -115,6 +115,7 @@ public sealed partial class SceneSimulation : AgentLab.IChunkDraw
     }
 
     public Func<(Matrix4x4 Pose, int Fov, float Near, float Far)?>? DrawCameraOverride { get; set; } // Amedo 2026-12-14
+    private bool _chunkViewTurns; // Amedo 2026-12-17
 
     // Amedo 2026-12-14
     private void DrawScene(WorldChunk chunk, bool cells)
@@ -122,6 +123,7 @@ public sealed partial class SceneSimulation : AgentLab.IChunkDraw
         var rootToChunk = Matrix4x4.Identity;
         if (!ReferenceEquals(chunk, World.RootChunk)) Matrix4x4.Invert(chunk.ToRoot, out rootToChunk);
         Matrix4x4 place;
+        _chunkViewTurns = _hostShowsGameCamera && DrawCameraOverride is null && GameCamera is { HasPose: true } && _controlBasis is null; // Amedo 2026-12-17
         if (DrawCameraOverride?.Invoke() is { } given)
         {
             place = given.Pose;
