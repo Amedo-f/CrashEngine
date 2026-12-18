@@ -434,6 +434,13 @@ public static partial class GameMath
         return new Matrix4x4(r0.X, r0.Y, r0.Z, r0.W, r1.X, r1.Y, r1.Z, r1.W, r2.X, r2.Y, r2.Z, r2.W, r3.X, r3.Y, r3.Z, r3.W);
     }
 
+    // 2026-12-18
+    public static void PreMultiply_18CE28(ref Matrix4x4 m, in Matrix4x4 by)
+    {
+        var t = Mul_18E5A0(by, m);
+        m = t;
+    }
+
     // 2026-12-06
     public static Vector4 TransformVectorThroughLink_1E9A60(Vector4 v, Matrix4x4 obj, bool whole)
     {
@@ -562,8 +569,8 @@ public static partial class GameMath
 
     public static bool QuatNear_1861A0(in Quaternion a, in Quaternion b, float tol)
     {
-        bool same = MathF.Abs(a.X - b.X) <= tol && MathF.Abs(a.Y - b.Y) <= tol && MathF.Abs(a.Z - b.Z) <= tol && MathF.Abs(a.W - b.W) <= tol;
-        bool flipped = MathF.Abs(a.X + b.X) <= tol && MathF.Abs(a.Y + b.Y) <= tol && MathF.Abs(a.Z + b.Z) <= tol && MathF.Abs(a.W + b.W) <= tol;
+        bool same = MathF.Abs(Ps2Sub(a.X, b.X)) <= tol && MathF.Abs(Ps2Sub(a.Y, b.Y)) <= tol && MathF.Abs(Ps2Sub(a.Z, b.Z)) <= tol && MathF.Abs(Ps2Sub(a.W, b.W)) <= tol; // 2026-12-18
+        bool flipped = MathF.Abs(Ps2Add(a.X, b.X)) <= tol && MathF.Abs(Ps2Add(a.Y, b.Y)) <= tol && MathF.Abs(Ps2Add(a.Z, b.Z)) <= tol && MathF.Abs(Ps2Add(a.W, b.W)) <= tol; // 2026-12-18
         return same || flipped;
     }
 
@@ -835,6 +842,11 @@ public static partial class GameMath
     public static Vector4 PlaneFromTriangle_185DC0(in Vector3 a, in Vector3 b, in Vector3 c) =>
         PlaneFromTriangle_185DC0(new Vector4(a, 1f), new Vector4(b, 1f), new Vector4(c, 1f));
 
+    // 2026-12-17
+    public static Vector4 PlaneAlongNormal_18D2C0(in Vector4 normal, in Vector4 point) =>
+        new(normal.X, normal.Y, normal.Z,
+            Ps2Sub(normal.W, Ps2Add(Ps2Add(Ps2Mul(normal.X, point.X), Ps2Mul(normal.Y, point.Y)), Ps2Mul(normal.Z, point.Z))));
+
     public static int PlaneSideOf_18D1D8(in Vector4 plane, in Vector3 point)
     {
         float d = Ps2Add(Ps2Add(Ps2Add(Ps2Mul(plane.X, point.X), Ps2Mul(plane.Y, point.Y)), Ps2Mul(plane.Z, point.Z)), plane.W); // 2026-12-06
@@ -893,8 +905,7 @@ public static partial class GameMath
     public static int PlaneSide_18D240(float tolerance, in Vector4 plane, in Vector4 point)
     {
         float distance = Ps2Add(Ps2Add(Ps2Add(Ps2Mul(plane.X, point.X), Ps2Mul(plane.Y, point.Y)), Ps2Mul(plane.Z, point.Z)), plane.W);
-        if (distance < -tolerance) return 3;
-        if (!(tolerance < distance)) return 2;
+        if (!(distance < -tolerance) && !(tolerance < distance)) return 2; // 2026-12-18
         return 0f < distance ? 1 : 3;
     }
 

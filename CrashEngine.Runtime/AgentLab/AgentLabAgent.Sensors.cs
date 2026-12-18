@@ -29,7 +29,11 @@ public sealed partial class AgentLabAgent
     private void AddSensor_23D9E8(IReadOnlyList<uint> a)
     {
         _keep88 |= 0x400000; // 2026-12-02
-        _sensors110 ??= new List<Sensor_23F718>(MaxSensors);
+        if (_sensors110 is null)
+        {
+            _sensors110 = new List<Sensor_23F718>(MaxSensors); // 2026-12-18
+            _sensorDir170 = Vector3.Zero; // 2026-12-18
+        }
         if (_sensors110.Count == MaxSensors || FindSensor_23F910((int)(SensorArg(a, 0) & 7)) is not null) return;
         _sensors110.Add(new Sensor_23F718 { Args = a });
     }
@@ -45,7 +49,7 @@ public sealed partial class AgentLabAgent
         return null;
     }
 
-    private float SensorValue_22B140() => FindSensor_23F910(0)?.Value ?? 0f;
+    private float SensorValue_22B140() => TakesPackets ? FindSensor_23F910(0)?.Value ?? 0f : 0f; // 2026-12-17
 
     public float? SensorValue(int type) => FindSensor_23F910(type)?.Value;
 
@@ -73,15 +77,19 @@ public sealed partial class AgentLabAgent
         }
     }
 
+    // 2026-12-18
     private static void Decay_23E810(Sensor_23F718 s) =>
-        s.Value = Clamp_18C2A0(s.Value + SensorF(s.Args, 10) * 0.3f, SensorF(s.Args, 12), SensorF(s.Args, 13));
+        s.Value = Clamp_18C2A0(GameMath.Ps2Add(s.Value, GameMath.Ps2Mul(SensorF(s.Args, 10), 0.3f)), SensorF(s.Args, 12), SensorF(s.Args, 13));
 
+    // 2026-12-18
     private void Speed_23E730(Sensor_23F718 s)
     {
-        var v = OwnCharacter?.Velocity ?? Component5?.Velocity ?? _velocity;
-        s.Value = Clamp_18C2A0(GameMath.Length(v) * SensorF(s.Args, 14), SensorF(s.Args, 12), SensorF(s.Args, 13));
+        var v = OwnCharacter is { } character ? character.Velocity : _physics?.Body is { } body ? body.Velocity : _velocity;
+        float speed = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(v.X, v.X), GameMath.Ps2Mul(v.Y, v.Y)), GameMath.Ps2Mul(v.Z, v.Z)));
+        s.Value = Clamp_18C2A0(GameMath.Ps2Mul(speed, SensorF(s.Args, 14)), SensorF(s.Args, 12), SensorF(s.Args, 13));
     }
 
+    // 2026-12-18
     private void Flee_234338(Sensor_23F718 s)
     {
         var a = s.Args;
@@ -91,39 +99,44 @@ public sealed partial class AgentLabAgent
         var near = Near_234230(a);
         if (near.Count > 0)
         {
-            var p = GamePosition;
+            var p = SyncedPlacePosition();
             foreach (var other in near)
             {
-                var q = other.GamePosition;
-                float d2 = GameMath.DistanceSq(p, q);
-                float w = other.Influence08 + SensorF(a, 15) * Facing_2346E0(other, p, q);
-                w *= 1f - Clamp_18C2A0(d2 / SensorF(a, 9), min, max);
-                var away = p - q;
-                away *= GameMath.InvLength_11C030(SensorEps, new Vector4(away, 0f));
-                sum += w / SensorF(a, 1);
-                dir += away * w;
+                var q = other.SyncedPlacePosition();
+                float dx = GameMath.Ps2Sub(p.X, q.X), dy = GameMath.Ps2Sub(p.Y, q.Y), dz = GameMath.Ps2Sub(p.Z, q.Z);
+                float d2 = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(dx, dx), GameMath.Ps2Mul(dy, dy)), GameMath.Ps2Mul(dz, dz));
+                float w = GameMath.Ps2Add(other.Influence08, GameMath.Ps2Mul(SensorF(a, 15), Facing_2346E0(other)));
+                w = GameMath.Ps2Mul(w, GameMath.Ps2Sub(1f, Clamp_18C2A0(GameMath.Ps2Div(d2, SensorF(a, 9)), min, max)));
+                float k = GameMath.InvLength_11C030(SensorEps, dx, dy, dz);
+                float share = GameMath.Ps2Div(w, SensorF(a, 1));
+                dir = new Vector3(GameMath.Ps2Add(dir.X, GameMath.Ps2Mul(GameMath.Ps2Mul(dx, k), w)),
+                                  GameMath.Ps2Add(dir.Y, GameMath.Ps2Mul(GameMath.Ps2Mul(dy, k), w)),
+                                  GameMath.Ps2Add(dir.Z, GameMath.Ps2Mul(GameMath.Ps2Mul(dz, k), w)));
+                sum = GameMath.Ps2Add(sum, share);
             }
             sum = Clamp_18C2A0(sum, min, max);
-            dir *= GameMath.InvLength_11C030(SensorEps, new Vector4(dir, 0f));
+            float kd = GameMath.InvLength_11C030(SensorEps, dir.X, dir.Y, dir.Z);
+            dir = new Vector3(GameMath.Ps2Mul(dir.X, kd), GameMath.Ps2Mul(dir.Y, kd), GameMath.Ps2Mul(dir.Z, kd));
         }
         _sensorDir170 = dir;
-        s.Value = s.Value <= sum ? sum : Clamp_18C2A0(s.Value + SensorF(a, 10) * 0.3f, min, max);
+        s.Value = s.Value <= sum ? sum : Clamp_18C2A0(GameMath.Ps2Add(s.Value, GameMath.Ps2Mul(SensorF(a, 10), 0.3f)), min, max);
     }
 
+    // 2026-12-18
     private List<AgentLabAgent> Near_234230(IReadOnlyList<uint> a)
     {
         _sensorNear.Clear();
         uint arg0 = SensorArg(a, 0);
         int count = (int)(SensorArg(a, 7) & 0xFF);
-        foreach (var o in World.QuerySphere(GamePosition, SensorF(a, 8), SensorArg(a, 2), 1, this))
+        foreach (var o in World.QuerySphere(SyncedPlacePosition(), SensorF(a, 8), SensorArg(a, 2), 1, this, true, 0x10, true, 0x38))
         {
-            if (o is not AgentLabAgent other || (other.AgentFlags & 0x10) == 0) continue;
+            if (o is not AgentLabAgent other) continue; // Amedo
             int id = other.Instance.ObjectId & 0x7FFF;
             for (int k = 0; k < count; k++)
             {
                 uint word = SensorArg(a, 3 + k / 2);
                 if (((k & 1) == 0 ? word & 0xFFFF : word >> 16) != id) continue;
-                if (_sensorNear.Count < 0x38) _sensorNear.Add(other);
+                _sensorNear.Add(other);
                 break;
             }
         }
@@ -131,13 +144,16 @@ public sealed partial class AgentLabAgent
         return _sensorNear;
     }
 
-    private static float Facing_2346E0(AgentLabAgent other, Vector3 p, Vector3 q)
+    // 2026-12-18
+    private float Facing_2346E0(AgentLabAgent other)
     {
-        if (other.FindSensor_23F910(2) is not { } speed) return 0f;
-        var d = p - q;
-        d *= GameMath.InvLength_11C030(SensorEps, new Vector4(d, 0f));
-        var m = other.GameMatrix;
-        float v = speed.Value * (m.M31 * d.X + m.M32 * d.Y + m.M33 * d.Z);
-        return v + v;
+        if (!other.TakesPackets || other._sensors110 is null || other.FindSensor_23F910(2) is not { } speed) return 0f; // 2026-12-18: the original checks the perception (+0x110) before PerceptionValue (0x234740)
+        var p = SyncedPlacePosition();
+        var q = other.SyncedPlacePosition();
+        var m = other.PlaceMatrix_18AFA8();
+        float dx = GameMath.Ps2Sub(p.X, q.X), dy = GameMath.Ps2Sub(p.Y, q.Y), dz = GameMath.Ps2Sub(p.Z, q.Z);
+        float k = GameMath.InvLength_11C030(SensorEps, dx, dy, dz);
+        float v = GameMath.Ps2Mul(speed.Value, GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(m.M31, GameMath.Ps2Mul(dx, k)), GameMath.Ps2Mul(m.M32, GameMath.Ps2Mul(dy, k))), GameMath.Ps2Mul(m.M33, GameMath.Ps2Mul(dz, k))));
+        return GameMath.Ps2Add(v, v);
     }
 }

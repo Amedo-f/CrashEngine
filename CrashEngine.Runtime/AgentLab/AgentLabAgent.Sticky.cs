@@ -73,17 +73,16 @@ public sealed partial class AgentLabAgent
         ReleaseLinkedInstances_196E88(2);
     }
 
+    // 2026-12-18
     private void PushFromHolder_192768(AgentLabAgent child, float f)
     {
         var (hmin, hmax) = CommittedBox;
         var (cmin, cmax) = child.CommittedBox;
-        var hc = (hmax - hmin) * 0.5f + hmin;
-        var cc = (cmax - cmin) * 0.5f + cmin;
-        var d = new Vector4(cc.X - hc.X, cc.Y - hc.Y, cc.Z - hc.Z, 1f);
+        var hc = BoxMiddle(hmin, hmax);
+        var cc = BoxMiddle(cmin, cmax);
+        var d = new Vector4(GameMath.Ps2Sub(cc.X, hc.X), GameMath.Ps2Sub(cc.Y, hc.Y), GameMath.Ps2Sub(cc.Z, hc.Z), 1f);
         float k = GameMath.InvLength_11C030(2.4999998e-09f, d);
-        var move = new Vector3(d.X * k * f, d.Y * k * f, d.Z * k * f);
-        if (MathF.Abs(move.X) <= 5e-05f && MathF.Abs(move.Y) <= 5e-05f && MathF.Abs(move.Z) <= 5e-05f) return;
-        var p = child.GamePosition;
-        child.SetLocalPosition(new Vector3(p.X + move.X, p.Y + move.Y, p.Z + move.Z));
+        var move = new Vector4(GameMath.Ps2Mul(GameMath.Ps2Mul(d.X, k), f), GameMath.Ps2Mul(GameMath.Ps2Mul(d.Y, k), f), GameMath.Ps2Mul(GameMath.Ps2Mul(d.Z, k), f), 0f);
+        if (child.Place.MoveBy(move)) child.PlaceMoved();
     }
 }

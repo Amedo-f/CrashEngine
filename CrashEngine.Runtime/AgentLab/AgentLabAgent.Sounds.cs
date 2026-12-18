@@ -63,9 +63,10 @@ public sealed partial class AgentLabAgent
     // Amedo 2026-09-28
     private void DoSound(IReadOnlyList<uint> a)
     {
+        var here = SyncedPlacePosition(); // 2026-12-18
         DoSoundPlay(a);
         uint Arg(int i) => i < a.Count ? a[i] : 0u;
-        if ((Arg(0) & 0x40000) != 0) ShakeCamera(Arg(12), Arg(13), Arg(11), Arg(14), RootPoint(GamePosition));
+        if ((Arg(0) & 0x40000) != 0) ShakeCamera(Arg(12), Arg(13), Arg(11), Arg(14), RootPoint(here)); // 2026-12-18
     }
 
     // Amedo 2026-09-28
@@ -85,7 +86,7 @@ public sealed partial class AgentLabAgent
         float variable = -1f;
         if ((flags & 0x20000) != 0) variable = MathF.Min(RootController().FloatValueOf(Arg(5)), 5f); // 2026-12-14
         ushort id, slot = 0xFFFF;
-        if ((flags & 0x780000) != 0x780000)
+        if ((flags & 0x780000) != 0x780000 && TakesPackets) // 2026-12-18
         {
             // Amedo 2026-09-30
             if (!EffectSurface(out var surface, out _)) return;

@@ -19,7 +19,7 @@ public sealed partial class AgentLabAgent
         public readonly int[] Angles = new int[3];
         public Matrix4x4? AttachedTurn; // Amedo
         public int SubMode;
-        public double Start;
+        public uint Start_10C; // 2026-12-18: the context clock's time at the start (+0x10C)
         public Quaternion Rotation = Quaternion.Identity;
         public Vector3 Offset;
         public int Mode;
@@ -53,22 +53,42 @@ public sealed partial class AgentLabAgent
 
     private float RandomSigned() => World.Rng.RandomSigned_18C0F0(); // Amedo
 
-    private void SetWobble(List<uint> args)
+    // 2026-12-18
+    private void FollowMotionBlock_23DB78(List<uint> args, TimeClock clock)
     {
-        if (_wobble is { } current && ReferenceEquals(current.Args, args)) return;
-        if (_wobble is { } previous && args.Count > 28 && previous.Args.Count > 28) // 2026-12-13
+        if (_wobble is null)
         {
-            if (((previous.Args[27] >> 13) & 1) != 0) args[27] |= 0x2000;
-            args[28] |= previous.Args[28];
+            _wobble = ConstructTrajectory_237B88();
+            StartFollowing_237BE0(_wobble, args, clock);
+        }
+        else if (!ReferenceEquals(_wobble.Args, args)) StartFollowing_237BE0(_wobble, args, clock);
+    }
+
+    // 2026-12-18
+    private static WobbleState ConstructTrajectory_237B88() => new WobbleState();
+
+    // 2026-12-18
+    private void StartFollowing_237BE0(WobbleState w, List<uint> args, TimeClock clock)
+    {
+        if (w.Args is { } previous && args.Count > 28 && previous.Count > 28) // 2026-12-13
+        {
+            if (((previous[27] >> 13) & 1) != 0) args[27] |= 0x2000;
+            args[28] |= previous[28];
         }
         uint a = WArg(args, 26);
         int mode = (int)((a >> 28) & 7);
-        var w = _wobble ??= new WobbleState();
         w.Args = args;
-        w.Start = World.Now;
+        w.Start_10C = clock.Time_04; // 2026-12-18: the clock handed in (0x237C50)
         w.Mode = mode;
         w.Settle = 0;
-        if ((WArg(args, 12) & 0xFF) == 0xFF) { w.RestPose = LocalMatrix.Translation; w.RestQuat = LocalRotation; w.HasRestPose = true; } // Amedo
+        if ((WArg(args, 12) & 0xFF) == 0xFF) // 2026-12-18
+        {
+            int entry = _attachedTo is { } holder ? holder.PathIndexOf_194C18(this) : -1;
+            if (_attachedTo is null) { w.RestPose = SyncedPlacePosition(); w.RestQuat = LocalRotation; }
+            else if (entry >= 0 && _attachedTo._attachments[entry].Relative is { } held) { w.RestPose = held.Translation; w.RestQuat = GameMath.MatrixToQuat_186900(held); }
+            else { w.RestPose = SyncedPlacePosition(); w.RestQuat = LocalRotation; } // Amedo
+            w.HasRestPose = true;
+        }
         if (mode == 4) { StartCoverSearch_23FFA0(w); return; } // 2026-12-14
         if (mode == 1) w.Sprung_108 = true; // 2026-12-14
         if (mode == 1) StartSprings_2380C0(w); // Amedo
@@ -76,7 +96,7 @@ public sealed partial class AgentLabAgent
         {
             StartContactRigid(args, mode);
             if (mode == 1) SpringsReady_2380C0(w); // Amedo
-            UpdateContactRigid(w);
+            UpdateContactRigid(w, clock); // 2026-12-18
             return;
         }
         for (int i = 0; i < 3; i++)
@@ -89,7 +109,7 @@ public sealed partial class AgentLabAgent
         }
         w.SubMode = (int)(WArg(args, 27) & 7);
         if (mode == 0) w.RollRate_90 = GameMath.Ps2Div(1f, _logicalRadius); // 2026-12-10
-        UpdateWobble(GameMath.Ps2Mul(StepTicks, AnimationPlayback.SecondsPerClockUnit)); // 2026-12-13
+        UpdateWobble(GameMath.Ps2Mul(StepTicks, AnimationPlayback.SecondsPerClockUnit), clock); // 2026-12-18
     }
 
     private void ClearWobble() => _wobble = null;
@@ -124,17 +144,28 @@ public sealed partial class AgentLabAgent
     // Amedo
     private void AlterWobblePhase_21C320(List<uint> a)
     {
-        if (_wobble is not { } w) return;
+        if (!TakesPackets || _wobble is not { } w) return; // 2026-12-18
         var root = RootController();
         uint axes = WArg(a, 3);
         for (int i = 0; i < 3; i++)
-            if (((axes >> i) & 1) != 0) w.PhaseOffset[i] = (int)(root.FloatValueOf(WArg(a, i)) * 182.04445f);
+            if (((axes >> i) & 1) != 0) w.PhaseOffset[i] = GameMath.Trunc(GameMath.Ps2Mul(root.FloatValueOf(WArg(a, i)), 182.04445f)); // 2026-12-18
+    }
+
+    // 2026-12-18
+    private void AddWobblePhase_21C570(List<uint> a)
+    {
+        if (!TakesPackets || _wobble is not { } w) return;
+        var root = RootController();
+        uint axes = WArg(a, 3);
+        for (int i = 0; i < 3; i++)
+            if (((axes >> i) & 1) != 0)
+                w.PhaseOffset[i] = GameMath.Trunc(GameMath.Ps2Mul(GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.CvtSW(w.PhaseOffset[i]), WobbleRadians), root.FloatValueOf(WArg(a, i))), 182.04445f));
     }
 
     // Amedo
     private void SetWobbleAmplitude_223AF8(List<uint> a)
     {
-        if (_wobble is not { } w) return;
+        if (!TakesPackets || _wobble is not { } w) return; // 2026-12-18
         var root = RootController();
         uint axes = WArg(a, 3);
         for (int i = 0; i < 3; i++)
@@ -149,8 +180,8 @@ public sealed partial class AgentLabAgent
             if ((WArg(cover.Args, 0) & 0x1F) == SearchInBox && StepCoverSearch_239E70(cover) != 0) ReleaseTrajectory_23DD80(); // 2026-12-14
             return;
         }
-        if (_wobble is { Mode: 1 or 2 or 3 } rigid) { UpdateContactRigid(rigid); return; } // Amedo
-        if (_wobble is not null) UpdateWobble(dt); // Amedo 2026-09-30
+        if (_wobble is { Mode: 1 or 2 or 3 } rigid) { UpdateContactRigid(rigid, ContextClock_197618()); return; } // 2026-12-18
+        if (_wobble is not null) UpdateWobble(dt, ContextClock_197618()); // 2026-12-18
     }
 
     // Amedo
@@ -159,7 +190,7 @@ public sealed partial class AgentLabAgent
         if (_wobble is not { Mode: 0 } w || (WArg(w.Args, 12) & 0xFF) != 0xFF) return;
         if (((WArg(w.Args, 26) >> 12) & 1) == 0)
         {
-            if (LocalMatrix.Translation != w.RestPose) SetLocalPosition(w.RestPose);
+            SetLocalPosition(w.RestPose); // 2026-12-18
             return;
         }
         if (_attachedTo is not null) return; // Amedo
@@ -178,7 +209,7 @@ public sealed partial class AgentLabAgent
         if (_wobble is { } w) w.RestQuat = rotation;
     }
 
-    private void UpdateWobble(float dt)
+    private void UpdateWobble(float dt, TimeClock clock)
     {
         if (_wobble is not { } w) return;
         var args = w.Args;
@@ -232,7 +263,7 @@ public sealed partial class AgentLabAgent
             w.Offset = move;
         }
 
-        float t = GameMath.Ps2Mul(World.NowTicks - TicksOf(w.Start), AnimationPlayback.SecondsPerClockUnit); // 2026-12-13
+        float t = GameMath.Ps2Mul(GameMath.CvtSW((int)(clock.Time_04 - w.Start_10C)), World.Clocks.SecondsPerClockUnit_3097E0); // 2026-12-18: the context clock (0x238DB8)
         float duration = WFloat(args, 11);
         if (((a >> 13) & 1) != 0)
         {

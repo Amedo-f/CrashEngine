@@ -39,6 +39,7 @@ public sealed class LayoutTrigger
     public ushort[] Messages { get; } = new ushort[4];
     public ConvexHull Hull { get; }
     public Matrix4x4 Matrix { get; }
+    public CrashEngine.Core.PlaceTransform Place { get; } // 2026-12-18
     public (Vector3 Min, Vector3 Max) Bounds { get; }
     public int Index { get; init; }
     public long Order { get; init; } // Amedo 2026-12-15
@@ -97,11 +98,16 @@ public sealed class LayoutTrigger
                 if ((act & bit) != 0) Mask |= mask;
         }
 
-        Interval = (int)(t.UnkFloat * 9000f);
+        Interval = CrashEngine.Core.GameMath.Trunc(CrashEngine.Core.GameMath.Ps2Mul(t.UnkFloat, 9000f)); // 2026-12-18
         var scale = new Vector3(t.Scale.X, t.Scale.Y, t.Scale.Z);
         Hull   = ConvexHull.Box(-scale, scale);
-        Matrix = Matrix4x4.CreateFromQuaternion(new Quaternion(t.Rotation.X, t.Rotation.Y, t.Rotation.Z, t.Rotation.W))
-               * Matrix4x4.CreateTranslation(t.Position.X, t.Position.Y, t.Position.Z);
+        Place = new CrashEngine.Core.PlaceTransform().Construct_18AE40(); // 2026-12-18
+        Place.SyncRotation(); // 2026-12-18
+        Place.TurnTo(new Vector4(t.Rotation.X, t.Rotation.Y, t.Rotation.Z, t.Rotation.W)); // 2026-12-18
+        Place.SyncPosition(); // 2026-12-18
+        Place.MoveTo(new Vector4(t.Position.X, t.Position.Y, t.Position.Z, t.Position.W)); // 2026-12-18
+        Place.RotateAndTranslate_18AFA8(); // 2026-12-18
+        Matrix = Place.Matrix; // 2026-12-18
         Bounds = Hull.Bounds(Matrix);
     }
 
@@ -128,8 +134,7 @@ public sealed class LayoutTrigger
 
     public void Process(List<AgentLabAgent> now)
     {
-        now.Sort(static (a, b) => a.Phase.CompareTo(b.Phase));
-        int i = 0, j = 0;
+        int i = 0, j = 0; // 2026-12-19: the list comes sorted (GatherTriggerInstances' SortReferences_1F5818, as the original)
         while (i < _inside.Count && j < now.Count)
         {
             var o = _inside[i];
@@ -140,7 +145,7 @@ public sealed class LayoutTrigger
                 i++;
                 j++;
             }
-            else if (o.Phase < n.Phase)
+            else if (o.Destroyed || o.Phase < n.Phase) // 2026-12-18: a released activator's reference reads instance 0 (0x1F47DC), below every other
             {
                 if ((Flags & ExitFlag) != 0) Send(3, o);
                 i++;
@@ -175,8 +180,9 @@ public sealed class LayoutTrigger
             _world.Log?.Invoke($"[{Name}] {(kind switch { 0 => "first enter", 1 => "enter", 2 => "inside", _ => "exit" })} " +
                                $"by {activator.Entity.Name} -> message 0x{message:X} to activator + " +
                                $"[{string.Join(", ", Data.Instances.Select((id, k) => $"0x{id:X}{(_targets[k] is null ? "?" : "")}"))}]"); // 2026-12-16
-        activator.Deliver(message, Instance_25DD00); // 2026-12-04
-        foreach (var target in _targets) target?.Deliver(message, activator);
+        AgentLabAgent? sender = activator.Destroyed ? null : activator; // 2026-12-18: a released activator's reference reads 0 (0x1F4A24)
+        if (sender is not null) activator.Deliver(message, Instance_25DD00); // Amedo 2026-12-18: the original posts to instance 0 (0x2072F4, undefined)
+        foreach (var target in _targets) target?.Deliver(message, sender);
     }
 
     private AgentLabAgent? _instance; // 2026-12-04

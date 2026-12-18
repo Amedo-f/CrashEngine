@@ -112,16 +112,25 @@ public sealed partial class AgentLabAgent
         public bool Transform(int reactId, ref Matrix4x4 model)
         {
             if (!_bones.Contains(reactId) || WeaponOn(reactId) is not { } w || Owner is not { } owner) return false;
-            var node = owner.GameMatrix;
-            var world = model * node;
+            bool logic = AnimatedObject.InLogicCompose; // Amedo 2026-12-18: drawing reads the scene matrix, the places stay as the step left them
+            Matrix4x4 node;
+            if (logic)
+            {
+                var place = owner.Place; // 2026-12-18
+                place.RotateAndTranslate_18AFA8(); // 2026-12-18
+                node = place.Matrix; // 2026-12-18
+            }
+            else node = owner.GameMatrix;
             var inv = GameMath.RigidInverse_18E808(node);
+            var world = GameMath.Mul_18E5A0(model, node); // 2026-12-18
             Vector3 target;
             if (TargetMode == 1) target = TargetPosition;
-            else if (TargetMode == 2 && TargetObject is { Destroyed: false } t) target = t.GamePosition;
+            else if (TargetMode == 2 && TargetObject is { Destroyed: false } t) target = logic ? t.SyncedPlacePosition() : t.GamePosition; // 2026-12-18
             else return false;
-            var d = new Vector4(target.X - world.M41, target.Y - world.M42, target.Z - world.M43, 1f);
+            var d = new Vector4(GameMath.Ps2Sub(target.X, world.M41), GameMath.Ps2Sub(target.Y, world.M42), GameMath.Ps2Sub(target.Z, world.M43), 1f); // 2026-12-18
             float k = GameMath.InvLength_11C030(Eps, d);
-            var look = GameMath.Along_185A40(new Vector3(d.X * k, d.Y * k, d.Z * k));
+            var look = GameMath.Along_185A40(new Vector3(GameMath.Ps2Mul(d.X, k), GameMath.Ps2Mul(d.Y, k), GameMath.Ps2Mul(d.Z, k))); // 2026-12-18
+            _ = GameMath.Mul_18E5A0(look, inv); // 2026-12-18: the original's look in the node's space (MultiplyMatByMat 0x1163BC), never read
             var m = world;
             if (AnimatedObject.InLogicCompose)
             {
@@ -130,7 +139,7 @@ public sealed partial class AgentLabAgent
                 w.AimDot = GameMath.Dot(z / MathF.Max(GameMath.Length(z), 1e-20f), new Vector3(look.M31, look.M32, look.M33));
             }
             else Shown_116448(w, ref m, look, model);
-            m *= inv;
+            m = GameMath.Mul_18E5A0(m, inv); // 2026-12-18
             m.M41 = model.M41; m.M42 = model.M42; m.M43 = model.M43; m.M44 = model.M44;
             model = m;
             return true;
@@ -140,7 +149,7 @@ public sealed partial class AgentLabAgent
         {
             var q = GameMath.MatrixToQuat_186900(m);
             float k = GameMath.QuatInvLength_11C0B8(q, 0f, QuatEps);
-            return new Quaternion(q.X * k, q.Y * k, q.Z * k, q.W * k);
+            return new Quaternion(GameMath.Ps2Mul(q.X, k), GameMath.Ps2Mul(q.Y, k), GameMath.Ps2Mul(q.Z, k), GameMath.Ps2Mul(q.W, k)); // 2026-12-18
         }
 
         private void Blend_116448(Weapon w, ref Matrix4x4 m, Matrix4x4 look, Matrix4x4 model)
@@ -155,16 +164,12 @@ public sealed partial class AgentLabAgent
             if (w.Speed == 0f)
             {
                 m = w.Current;
-                w.ShownFrom = w.ShownTo = Unit(w.Current);
-                w.ShownFrame = frame;
                 return;
             }
             if (w.Speed == 1f)
             {
                 m = look;
                 w.Current = m;
-                w.ShownFrom = w.ShownTo = Unit(w.Current);
-                w.ShownFrame = frame;
                 return;
             }
             if (w.Restart)
@@ -172,7 +177,7 @@ public sealed partial class AgentLabAgent
                 w.Current = m;
                 w.Restart = false;
             }
-            var delta = w.InverseRest * model;
+            var delta = GameMath.Mul_18E5A0(w.InverseRest, model); // 2026-12-18
             var from = Unit(w.Current);
             Quaternion to;
             if (w.Returning)
@@ -185,14 +190,14 @@ public sealed partial class AgentLabAgent
                 }
             }
             else to = Unit(look);
-            float dt = (float)_agent.World.Dt;
-            var q = GameMath.Slerp_187100(w.Speed * RateScale * dt, from, to);
+            float seconds = GameMath.Ps2Mul(GameMath.CvtSW((int)Owner!.ContextClock_197618().Advance_08), AnimationPlayback.SecondsPerClockUnit); // 2026-12-18
+            var q = GameMath.Slerp_187100(GameMath.Ps2Mul(GameMath.Ps2Mul(w.Speed, RateScale), seconds), from, to); // 2026-12-18
             w.Current = GameMath.WithRotation_18E620(w.Current, q);
             w.ShownFrom = from;
             w.ShownTo = q;
             w.ShownFrame = frame;
             m = w.Current;
-            if (w.Bone == 0) m = delta * m;
+            if (w.Bone == 0) GameMath.PreMultiply_18CE28(ref m, delta); // 2026-12-18: PreMultiply (0x116780)
             if (w.Scale != 1f) m = GameMath.ScaleColumns_183DE0(m, new Vector3(w.Scale));
         }
 

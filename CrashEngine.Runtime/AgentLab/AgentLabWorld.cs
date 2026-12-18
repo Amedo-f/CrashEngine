@@ -107,7 +107,6 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
     private int _nextPhase;
     private int _nextRegister; // Amedo
 
-    public const int MaxSpawnsPerAgent = 64;
     public const int MaxSpawnsTotal = 512;
     public Func<Entity, PS2AnyInstance, BaseTwinSection, Entity?>? SpawnHost { get; set; }
     public Func<WorldChunk, WorldChunk, Streaming.StreamLink?>? ChunkLink_1F1CC0 { get; set; } // Amedo 2026-10-05
@@ -167,13 +166,32 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
     private readonly List<AgentLabAgent> _attachmentsStep = new();
     internal object? LastAttachment_82F8;
 
-    // Amedo
-    internal void RegisterAttachments_197188(AgentLabAgent agent) => _attachmentsGroup.Insert(0, agent);
+    // 2026-12-17
+    internal void RegisterAttachments_197188(AgentLabAgent agent)
+    {
+        if (agent.Cell.Chunk_A0 is not null) AddAttachmentsNode_198C20(agent);
+    }
+
+    // 2026-12-17
+    private void AddAttachmentsNode_198C20(AgentLabAgent agent)
+    {
+        if (agent.AttachmentsListed) return;
+        agent.AttachmentsListed = true;
+        _attachmentsGroup.Insert(0, agent);
+    }
+
+    // 2026-12-17
+    private void RemoveAttachmentsNode_198CA0(AgentLabAgent agent)
+    {
+        if (!agent.AttachmentsListed) return;
+        _attachmentsGroup.Remove(agent);
+        agent.AttachmentsListed = false;
+    }
 
     // Amedo
     internal void RemoveAttachments_197480(AgentLabAgent agent)
     {
-        _attachmentsGroup.Remove(agent);
+        RemoveAttachmentsNode_198CA0(agent); // Amedo 2026-12-17
         agent.AttachmentsRemoved();
     }
 
@@ -209,15 +227,25 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
         _orderDirty = true; // Amedo 2026-10-01
         _byInstance.Remove((s.Instance.Section, s.Instance.Source.GetID()));
         if (s.InstanceId_154 != -1) InstanceIdsRemove_199548(s); // Amedo
-        s.ReleaseSpawnSlot();
         s.LeaveTree();
         s.InChunk_A0 = false; // Amedo
         s.Entity.Parent?.RemoveChild(s.Entity);
     }
 
     private readonly AgentLabAgent?[] _instanceIds = new AgentLabAgent?[0x100]; // Amedo
+    private readonly AgentLabAgent?[] _instanceSpawners_04 = new AgentLabAgent?[0x100]; // 2026-12-17
     private int _instanceIdCount; // Amedo
     public int InstanceIdCount => _instanceIdCount; // Amedo
+
+    // 2026-12-17
+    internal void SetSpawner_04(AgentLabAgent spawned, AgentLabAgent by)
+    {
+        if ((uint)spawned.InstanceId_154 < 0x100) _instanceSpawners_04[spawned.InstanceId_154] = by;
+    }
+
+    // 2026-12-17
+    internal AgentLabAgent? Spawner_04(AgentLabAgent agent) =>
+        (uint)agent.InstanceId_154 < 0x100 ? _instanceSpawners_04[agent.InstanceId_154] : null;
 
     // Amedo
     private void InstanceIdsAdd_199510(AgentLabAgent agent)
@@ -236,6 +264,7 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
         if ((uint)id < (uint)last && _instanceIds[last] is { } moved)
         {
             _instanceIds[id] = moved;
+            _instanceSpawners_04[id] = _instanceSpawners_04[last]; // 2026-12-17
             moved.InstanceId_154 = id;
         }
         _instanceIds[last] = null;
@@ -255,7 +284,6 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
             _orderDirty = true; // Amedo 2026-10-01
             _byInstance.Remove((s.Instance.Section, s.Instance.Source.GetID()));
             if (s.InstanceId_154 != -1) InstanceIdsRemove_199548(s); // Amedo
-            s.ReleaseSpawnSlot();
             s.LeaveTree();
             s.InChunk_A0 = false; // Amedo
             s.Entity.Parent?.RemoveChild(s.Entity);
@@ -348,7 +376,7 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
         Information_40.Remove(agent.Instance);
         ForgetVideoModel(agent);
         _pendingAgents.Remove(agent);
-        if (_attachmentsGroup.Contains(agent)) RemoveAttachments_197480(agent);
+        if (agent.HasLinkList) RemoveAttachments_197480(agent); // 2026-12-17
         if (agent.InstanceId_154 != -1) InstanceIdsRemove_199548(agent);
         int slot = (ushort)agent.Instance.Source.RefListIndex & 0xFF;
         if (ReferenceEquals(_globalAgents[slot], agent)) _globalAgents[slot] = null;
@@ -503,8 +531,9 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
             if (culled) DrawCellInstancesCulled_1E9F90(node, view);
             else DrawCellInstances_1E9DA0(node, view);
         }
-        count += node.Meshes;
-        for (var instance = node.DynamicInstances_24; instance is not null; instance = instance.Next_144) count++;
+        if (node.Meshes_2C is { } meshes) count += culled ? meshes.DrawCulled_1EE130(view) : meshes.Draw_1EDF38(view); // 2026-12-17
+        for (var instance = node.DynamicInstances_24; instance is not null; instance = instance.Next_144)
+            if (instance is SceneryCell { Scenery.Meshes_2C: var dynamic }) count += culled ? dynamic.DrawCulled_1EE130(view) : dynamic.Draw_1EDF38(view); // 2026-12-17
         return count;
     }
 
@@ -526,9 +555,12 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
         for (var instance = node.Instances_20; instance is not null; instance = instance.Next_144)
         {
             if (instance is not AgentCell { Agent: var body }) continue;
+            var own = instance.Collision_10.OwnBox_50; // 2026-12-18
+            view.TestBoxOnVu0_1F5FE8(own.Min, own.Max, instance.Place_8.Matrix); // 2026-12-18
+            int seen = view.MeshResult_1F6028(); // 2026-12-18
             body.UpdateMetric(view.Viewer);
-            body.MarkDrawn_1E9DA0(view.Test(body.Cell.BoxMin_40, body.Cell.BoxMax_50) != ChunkView.OutOfView);
-            body.QueueDraw_1E9DA0(_drawFront_3D6BB0, _drawBack_3D6BB0);
+            body.MarkDrawn_1E9DA0(seen != ChunkView.OutOfView); // 2026-12-18
+            body.QueueDrawCulled_1E9F90(_drawFront_3D6BB0, _drawBack_3D6BB0, seen); // 2026-12-18
         }
     }
 
@@ -603,6 +635,14 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
         return _chunkOrder;
     }
 
+    // 2026-12-18
+    private void AgentNodeGroup_17A9A0(WorldChunk chunk, int kind)
+    {
+        foreach (var agent in UpdateOrder_1999F0())
+            if (agent.StepsIn(chunk) && agent.ControllerType == kind) agent.AgentNodeUpdate_17A9A0();
+        StepQueuedObjects_1985C0();
+    }
+
     // Amedo 2026-10-01
     private void StepChunk_1ED448(WorldChunk chunk, bool gate, float dt, bool held)
     {
@@ -646,7 +686,11 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
         if (Steps(19)) // 2026-12-06
         {
             foreach (var agent in UpdateOrder_1999F0()) // Amedo
-                if (agent.StepsIn(chunk) && agent.SteppedNow && ChunkClocksRunning) agent.GrapleGroup_140FC0(); // Amedo 2026-12-10
+            {
+                if (!agent.StepsIn(chunk)) continue; // 2026-12-18
+                if (agent.ControllerType == 19) agent.AgentNodeUpdate_17A9A0(); // 2026-12-18
+                if (agent.SteppedNow && ChunkClocksRunning) agent.GrapleGroup_140FC0(); // Amedo 2026-12-10
+            }
             StepQueuedObjects_1985C0(); // Amedo
         }
         if (Steps(3)) // 2026-12-06
@@ -676,22 +720,30 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
         {
             foreach (var agent in UpdateOrder_1999F0())
             {
-                if (!agent.StepsIn(chunk) || !ChunkClocksRunning) continue; // Amedo 2026-12-10
+                if (!agent.StepsIn(chunk)) continue; // Amedo 2026-12-10
+                if (agent.ControllerType == 13) agent.AgentNodeUpdate_17A9A0(); // 2026-12-18
+                if (!ChunkClocksRunning) continue; // Amedo
                 Current = agent;
                 agent.CrateGroup_17A9A0();
             }
             StepQueuedObjects_1985C0(); // Amedo
         }
+        if (Steps(14)) AgentNodeGroup_17A9A0(chunk, 14); // 2026-12-18
         if (Steps(15)) // 2026-12-06
         {
             foreach (var agent in UpdateOrder_1999F0()) // Amedo
             {
-                if (!agent.StepsIn(chunk) || !ChunkClocksRunning) continue; // Amedo 2026-12-10
+                if (!agent.StepsIn(chunk)) continue; // Amedo 2026-12-10
+                if (agent.ControllerType == 15) agent.AgentNodeUpdate_17A9A0(); // 2026-12-18
+                if (!ChunkClocksRunning) continue; // 2026-12-18
                 Current = agent;
                 agent.CreatureGroup_17A9A0();
             }
             StepQueuedObjects_1985C0(); // Amedo
         }
+        if (Steps(16)) AgentNodeGroup_17A9A0(chunk, 16); // 2026-12-18
+        if (Steps(17)) AgentNodeGroup_17A9A0(chunk, 17); // 2026-12-18
+        if (Steps(18)) AgentNodeGroup_17A9A0(chunk, 18); // 2026-12-18
         perf.Dispose();
         perf = CrashEngine.Core.PerfStats.Measure(CrashEngine.Core.PerfSection.SimPlayer);
         if (Steps(12)) // 2026-12-06
@@ -699,11 +751,8 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
             foreach (var agent in UpdateOrder_1999F0())
             {
                 if (!agent.StepsIn(chunk) || agent.Destroyed) continue; // Amedo 2026-12-10
-                if (!ChunkClocksRunning) // Amedo
-                {
-                    (ReferenceEquals(agent, Player) ? PlayerCharacter : agent.OwnCharacter)?.Bones.HoldSprings();
-                    continue;
-                }
+                if (agent.ControllerType == 12) agent.AgentNodeUpdate_17A9A0(); // 2026-12-18
+                if (!ChunkClocksRunning) continue; // Amedo
                 if (ReferenceEquals(agent, Player))
                 {
                     if (PlayerCharacter is not { } pc) continue;
@@ -759,6 +808,22 @@ public sealed partial class AgentLabWorld : Physics.IRigidBodyCollider // Amedo 
         _physicsBodies[slot] = body;
         _physicsOwners[slot] = owner;
         _physicsKnown.Add(body);
+    }
+
+    // 2026-12-15
+    internal Physics.RigidBody AddPhysicsBody_290028(AgentLabAgent owner, bool sphere)
+    {
+        var body = new Physics.RigidBody { IsBox = !sphere };
+        if (sphere) body.SetBoxInertia_289630(1f, 1.3f, 1.3f, 1.3f);
+        AddPhysicsBody_290028(owner, body);
+        return body;
+    }
+
+    // 2026-12-15
+    internal void RemovePhysicsBody_292638(Physics.RigidBody body)
+    {
+        int slot = Array.IndexOf(_physicsBodies, body); // Amedo
+        if (slot >= 0) RemovePhysicsBody(slot);
     }
 
     // Amedo

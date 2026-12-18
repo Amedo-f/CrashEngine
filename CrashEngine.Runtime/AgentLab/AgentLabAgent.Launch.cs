@@ -19,6 +19,7 @@ public sealed partial class AgentLabAgent
         if ((flags & (1UL << 35)) != 0) bomb.AgentFlags &= ~0x100u;
         bomb._attachedTo = null;
         bomb.AgentFlags &= ~0x40u;
+        if (bomb.ControllerType < 0) return; // 2026-12-18
 
         int space = (int)((flags >> 8) & 0xF);
         int participant = (int)((flags >> 12) & 0xFF), key = (int)((flags >> 20) & 0xFF);
@@ -26,12 +27,18 @@ public sealed partial class AgentLabAgent
         var target = SourcePosition(participant, key, space, offset);
         if ((flags & (1UL << 34)) != 0) target = World.Rng.JitterVector_23C848(target, F(42), 1f, 1f, 1f); // Amedo
 
-        var d = target - bomb.GamePosition;
-        float hd = MathF.Sqrt(d.X * d.X + d.Z * d.Z);
-        float speed = FloatValueOf(Arg(41));
-        float t = hd / speed;
-        var v = new Vector3(d.X * (speed / hd), (d.Y + F(8) * t * 0.5f * t) / t, d.Z * (speed / hd));
-        if ((flags & (1UL << 39)) != 0) bomb._slot118 = AwakeSlot118();
+        var from = bomb.SyncedPlacePosition(); // 2026-12-18
+        float dx = GameMath.Ps2Sub(target.X, from.X), dz = GameMath.Ps2Sub(target.Z, from.Z), dy = GameMath.Ps2Sub(target.Y, from.Y); // 2026-12-18
+        float hd = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Mul(dx, dx), GameMath.Ps2Mul(dz, dz))); // 2026-12-18
+        float speed = RootController().FloatValueOf(Arg(41)); // 2026-12-18
+        float t = GameMath.Ps2Div(hd, speed), k = GameMath.Ps2Div(speed, hd); // 2026-12-18
+        float vy = GameMath.Ps2Div(GameMath.Ps2Add(dy, GameMath.Ps2Mul(GameMath.Ps2Mul(F(8), GameMath.Ps2Mul(t, 0.5f)), t)), t); // 2026-12-18
+        var v = new Vector3(GameMath.Ps2Mul(dx, k), vy, GameMath.Ps2Mul(dz, k)); // 2026-12-18
+        if ((flags & (1UL << 39)) != 0)
+        {
+            bomb._slot118 = AwakeSlot118();
+            bomb._slot118?.SetAttachedTo_28(bomb); // 2026-12-18
+        }
         Trace($"launch {bomb.Entity.Name} at {target} v {v}");
         bomb.Launch_2331F8(a.GetRange(5, Math.Max(0, a.Count - 5)), v, F(44), F(43));
     }
@@ -45,29 +52,34 @@ public sealed partial class AgentLabAgent
         ctrl.Flags |= PhysicsController.LaunchTimed;
     }
 
+    // 2026-12-18
     private void Launch_2331F8(List<uint> block, Vector3 v, float spinY, float spinX)
     {
-        ReleaseRigidBody_23DED8(); // Amedo
+        ReleaseRigidBody_23DED8();
         _physics = new PhysicsController();
         _launched = true;
-        ReleaseMotionBlock_23DDD0(); // Amedo
-        ReleaseTrajectory_23DD80(); // Amedo
+        ReleaseMotionBlock_23DDD0();
+        ReleaseTrajectory_23DD80();
         _contactResponse = block;
-        SetWobble(block);
+        FollowMotionBlock_23DB78(block, ContextClock_197618()); // 2026-12-18: the original has it inline (0x2332F8..0x233350)
         AgentFlags |= 0x8000;
-        if (_physics?.Body is not { } body) return;
-
-        body.SetVelocity_2915D0(v);
-        if (((WArg(block, 27) >> 10) & 1) != 0) World.Unimplemented("command", 96, "projectile faces its velocity (0x2331F8 / 0x185A40)");
-        SpinAlongAxes(body, spinY, spinX);
+        var body = _physics.Body; // Amedo 2026-12-18: none yet (the original's +0xD4 is 0 here: its writes through it go to low memory, §87)
+        body?.SetVelocity_2915D0(v);
+        var place = Place;
+        place.RotateAndTranslate_18AFA8();
+        var m = place.Matrix;
+        if (((WArg(block, 27) >> 10) & 1) != 0)
+        {
+            var forward = new Vector4(m.M31, m.M32, m.M33, m.M34);
+            float k = GameMath.InvLength_11C030(2.4999998e-09f, forward);
+            m = GameMath.Along_185A40(new Vector3(GameMath.Ps2Mul(forward.X, k), GameMath.Ps2Mul(forward.Y, k), GameMath.Ps2Mul(forward.Z, k)));
+            place.SyncRotation();
+            if (place.TurnTo(PlaceTransform.AsVector(GameMath.MatrixToQuat_186900(m)))) PlaceMoved();
+        }
+        if (body is null) return; // Amedo 2026-12-18
+        if (spinX != 0f) body.SetSpin_289528(GameMath.Ps2Mul(new Vector3(m.M11, m.M12, m.M13), spinX));
+        else if (spinY != 0f) body.SetSpin_289528(GameMath.Ps2Mul(new Vector3(m.M21, m.M22, m.M23), spinY));
         if (_slot118 is { } owner) body.IgnoredContact = owner;
-    }
-
-    private void SpinAlongAxes(RigidBody body, float spinY, float spinX)
-    {
-        var m = LocalMatrix;
-        if (spinX != 0f) body.SetSpin_289528(new Vector3(m.M11, m.M12, m.M13) * spinX);
-        else if (spinY != 0f) body.SetSpin_289528(new Vector3(m.M21, m.M22, m.M23) * spinY);
     }
 
     private void LaunchSelf_244B60(List<uint> a)
@@ -112,7 +124,7 @@ public sealed partial class AgentLabAgent
     }
 
     // 2026-12-13
-    private Vector3 SyncedPlacePosition() => SyncedPosition(Place);
+    internal Vector3 SyncedPlacePosition() => SyncedPosition(Place);
 
     // 2026-12-13
     private static Vector3 SyncedPosition(PlaceTransform place)
@@ -212,14 +224,17 @@ public sealed partial class AgentLabAgent
         return new Vector3(GameMath.Ps2Mul(dx, k), vy, GameMath.Ps2Mul(dz, k));
     }
 
+    // 2026-12-18
     private void Launch_2335D8(float spinY, float spinX, Vector3 v)
     {
-        if (_physics?.Body is not { } body) return;
-        body.UpdateDerived();
-        body.Force = Vector3.Zero;
-        body.Torque = Vector3.Zero;
+        if (_physics?.Body is not { } body) return; // Amedo
+        body.ClearForces_2913E8();
         body.SetVelocity_2915D0(v);
-        SpinAlongAxes(body, spinY, spinX);
+        var place = Place;
+        place.RotateAndTranslate_18AFA8();
+        var m = place.Matrix;
+        if (spinX != 0f) body.SetSpin_289528(GameMath.Ps2Mul(new Vector3(m.M11, m.M12, m.M13), spinX));
+        else if (spinY != 0f) body.SetSpin_289528(GameMath.Ps2Mul(new Vector3(m.M21, m.M22, m.M23), spinY));
     }
 
     private void Projectile_23B3E0(WobbleState w)

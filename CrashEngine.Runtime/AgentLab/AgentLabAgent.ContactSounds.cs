@@ -77,18 +77,18 @@ public sealed partial class AgentLabAgent
     // Amedo
     private bool OnRigidBodyScraped_23D458(CollisionWorld.Surface surface, Vector3 point, Vector3 velocity)
     {
-        float speed = velocity.X * velocity.X + velocity.Y * velocity.Y + velocity.Z * velocity.Z;
+        float speed = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(velocity.X, velocity.X), GameMath.Ps2Mul(velocity.Y, velocity.Y)), GameMath.Ps2Mul(velocity.Z, velocity.Z)); // 2026-12-18
         if (surface.ImpactSound == 0xFFFF || !(0.2f < speed)) return false; // 2026-12-08
         if (Tracing) Trace($"rigid body rolls on surface {surface.Id} (|0.3v|² {speed:0.###})");
-        PlaySurfaceContactHard_2303F0(surface, 5, point, velocity, speed - 0.2f);
+        PlaySurfaceContactHard_2303F0(surface, 5, point, velocity, GameMath.Ps2Sub(speed, 0.2f)); // 2026-12-18
         return true;
     }
 
     // Amedo
     private void PlaySurfaceContact_22FED8(CollisionWorld.Surface surface, int kind, Vector3 point, Vector3 velocity, float excess)
     {
-        if ((World.NowTicks - _contactTicks170) * (1f / 9000f) < 0.5f) return;
-        _contactTicks170 = World.NowTicks;
+        if (!(GameMath.Ps2Mul(GameMath.CvtSW((int)(ContextClock_197618().Time_04 - (uint)_contactTicks170)), World.Clocks.SecondsPerClockUnit_3097E0) >= 0.5f)) return; // 2026-12-18
+        _contactTicks170 = (int)ContextClock_197618().Time_04; // 2026-12-18
         float scale = -1f; // 2026-12-08
         ushort id = surface.GetSurfaceSound_2819C8((uint)kind, ref scale); // 2026-12-08
         ushort pid = surface.GetSurfaceParticle_281908((uint)kind); // 2026-12-08
@@ -96,23 +96,23 @@ public sealed partial class AgentLabAgent
         if (Tracing) Trace($"surface contact {kind}: sound 0x{id:X}, particle 0x{pid:X}, metric {Metric}{(_noSurfaceSound41 ? ", muted (bit 41)" : "")}");
         if (id != 0xFFFF && !_noSurfaceSound41 && near)
         {
-            float root = MathF.Sqrt(excess);
-            float volume = root * 0.06f + 0.2f;
-            if (0f < scale) volume *= scale;
+            float root = GameMath.Ps2Sqrt(excess); // 2026-12-18
+            float volume = GameMath.Ps2Add(GameMath.Ps2Mul(root, 0.06f), 0.2f); // 2026-12-18
+            if (0f < scale) volume = GameMath.Ps2Mul(volume, scale); // 2026-12-18
             if (2.5f < volume) volume = 2.5f;
-            float pitch = root * 0.3f + 0.4f;
+            float pitch = GameMath.Ps2Add(GameMath.Ps2Mul(root, 0.3f), 0.4f); // 2026-12-18
             if (2f < pitch) pitch = 2f;
             else if (pitch < 0.2f) pitch = 0.2f;
             World.Sounds?.PlayAt(id, SoundPlaceAt(point), volume, pitch, $"{Entity.Name} surface contact (0x22FED8)", SoundAlive); // 2026-12-11
-            float shake = MathF.Sqrt(velocity.X * velocity.X + velocity.Y * velocity.Y + velocity.Z * velocity.Z) * 0.001f;
+            float shake = GameMath.Ps2Mul(GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(velocity.X, velocity.X), GameMath.Ps2Mul(velocity.Y, velocity.Y)), GameMath.Ps2Mul(velocity.Z, velocity.Z))), 0.001f); // 2026-12-18
             if (0.3f < shake) shake = 0.3f;
-            float ax = shake * RandomSpread(0.5f);
-            float az = shake * RandomSpread(0.5f);
+            float ax = GameMath.Ps2Mul(shake, RandomSpread(0.5f)); // 2026-12-18
+            float az = GameMath.Ps2Mul(shake, RandomSpread(0.5f)); // 2026-12-18
             World.CameraImpulseAxes?.Invoke(ax, shake, az, 0.02f, RootPoint(point));
         }
         if (near && 50f < excess && ((surface.Mask >> 20) & 1) != 0)
         {
-            PlayRideSound_13FB68(excess);
+            if (ControllerType == 12) PlayRideSound_13FB68(excess); // 2026-12-18: the agent's virtual +0x8C (CharacterAgent's 0x13FB68; the plain agent's does nothing)
             if (_contactFirst168 != 0xFF) PlayContactSound_230298(excess);
         }
         if (pid != 0xFFFF) ContactParticle(pid, point, velocity);
@@ -127,21 +127,21 @@ public sealed partial class AgentLabAgent
         if (Tracing) Trace($"surface contact {kind}: sound 0x{id:X}, particle 0x{pid:X}, metric {Metric}{(_noSurfaceSound41 ? ", muted (bit 41)" : "")}");
         if (id != 0xFFFF && !_noSurfaceSound41 && Metric < 0x1FA4)
         {
-            float root = MathF.Sqrt(excess);
+            float root = GameMath.Ps2Sqrt(excess); // 2026-12-18
             float pitch, volume;
             if (kind == 5)
             {
-                pitch = root * 0.055f + 1f - _logicalRadius * 0.1f;
-                volume = root * 0.05f + 0.75f;
+                pitch = GameMath.Ps2Sub(GameMath.Ps2Add(GameMath.Ps2Mul(root, 0.055f), 1f), GameMath.Ps2Mul(_logicalRadius, 0.1f)); // 2026-12-18
+                volume = GameMath.Ps2Add(GameMath.Ps2Mul(root, 0.05f), 0.75f); // 2026-12-18
                 if (2.8f < pitch) pitch = 2.8f;
             }
             else
             {
-                pitch = root * 0.06f + 0.2f;
-                volume = root * 0.4f + 0.3f;
+                pitch = GameMath.Ps2Add(GameMath.Ps2Mul(root, 0.06f), 0.2f); // 2026-12-18
+                volume = GameMath.Ps2Add(GameMath.Ps2Mul(root, 0.4f), 0.3f); // 2026-12-18
                 if (2f < pitch) pitch = 2f;
             }
-            if (0f < scale) volume *= scale;
+            if (0f < scale) volume = GameMath.Ps2Mul(volume, scale); // 2026-12-18
             if (1.5f < volume) volume = 1.5f;
             if (World.Sounds is { } sounds)
             {
@@ -160,9 +160,9 @@ public sealed partial class AgentLabAgent
     // Amedo
     private void ContactParticle(ushort pid, Vector3 point, Vector3 velocity)
     {
-        if (World.Particles is not { } fx || fx.Spawn(pid, 1, true, Vector3.Zero, Chunk.DrawnNow) is not (var h and >= 0)) return; // 2026-12-03
-        var m = GameMath.Along_185A40(velocity * GameMath.InverseLength(velocity));
+        var m = GameMath.Along_185A40(GameMath.Ps2Mul(velocity, GameMath.InverseLength(velocity))); // 2026-12-18
         m.Translation = point;
+        if (World.Particles is not { } fx || fx.Spawn(pid, 1, true, Vector3.Zero, Chunk.DrawnNow) is not (var h and >= 0)) return; // 2026-12-03
         fx.SetEmitMatrix(h, RootMatrix(m));
     }
 

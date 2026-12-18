@@ -1,4 +1,5 @@
 using System.Numerics;
+using CrashEngine.Core;
 using CrashEngine.Runtime.Character.Vehicles;
 using CrashEngine.Runtime.Physics;
 
@@ -68,18 +69,20 @@ public sealed partial class AgentLabAgent
         int slot = k.Grinding ? 3 : 0xFFFF;
         if (k.SurfaceIndex < 0 && !k.Grinding) return;
         if (!k.Grinding) slot = k.Surface.Id switch { 8 => 2, 12 or 17 => 1, _ => 0 };
-        float speed = MathF.Sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z);
-        float volume = speed * 0.01f + 0.1f;
-        float pitch = speed * 0.06f + 0.4f;
+        float speed = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(v.X, v.X), GameMath.Ps2Mul(v.Y, v.Y)), GameMath.Ps2Mul(v.Z, v.Z))); // 2026-12-18
+        float volume = GameMath.Ps2Add(GameMath.Ps2Mul(speed, 0.01f), 0.1f); // 2026-12-18
+        float pitch = GameMath.Ps2Add(GameMath.Ps2Mul(speed, 0.06f), 0.4f); // 2026-12-18
         if (k.Grinding)
         {
-            pitch -= 0.4f;
-            volume += 0.75f;
+            pitch = GameMath.Ps2Sub(pitch, 0.4f); // 2026-12-18
+            volume = GameMath.Ps2Add(volume, 0.75f); // 2026-12-18
         }
         pitch = Clamp_18C2A0(pitch, 0.5f, 3f);
         volume = Clamp_18C2A0(volume, 0.05f, 1.5f);
         ushort id = k.SoundIds[slot];
-        if (id == 0xFFFF || World.Sounds is not { } sounds) return;
+        if (id == 0xFFFF) return; // 2026-12-18
+        Place.SyncPosition(); // 2026-12-18
+        if (World.Sounds is not { } sounds) return; // Amedo 2026-12-18
         if (_channel158 == RuntimeSounds.NoInstanceSound) // 2026-12-11
         {
             _channel158 = (byte)sounds.PlayInstanceSoundById_1E54D8(volume, pitch, id, 0, SoundPosition, sounds.ReverbKey_22EA78?.Invoke() ?? 0, 0, $"{Entity.Name} skate slot {slot} (0x1199D8)");
@@ -92,8 +95,8 @@ public sealed partial class AgentLabAgent
     internal void SkateLand_119C70(SkateController_121FD0 k, float impact)
     {
         int slot = k.SurfaceIndex < 0 ? 0xFFFF : k.Surface.Id switch { 7 or 9 => 8, 8 => 9, _ => 7 };
-        float pitch = Clamp_18C2A0(impact * 0.05f + 1f, 0.5f, 2f);
-        float volume = Clamp_18C2A0(impact * 0.045f + 0.2f, 0.2f, 1.3f);
+        float pitch = Clamp_18C2A0(GameMath.Ps2Add(GameMath.Ps2Mul(impact, 0.05f), 1f), 0.5f, 2f); // 2026-12-18
+        float volume = Clamp_18C2A0(GameMath.Ps2Add(GameMath.Ps2Mul(impact, 0.045f), 0.2f), 0.2f, 1.3f); // 2026-12-18
         SkateOneShot(k, slot, volume, pitch, "0x119C70");
     }
 
@@ -101,8 +104,8 @@ public sealed partial class AgentLabAgent
     {
         int slot = k.SurfaceIndex < 0 ? 0xFFFF : k.Surface.Id switch { 7 or 9 => 5, 8 => 6, _ => 4 };
         float a = MathF.Abs(lean);
-        float pitch = Clamp_18C2A0(a * 0.75f + 0.8f, 0.5f, 2f);
-        float volume = Clamp_18C2A0(a * 0.25f + 0.3f, 0.2f, 2f);
+        float pitch = Clamp_18C2A0(GameMath.Ps2Add(GameMath.Ps2Mul(a, 0.75f), 0.8f), 0.5f, 2f); // 2026-12-18
+        float volume = Clamp_18C2A0(GameMath.Ps2Add(GameMath.Ps2Mul(a, 0.25f), 0.3f), 0.2f, 2f); // 2026-12-18
         SkateOneShot(k, slot, volume, pitch, "0x122148");
     }
 
@@ -110,8 +113,11 @@ public sealed partial class AgentLabAgent
     {
         if (slot == 0xFFFF) return;
         ushort id = k.SoundIds[slot];
-        if (id == 0xFFFF || World.Sounds is not { } sounds) return;
-        sounds.PlayAt(id, SoundPlaceAt(GamePosition), volume, pitch, $"{Entity.Name} skate slot {slot} ({fn})", SoundAlive); // 2026-12-11
+        if (id == 0xFFFF) return; // 2026-12-18
+        var place = Place; // 2026-12-18
+        place.SyncPosition(); // 2026-12-18
+        if (World.Sounds is not { } sounds) return; // Amedo 2026-12-18
+        sounds.PlayAt(id, SoundPlaceAt(new Vector3(place.Position.X, place.Position.Y, place.Position.Z)), volume, pitch, $"{Entity.Name} skate slot {slot} ({fn})", SoundAlive); // 2026-12-18
     }
 
     private void SetSkateIds_119F50(List<uint> a)
@@ -128,6 +134,7 @@ public sealed partial class AgentLabAgent
                 int idx = k.TrailCount;
                 k.TrailCount = (idx + 1) & 0xF;
                 if (idx < k.TrailIds.Length) k.TrailIds[idx] = Half(i);
+                else k.SoundIds[idx - k.TrailIds.Length] = Half(i); // 2026-12-18
             }
         }
         if ((flags & 0x200) == 0 && k.SoundCount != 0) return;
@@ -162,8 +169,8 @@ public sealed partial class AgentLabAgent
         int p0 = (int)(Arg(0) & 0xFF), p1 = (int)((Arg(0) >> 8) & 0xFF);
         var driver = p0 == 6 ? null : World.PlayerSlot_570(p0);
         var rider = p1 == 6 ? null : World.PlayerSlot_570(p1);
-        float maxSpeed = FloatValueOf(Arg(1));
-        float crouchSpeed = FloatValueOf(Arg(2));
+        float maxSpeed = RootController().FloatValueOf(Arg(1)); // 2026-12-18
+        float crouchSpeed = RootController().FloatValueOf(Arg(2)); // 2026-12-18
         if (driver?.OwnCharacter is not { } c1 || rider?.OwnCharacter is not { } c2) return;
         World.Log?.Invoke($"[vehicle {World.Now:0.00}s] 555: {driver.Entity.Name} + {rider.Entity.Name} (max {maxSpeed}, crouch {crouchSpeed})");
         c1.EnterVehicle_13B938(Vehicle.Humiliskate, c2, 0);
@@ -183,6 +190,6 @@ public sealed partial class AgentLabAgent
     {
         int slot = (int)(World.Progression >> 8) & 0xF;
         if (slot == 6 || World.PlayerSlot_570(slot)?.OwnCharacter?.Vehicle is not Humiliskate { Kind: Vehicle.Humiliskate } board) return;
-        board.Push_1615A8(new Vector3(0f, 0f, speed), GameMatrix);
+        board.Push_1615A8(new Vector3(0f, 0f, speed), PlaceMatrix_18AFA8()); // 2026-12-18
     }
 }

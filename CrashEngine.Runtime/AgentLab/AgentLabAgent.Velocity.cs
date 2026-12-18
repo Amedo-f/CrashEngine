@@ -24,9 +24,9 @@ public sealed partial class AgentLabAgent
     private void VelocityBox(List<uint> a)
     {
         uint Arg(int i) => i < a.Count ? a[i] : 0u;
-        var pos = GamePosition;
+        var pos = SyncedPlacePosition(); // 2026-12-18
         var vars = RootController(); // Amedo
-        var end = pos + new Vector3(vars.FloatValueOf(Arg(4)), vars.FloatValueOf(Arg(5)), vars.FloatValueOf(Arg(6)));
+        var end = CrashEngine.Core.GameMath.Ps2Add(pos, new Vector3(vars.FloatValueOf(Arg(4)), vars.FloatValueOf(Arg(5)), vars.FloatValueOf(Arg(6)))); // 2026-12-18
         var hits = new List<AgentLabAgent>();
         float t = SegmentQuery(pos, end, 0x10B000, 0, 1, hits, 0x20);
         Trace($"ApplyVelocity segment {pos}..{end} -> {hits.Count} hit(s), t {t}");
@@ -44,9 +44,9 @@ public sealed partial class AgentLabAgent
             v = new Vector3(FloatValueOf(Arg(1)), FloatValueOf(Arg(2)), FloatValueOf(Arg(3)));
         else
         {
-            float vy = MathF.Sqrt(MathF.Abs((g + g) * d.Y));
-            float t = vy / g;
-            v = new Vector3(d.X / t, vy, d.Z / t);
+            float vy = CrashEngine.Core.GameMath.Ps2Sqrt(CrashEngine.Core.GameMath.Ps2Mul(CrashEngine.Core.GameMath.Ps2Add(g, g), d.Y)); // 2026-12-18
+            float t = CrashEngine.Core.GameMath.Ps2Div(vy, g); // 2026-12-18
+            v = new Vector3(CrashEngine.Core.GameMath.Ps2Div(d.X, t), vy, CrashEngine.Core.GameMath.Ps2Div(d.Z, t)); // 2026-12-18
         }
         Trace($"ApplyVelocity {v} g {g} -> {target.Entity.Name}");
         target.ReceiveVelocity(v, this, g);
@@ -57,14 +57,14 @@ public sealed partial class AgentLabAgent
     {
         if (OwnCharacter is not { } c) return;
         float gravity = FloatValueOf((1u << 3) | 5u);
-        c.Launch(_velocity * FloatValueOf(scaleWord), false, gravity, 0x6F);
+        c.Launch(CrashEngine.Core.GameMath.Ps2Mul(_velocity, FloatValueOf(scaleWord)), false, gravity, 0x6F); // 2026-12-18
     }
 
     private void ReceiveVelocity(Vector3 v, AgentLabAgent? source, float g)
     {
         if (OwnCharacter is { } c) // Amedo 2026-09-29
         {
-            c.Launch(v, source is not null, g, 0x17, source?.GameMatrix); // Amedo
+            c.Launch(v, source is not null, g, 0x17, source?.PlaceMatrix_18AFA8()); // 2026-12-18
             return;
         }
         if (ControllerType == 13) // Amedo

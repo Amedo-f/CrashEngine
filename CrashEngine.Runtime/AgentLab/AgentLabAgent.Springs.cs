@@ -7,7 +7,7 @@ namespace CrashEngine.Runtime.AgentLab;
 // Amedo
 public sealed partial class AgentLabAgent
 {
-    private bool HasExit(int exit) => exit != WholeBody && HasExitNode_2952A0(exit); // Amedo
+    private bool HasExit(int exit) => exit != WholeBody && ExitNodeKnown(exit); // Amedo
 
     private void AttachSpring_24CE40(List<uint> a)
     {
@@ -78,7 +78,7 @@ public sealed partial class AgentLabAgent
         node.Holder = holder;
         node.Stiffness = stiffness;
         node.Damping = damping;
-        node.HolderExit = holderExit;
+        if (holder is not null && (holderExit & 0xFF) != WholeBody) node.HolderExit = holderExit & 0xFF; // 2026-12-18
         if (ownOffset is { } o)
         {
             var relative = Matrix4x4.Identity; // 2026-12-13
@@ -147,6 +147,7 @@ public sealed partial class AgentLabAgent
         var b = w.SpringBox;
         float k = WFloat(w.Args, 9), d = WFloat(w.Args, 8), s = WFloat(w.Args, 10);
         float x2 = GameMath.Ps2Add(b.X, b.X), z2 = GameMath.Ps2Add(b.Z, b.Z); // 2026-12-13
+        if (_storedPlace_F0 is { } stored) { stored.RotateAndTranslate_18AFA8(); stored.SyncPosition(); } // 2026-12-18
         var m = _storedSpace ?? LocalMatrix;
         var ax = new Vector3(m.M11, m.M12, m.M13);
         var ay = new Vector3(m.M21, m.M22, m.M23);

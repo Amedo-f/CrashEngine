@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using CrashEngine.Runtime.Physics;
 using CrashEngine.Core;
 
@@ -29,23 +30,31 @@ public sealed partial class AgentLabAgent
     }
 
     private List<Trail>? _trails;
+    private bool _trailsMeasureTurn; // 2026-12-18
     private const ushort SandStepSystem = 0xF4; // Amedo 2026-09-30
+
+    // Amedo 2026-12-18: the command's point (THIS+0x20) lives on with the command, shared by every agent running its graph
+    private static readonly ConditionalWeakTable<List<uint>, StrongBox<Vector3>> CommandPoints = new();
+
+    private static StrongBox<Vector3> CommandPoint(List<uint> a) => CommandPoints.GetValue(a, static args => new StrongBox<Vector3>(new Vector3( // Amedo 2026-12-18
+        BitConverter.UInt32BitsToSingle(args.Count > 5 ? args[5] : 0u), BitConverter.UInt32BitsToSingle(args.Count > 6 ? args[6] : 0u), BitConverter.UInt32BitsToSingle(args.Count > 7 ? args[7] : 0u))));
 
     private void DoParticle(List<uint> a)
     {
         if (World.Particles is not { } fx) return;
         uint Arg(int i) => i < a.Count ? a[i] : 0u;
-        float F(int i) => BitConverter.UInt32BitsToSingle(Arg(i));
         uint w0 = Arg(0), w1 = Arg(1);
-        var vec = new Vector3(F(5), F(6), F(7));
+        var point = CommandPoint(a); // 2026-12-18
+        var vec = point.Value; // 2026-12-18
         int sys = (int)(w0 & 0xFFFF);
         if ((w1 & 0x3FC00000) != 0x3FC00000)
         {
             vec = Key((int)((w1 >> 22) & 0xFF)) ?? Vector3.Zero;
+            point.Value = vec; // 2026-12-18
             w0 &= ~0x800000u;
             w1 |= 0x20u;
         }
-        if ((w1 & 0x3FC000) != 0x3FC000) World.Unimplemented("particle", 10, "actor particle override (vt+0x7C, A+0x130/0x134)");
+        if ((w1 & 0x3FC000) != 0x3FC000 && TakesPackets) World.Unimplemented("particle", 10, "actor particle override (vt+0x7C, A+0x130/0x134)"); // 2026-12-18
         int count = (int)((w0 >> 16) & 0x7F);
         if ((w0 & 0x01800000) != 0)
         {
@@ -61,8 +70,9 @@ public sealed partial class AgentLabAgent
         {
             int code = (int)((w1 >> 6) & 0xFF);
             var target = code < 0xDE ? Participant(code) : CodeObject(code);
-            if (target is not null) vec = target.GamePosition;
+            if (target is not null) vec = target.SyncedPlacePosition(); // 2026-12-18
             else if (CodePosition(code, out var at)) vec = at; // 2026-12-03
+            point.Value = vec; // 2026-12-18
         }
         var pos = (w1 & 0x20) != 0 ? vec : Vector3.Zero;
         int spawned = fx.Spawn(sys, count, true, RootPoint(pos), Chunk.DrawnNow); // 2026-12-03
@@ -116,6 +126,7 @@ public sealed partial class AgentLabAgent
         float F(int i) => BitConverter.UInt32BitsToSingle(W(i));
         TrailList(); // Amedo
         if (_trails.Count >= MaxTrails) return;
+        if ((W(0) & 0xF) == 5) _trailsMeasureTurn = true; // 2026-12-18
         _trails.Add(new Trail
         {
             Flags     = W(0) | ((ulong)W(1) << 32),
@@ -175,7 +186,7 @@ public sealed partial class AgentLabAgent
 
     // Amedo 2026-11-16
     private int StartTrail_23EA48(RuntimeParticles fx, Trail t) =>
-        fx.Spawn(t.System, 0, (t.Flags & TrailFollow) == 0, RootPoint(GamePosition), Chunk.DrawnNow); // 2026-12-03
+        fx.Spawn(t.System, 0, (t.Flags & TrailFollow) == 0, RootPoint(SyncedPlacePosition()), Chunk.DrawnNow); // 2026-12-18
 
     internal bool HasTrails => _trails is { Count: > 0 }; // Amedo 2026-11-21
 
@@ -203,6 +214,7 @@ public sealed partial class AgentLabAgent
         {
             _trails = new List<Trail>();
             _trailLevel64 = 1f;
+            _trailsMeasureTurn = false; // 2026-12-18
         }
         return _trails;
     }
@@ -218,9 +230,17 @@ public sealed partial class AgentLabAgent
     // Amedo 2026-09-30
     private uint _keep88;
 
-    private void Keep_20FE50(uint flags) =>
-        _keep88 = (_keep88 & ~0x401F00u) | ((flags & 1) != 0 ? 0x100u : 0u) | ((flags & 2) != 0 ? 0x200u : 0u) | ((flags & 8) != 0 ? 0x800u : 0u) // Amedo
-                | ((flags & 4) != 0 ? 0x400u : 0u) | ((flags & 0x10) != 0 ? 0x1000u : 0u) | ((flags & 0x20) != 0 ? 0x400000u : 0u);
+    private void Keep_20FE50(uint flags)
+    {
+        uint keep = ((flags & 1) != 0 ? 0x100u : 0u) | ((flags & 2) != 0 ? 0x200u : 0u) | ((flags & 8) != 0 ? 0x800u : 0u) // 2026-12-15
+                  | ((flags & 4) != 0 ? 0x400u : 0u) | ((flags & 0x10) != 0 ? 0x1000u : 0u) | ((flags & 0x20) != 0 ? 0x400000u : 0u);
+        if (Pickup is { } pickup) // 2026-12-15
+        {
+            pickup.Keep_20FE50(keep); // 2026-12-15
+            return;
+        }
+        _keep88 = (_keep88 & ~0x401F00u) | keep; // Amedo
+    }
 
     private void ClearTrailCategory_23FD38(int category)
     {
@@ -248,7 +268,9 @@ public sealed partial class AgentLabAgent
     private void Footprint_21A788(Matrix4x4 foot, Vector3? offset)
     {
         if (World.Particles is not { } fx) return;
-        var node = LocalMatrix;
+        var place = Place; // 2026-12-16
+        place.RotateAndTranslate_18AFA8();
+        var node = place.Matrix;
         var pos = foot.Translation;
         if (offset is { } o)
         {
@@ -298,7 +320,7 @@ public sealed partial class AgentLabAgent
         int v = OwnCharacter?.InstanceInt_2619D8?.Invoke(0) ?? -1; // 2026-12-04
         float x = v == 0 ? 0.085f : v == 1 ? 0.06f : 0f;
         var offset = v is 0 or 1 ? new Vector3(x, 0f, 0.12f) : Vector3.Zero;
-        if (!HasExitNode_2952A0(7) || !HasExitNode_2952A0(6)) return; // Amedo
+        if (!ExitNodeKnown(7) || !ExitNodeKnown(6)) return; // Amedo
         Footprint_21A788(ExitAnchor_293B70(6), offset);
         Footprint_21A788(ExitAnchor_293B70(7), offset with { X = -offset.X });
     }
@@ -307,7 +329,7 @@ public sealed partial class AgentLabAgent
     private void Cleanup_23D820()
     {
         if ((_keep88 & 0x100) == 0) ClearTrails();
-        else ClearTrailCategory_23FD38(1);
+        else if (_trails is not null) ClearTrailCategory_23FD38(1); // 2026-12-18: the original checks the trails before the call (0x23D85C)
         if ((_keep88 & 0x200) == 0) ReleaseTrajectory_23DD80(); // 2026-12-02
         if ((_keep88 & 0x400000) == 0) ReleasePerception_23DAA8(); // 2026-12-02
     }
@@ -322,15 +344,15 @@ public sealed partial class AgentLabAgent
         float interval = t.Interval;
         if ((t.Flags & (1ul << 26)) != 0) // Amedo 2026-10-01
         {
-            float speed = GameMath.Length(_velocity);
+            float speed = GameMath.Ps2Sqrt(GameMath.Ps2Dot(_velocity, _velocity)); // 2026-12-18
             if (speed < 0.0001f) return false;
-            interval = 1f / (speed * t.RateScale);
+            interval = GameMath.Ps2Div(1f, GameMath.Ps2Mul(speed, t.RateScale)); // 2026-12-18
         }
         int now = World.NowTicks;
-        if (t.Primed && !(interval < (now - t.Timer) * (1f / 9000f))) return false;
+        if (t.Primed && !(interval < GameMath.Ps2Mul(now - t.Timer, AnimationPlayback.SecondsPerClockUnit))) return false; // 2026-12-18
         bool emit = t.Primed || t.Jitter == 0f;
         t.Primed = true;
-        t.Timer = now - (int)(World.Rng.RandomBelowFloat_18C180(t.Jitter) * 9000f); // Amedo
+        t.Timer = now - GameMath.Trunc(GameMath.Ps2Mul(World.Rng.RandomBelowFloat_18C180(t.Jitter), 9000f)); // 2026-12-18
         return emit;
     }
 
@@ -340,11 +362,11 @@ public sealed partial class AgentLabAgent
     // 2026-12-02
     private bool FasterTrail(Trail t)
     {
-        if (!PassesThreshold(GameMath.LengthSquared(_velocity), BitConverter.UInt32BitsToSingle(t.Words[9]))) return false;
+        if (!PassesThreshold(GameMath.Ps2Dot(_velocity, _velocity), BitConverter.UInt32BitsToSingle(t.Words[9]))) return false; // 2026-12-18
         if ((t.Flags & (1ul << 26)) != 0)
         {
             int now = World.NowTicks;
-            if (t.RateScale >= (now - t.Timer) * (1f / 9000f)) return false;
+            if (t.RateScale >= GameMath.Ps2Mul(now - t.Timer, AnimationPlayback.SecondsPerClockUnit)) return false; // 2026-12-18
             t.Timer = now;
         }
         return true;
@@ -394,7 +416,7 @@ public sealed partial class AgentLabAgent
                     case 1: emit = TimedTrail(t); break;
                     case 2: case 6: break;
                     case 3: emit = FasterTrail(t); break; // 2026-12-02
-                    case 4: emit = PassesThreshold(GameMath.LengthSquared(_velocity - _prevVelocity), BitConverter.UInt32BitsToSingle(t.Words[9])); break; // 2026-12-02
+                    case 4: { var change = GameMath.Ps2Sub(_velocity, _prevVelocity); emit = PassesThreshold(GameMath.Ps2Dot(change, change), BitConverter.UInt32BitsToSingle(t.Words[9])); break; } // 2026-12-18
                     case 7: emit = AnimationTrail_235A90(t); break; // Amedo 2026-09-30
                     case 8: emit = BitConverter.UInt32BitsToSingle(t.Words.Length > 22 ? t.Words[22] : 0u) < _trailLevel64; break; // Amedo
                     default: World.Unimplemented("trail", type, $"motion trail trigger type {type} (A+0x128)"); break;

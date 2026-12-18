@@ -406,8 +406,8 @@ public sealed partial class AgentLabAgent
     internal bool BodyHit_23D1E0(AgentLabAgent? sender, Vector3 point, Vector3 force)
     {
         if (sender is not null) HitWhileMoving_23D520(sender, point, force); // Amedo
-        float hard = GameMath.LengthSquared(force);
-        if (_physics is { Body: not null } && 10f < hard) MakeNoise_209BC8(12f, MathF.Min(hard * 3f, 1f), point);
+        float hard = GameMath.Ps2Dot(force, force); // 2026-12-18
+        if (_physics is { Body: not null } && 10f < hard) MakeNoise_209BC8(12f, MathF.Min(GameMath.Ps2Mul(hard, 3f), 1f), point); // 2026-12-18
         return RecordHit_3C(sender, force); // Amedo 2026-09-30
     }
 
@@ -417,12 +417,12 @@ public sealed partial class AgentLabAgent
         if (_contactResponse is not { } args) return;
         if (_wobble is null || !ReferenceEquals(_wobble.Args, args))
         {
-            if (((WArg(args, 27) >> 14) & 1) != 0) SetWobble(args);
+            if (((WArg(args, 27) >> 14) & 1) != 0) FollowMotionBlock_23DB78(args, ContextClock_197618()); // 2026-12-18
         }
         else if (_physics is { Body: { } body } && (body.Flags & RigidBody.Asleep) != 0)
         {
             Wake_291308();
-            if (1.0000001e-06f < GameMath.LengthSquared(force)) Knock_24BC60(force, point);
+            if (1.0000001e-06f < GameMath.Ps2Dot(force, force)) Knock_24BC60(force, point); // 2026-12-18
         }
         ContactReply_23B5A0(args, sender);
     }
@@ -453,8 +453,8 @@ public sealed partial class AgentLabAgent
 
     private bool CrateBodyHit_13D220(AgentLabAgent? sender, Vector3 force)
     {
-        float power = force.X * force.X + force.Y * force.Y + force.Z * force.Z;
-        var d = force * GameMath.InverseLength(force);
+        float power = GameMath.Ps2Dot(force, force); // 2026-12-18
+        var d = GameMath.Ps2Mul(force, GameMath.InverseLength(force)); // 2026-12-18
         uint flags = Instance.Source.StateFlags;
         bool respond = !_brokenByBody;
         int slot;

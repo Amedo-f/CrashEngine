@@ -1,5 +1,4 @@
 using System.Numerics;
-using Twinsanity.TwinsanityInterchange.Common.AgentLab;
 using CrashEngine.Core;
 
 namespace CrashEngine.Runtime.AgentLab;
@@ -10,24 +9,10 @@ public sealed partial class AgentLabAgent
     private const int PacketPower = 16;
     private const float SpringRest = 0.08f;
 
-    private bool _springing;
-    private float _springK, _springDamping;
-    private Vector3 _springForce;
-    private bool _springNoOvershoot;
-
-    private void StartSpring_20CDD4(TwinBehaviourControlPacket packet, Vector3 target)
-    {
-        PacketFloat(packet, PacketPower, out float k);
-        PacketFloat(packet, PacketDamping, out float damping);
-        PacketFloat(packet, PacketDecDist, out float dec);
-        _moveTarget = target;
-        _springK = k;
-        _springDamping = damping;
-        _springForce = (target - _moveStart) * k;
-        _springNoOvershoot = dec < 0f;
-        _springing = true;
-        Trace($"spring motion to {target} (k {k}, damping {damping}{(_springNoOvershoot ? ", no overshoot" : "")})");
-    }
+    private ref float _springK => ref _forces!.Parameter0_40; // 2026-12-15
+    private ref float _springDamping => ref _forces!.Parameter1_44; // 2026-12-15
+    private ref Vector3 _springForce => ref System.Runtime.CompilerServices.Unsafe.As<Vector4, Vector3>(ref _forces!.Velocity_20); // 2026-12-15
+    private bool _springNoOvershoot => (_forces!.Bits_58 & PacketForces.NegativeDeceleration) != 0; // 2026-12-15
 
     private bool SpringFlat => _gravity88; // Amedo
 
@@ -47,13 +32,14 @@ public sealed partial class AgentLabAgent
             _velocity = GameMath.Ps2Mul(GameMath.Ps2Mul(_velocity, GameMath.InverseLength(_velocity)), -damping); // 2026-12-14
     }
 
-    // 2026-12-14
-    private void StepSpring_232260(float elapsed)
+    // 2026-12-15
+    private uint StepSpring_232260(float elapsed)
     {
         float tolerance = _sqrTolerance;
         var target = _moveTarget;
         var place = Place;
         place.SyncPosition();
+        byte joint = _joint_27; // 2026-12-15
         var position = place.Position;
         var force = new Vector3(GameMath.Ps2Sub(target.X, position.X), GameMath.Ps2Sub(target.Y, position.Y), GameMath.Ps2Sub(target.Z, position.Z));
         if (SpringFlat) force.Y = 0f;
@@ -64,24 +50,27 @@ public sealed partial class AgentLabAgent
         if (tolerance != 0f && GameMath.Ps2DistanceSq(new Vector3(next.X, next.Y, next.Z), target) < tolerance)
         {
             MoveInstance_23C280(next);
-            _translationDone = true;
-            return;
+            return 1; // 2026-12-15
         }
         if (_springNoOvershoot)
         {
             if (MathF.Abs(GameMath.Ps2Sub(target.X, position.X)) < MathF.Abs(step.X)) next.X = target.X;
             if (MathF.Abs(GameMath.Ps2Sub(target.Y, position.Y)) < MathF.Abs(step.Y)) next.Y = target.Y;
             if (MathF.Abs(GameMath.Ps2Sub(target.Z, position.Z)) < MathF.Abs(step.Z)) next.Z = target.Z;
-            MoveInstance_23C280(next);
-            if (next.X == target.X && next.Y == target.Y && next.Z == target.Z) _translationDone = true;
-            return;
+            if (joint == NoJoint) MoveInstance_23C280(next); // 2026-12-15
+            if (next.X == target.X && next.Y == target.Y && next.Z == target.Z) return 1; // 2026-12-15
+            _keep88 |= 0x10; // 2026-12-15
+            return 0; // 2026-12-15
         }
-        if (GameMath.Ps2Add(GameMath.LengthSquared_18AE00(_velocity), GameMath.LengthSquared_18AE00(_springForce)) < SpringRest)
+        bool settled = GameMath.Ps2Add(GameMath.LengthSquared_18AE00(_velocity), GameMath.LengthSquared_18AE00(_springForce)) < SpringRest; // 2026-12-15
+        if (joint != NoJoint) return settled ? 1u : 0u; // 2026-12-15
+        if (settled) // 2026-12-15
         {
             MoveInstance_23C280(target);
-            _translationDone = true;
-            return;
+            return 1; // 2026-12-15
         }
         MoveInstance_23C280(next);
+        _keep88 |= 0x10; // 2026-12-15
+        return 0; // 2026-12-15
     }
 }

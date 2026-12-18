@@ -42,7 +42,11 @@ public sealed partial class AgentLabWorld
     public List<LayoutTrigger> Triggers { get; } = new();
     public bool TraceTriggers { get; set; }
 
-    private int Ticks => (int)(Now * 9000.0);
+    private int Ticks => (int)Clocks.Clocks_08[GameClocks.ObjectClock].Time_04; // 2026-12-18
+
+    // 2026-12-18
+    internal TimeClock ContextClock_197618(byte clockNumber) =>
+        Clocks.Clocks_08[clockNumber < GameClocks.Count ? clockNumber : GameClocks.ObjectClock]; // Amedo 2026-12-14
 
     // Amedo
     internal void LoadChunkTriggers_26DDE8(WorldChunk? chunk = null)
@@ -55,10 +59,13 @@ public sealed partial class AgentLabWorld
     {
         _triggersLoaded = true;
         foreach (var chunk in Chunks) LoadTriggersOf(chunk); // Amedo 2026-10-01
+        foreach (var t in Triggers) if (_keptLastCheck.TryGetValue((t.Chunk, (uint)t.Order), out int last)) t.LastCheck = last; // 2026-12-18
+        _keptLastCheck.Clear(); // 2026-12-18
         Log?.Invoke($"[triggers] {Triggers.Count} layout triggers ({Triggers.Count(t => (t.Flags & LayoutTrigger.CharacterFlag) != 0)} tested by the character, {Chunks.Sum(c => c.SoundBoxes_198.Count)} sound boxes)");
     }
 
     private int _nextTriggerIndex; // Amedo 2026-10-01
+    private readonly Dictionary<(WorldChunk?, uint), int> _keptLastCheck = new(); // 2026-12-18
     private static readonly BaseTwinSection NoInstances = new(); // Amedo 2026-12-07
 
     // Amedo 2026-10-01
@@ -165,6 +172,7 @@ public sealed partial class AgentLabWorld
     {
         foreach (var chunk in Chunks) chunk.SoundBoxes_198.Clear(); // Amedo
         foreach (var t in Triggers) { CellsLeave(t.Cell); t.Gone(); } // 2026-12-04
+        foreach (var t in Triggers) _keptLastCheck[(t.Chunk, (uint)t.Order)] = t.LastCheck; // 2026-12-18
         Triggers.Clear();
         foreach (var a in Agents) a.OwnCharacter?.Triggers_110.Clear(); // 2026-12-04
         _cameraZones?.DropZonesOf(null); // 2026-12-15
@@ -207,33 +215,31 @@ public sealed partial class AgentLabWorld
         return agent;
     }
 
-    // 2026-12-03
+    // 2026-12-18
     private void GatherTriggerInstances_1F4540(LayoutTrigger t, List<AgentLabAgent> into)
     {
-        if (t.Chunk?.Cells_160 is not { } grid) return;
-        var (qmin, qmax) = t.Bounds;
-        var query = StartQuery(_query.Results_0.Length, 1, 0, true, null); // Amedo 2026-12-07
-        InstanceCell.QueryChunkInstances_1ECFC0(grid, BoxOf(qmin, qmax), t.Mask, query); // Amedo 2026-12-07
-        for (int k = 0; k < query.Count_4 && into.Count < TriggerListCap; k++) // Amedo 2026-12-07
-            if (query.Results_0[k] is AgentCell { Agent: var a } cell && !cell.Gone && HitsTrigger(t, a)) into.Add(a);
+        if (t.Chunk?.Cells_160 is not { } grid) return; // Amedo
+        var cell = t.Cell;
+        var matrix = default(Matrix4x4);
+        cell.Collision_10.GetInstanceHull_1F0538(0, out var hull, ref matrix);
+        if (hull is null) return; // Amedo
+        var query = StartQuery(TriggerListCap, 1, 0, true, null);
+        query.SkipInQuery_1EFCC8(cell);
+        InstanceCell.ChunkInstancesInHull_1F17C8(grid, hull, matrix, t.Mask, query, false);
+        for (int k = 0; k < query.Count_4; k++)
+            if (query.Results_0[k] is AgentCell { Agent: var a } found && !found.Gone) into.Add(a); // Amedo
+        SortReferences_1F5818(into); // 2026-12-19 (0x1F46F4)
     }
 
-    // 2026-12-03
-    private bool HitsTrigger(LayoutTrigger t, AgentLabAgent a)
+    // 2026-12-19: ReferenceSet::Sort: 2 or more by the instances' addresses (qsort 0x2C7850, compare 0x1F56A0); ours by their
+    // creation order (Phase: deviations 18 / 69)
+    private static void SortReferences_1F5818(List<AgentLabAgent> set)
     {
-        if (ReferenceEquals(a, Player) && PlayerCharacter is { } pc) return HullHitsTrigger(t, pc.TriggerHull, a.GameMatrix);
-        if (a.Body() is not { } body) return false;
-        foreach (var (hull, m) in body.Parts)
-            if (HullHitsTrigger(t, hull, m)) return true;
-        return false;
+        if (set.Count < 2) return;
+        set.Sort(ByPhase);
     }
 
-    // 2026-12-03
-    private static bool HullHitsTrigger(LayoutTrigger t, Physics.ConvexHull hull, in System.Numerics.Matrix4x4 m)
-    {
-        var (min, max) = hull.Bounds(m);
-        return Physics.CollisionWorld.Overlap(t.Bounds.Min, t.Bounds.Max, min, max) && Physics.ConvexHull.HullsTouch_200370(t.Hull, t.Matrix, hull, m); // 2026-12-07
-    }
+    private static readonly Comparison<AgentLabAgent> ByPhase = static (a, b) => a.Phase.CompareTo(b.Phase); // Amedo 2026-12-19
 
     // 2026-12-15
     internal void CheckTriggers_131320(AgentLabAgent agent, Character.CharacterController c)
@@ -297,9 +303,10 @@ public sealed partial class AgentLabWorld
     {
         if ((t.Flags & LayoutTrigger.CharacterFlag) == 0) return;
         if (!t.AnyActivator && !ReferenceEquals(character, Player)) return;
+        var clock = ContextClock_197618(GameClocks.ObjectClock); // 2026-12-18: the trigger instance's clock (0x1F5A94; GetTriggerNode 0x12DE10 numbers it 1)
         _activators.Clear();
         if (inside) _activators.Add(character);
         t.Process(_activators);
-        t.LastCheck = Ticks;
+        t.LastCheck = (int)clock.Time_04; // 2026-12-18
     }
 }

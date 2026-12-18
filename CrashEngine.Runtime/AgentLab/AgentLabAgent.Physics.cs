@@ -15,8 +15,8 @@ public sealed partial class AgentLabAgent
     private Vector3 _sphereCenter;
     private int _groundSurface = -1; // Amedo 2026-09-30
     private int _wetSurface = -1;
-    private Vector3 _velocity;
-    private Vector3 _prevVelocity;
+    private ref Vector3 _velocity => ref System.Runtime.CompilerServices.Unsafe.As<Vector4, Vector3>(ref _motion.Velocity_20); // 2026-12-15
+    private ref Vector3 _prevVelocity => ref System.Runtime.CompilerServices.Unsafe.As<Vector4, Vector3>(ref _motion.StartVelocity_30); // 2026-12-15
     private byte _bump;
 
     public PhysicsController? Physics => _physics;
@@ -133,7 +133,7 @@ public sealed partial class AgentLabAgent
         bool sphere = type == 9;
         var body = new RigidBody { IsBox = !sphere };
         if (sphere) body.SetBoxInertia_289630(1f, 1.3f, 1.3f, 1.3f); // Amedo
-        body.MoveTo_28CE88(LocalMatrix); // 2026-12-13
+        body.MoveTo_28CE88(PlaceMatrix_18AFA8()); // 2026-12-13, 2026-12-18
         float mass = _contactResponse is { Count: > 24 } response && 0f < BitConverter.UInt32BitsToSingle(response[24])
             ? BitConverter.UInt32BitsToSingle(response[24])
             : RootController().FloatVar(0); // Amedo
@@ -163,7 +163,7 @@ public sealed partial class AgentLabAgent
     private void BoxBuoyancy_28F2A8(RigidBody body, float water)
     {
         if (!_hasBox) return;
-        var m = LocalMatrix;
+        var m = PlaceMatrix_18AFA8(); // 2026-12-18
         Span<Vector4> corners = stackalloc Vector4[8]; // 2026-12-14
         CollisionWorld.BoxCorners_1F9B78(new MinMaxBox { Min = new Vector4(_boxMin, 1f), Max = new Vector4(_boxMax, 1f) }, corners, m); // 2026-12-14
         foreach (var at in corners) // 2026-12-14
@@ -259,6 +259,7 @@ public sealed partial class AgentLabAgent
             if (m < z) m = z;
             radius = Ps2Mul(m, 0.5f);
         }
+        if (!TakesPackets) return; // 2026-12-18
         _logicalRadius = radius;
         if (_physics?.Body is not { IsBox: false } sphere) return;
         sphere.IsEllipsoid = false;
@@ -398,14 +399,15 @@ public sealed partial class AgentLabAgent
     private void ReleaseRigidBodyAtRest_23D790()
     {
         if (_physics is not { } ctrl || !ctrl.Has(PhysicsController.TouchedTerrain)) return;
-        if (_velocity.X * _velocity.X + _velocity.Y * _velocity.Y + _velocity.Z * _velocity.Z < 0.001f) ReleaseRigidBody_23DED8();
+        if (GameMath.Ps2Dot(_velocity, _velocity) < 0.001f) ReleaseRigidBody_23DED8(); // 2026-12-18
     }
 
     // Amedo 2026-09-29
     private void ForceVolumeController_24F340(List<uint> a)
     {
         uint Arg(int i) => i < a.Count ? a[i] : 0u;
-        var force = new Vector4(FloatValueOf(Arg(0)), FloatValueOf(Arg(1)), FloatValueOf(Arg(2)), 1f);
+        var vars = RootController(); // 2026-12-18
+        var force = new Vector4(vars.FloatValueOf(Arg(0)), vars.FloatValueOf(Arg(1)), vars.FloatValueOf(Arg(2)), 1f); // 2026-12-18
         var (min, max) = CommittedBox; // Amedo
         if (World.TriggersIn_1ECFC0(min, max, Chunk).FirstOrDefault() is not { } t) return;
         t.Force = force;
@@ -476,13 +478,13 @@ public sealed partial class AgentLabAgent
                 if (_logicalRadius < length) step = new Vector3(ctrl.GripNow, Ps2Mul(step.Y, Ps2Div(_logicalRadius, length)), ctrl.GripNow);
             }
         }
-        MoveBy_197048(step);
+        MoveBy(step);
     }
 
     internal void TerrainPass(CollisionWorld? chunkWorld, float dt)
     {
         if (_physics is not { Terrain: { } cache } ctrl) return;
-        var (min, max) = WorldBox();
+        var (min, max) = TreeBox; // 2026-12-15
         cache.Refresh(chunkWorld, min, max);
         if ((ctrl.Flags & PhysicsController.Inactive) != 0) return;
         var world = chunkWorld ?? cache.World; // Amedo 2026-12-12
@@ -512,7 +514,7 @@ public sealed partial class AgentLabAgent
         }
         if (!touched) return false;
         center = new Vector3(GameMath.Ps2Sub(center.X, start.X), GameMath.Ps2Sub(center.Y, start.Y), GameMath.Ps2Sub(center.Z, start.Z));
-        MoveBy_197048(center);
+        MoveBy(center);
         float acrossX = GameMath.Ps2Sub(before.X, _velocity.X);
         float acrossZ = GameMath.Ps2Sub(before.Z, _velocity.Z);
         Impact_23D6A8(GameMath.Ps2Mul(GameMath.Ps2Add(GameMath.Ps2Mul(acrossX, acrossX), GameMath.Ps2Mul(acrossZ, acrossZ)), 25f));
@@ -562,7 +564,7 @@ public sealed partial class AgentLabAgent
                 SurfaceContact_vt4C(hitSurface, this);
             }
             var move = Ps2Mul(Ps2Sub(cur, start), 0.99f); // 2026-12-13
-            MoveBy_197048(move); // 2026-12-13
+            MoveBy(move); // 2026-12-13
             Landing(ctrl, move, dt);
         }
         else if (ctrl.Has(PhysicsController.Airborne)) ctrl.AirTime = Ps2Add(ctrl.AirTime, dt); // 2026-12-13
@@ -638,7 +640,7 @@ public sealed partial class AgentLabAgent
         if (0.5f < chance) chance = 0.5f;
         var at = new Vector3(GameMath.Ps2Add(GameMath.Ps2Mul(v.X, 0.14f), _waterPoint.X), _waterPoint.Y,
             GameMath.Ps2Add(GameMath.Ps2Mul(v.Z, 0.14f), _waterPoint.Z));
-        if (World.Rng.GetRandFloat_18C0B8() <= chance) ScatterDecal_2231B0(at); // Amedo
+        ScatterDecal_2231B0(at, chance); // 2026-12-18
         if (ControllerType == 12) return;
         if (!(4f < speed) || !(0.5f < SecondsSinceSplash())) return;
         SurfaceSound_2248C8(s, at);
@@ -654,7 +656,7 @@ public sealed partial class AgentLabAgent
         var dir = new Vector4(0.9f, 0f, 0f, 1f); // 2026-12-03
         for (int i = 0; i < 6; i++)
         {
-            ScatterDecal_2231B0(at);
+            ScatterDecalBody(at); // 2026-12-18
             if (pid == 0xFFFF) continue; // 2026-12-03
             World.Particles?.Spawn(pid, 1, true, RootPoint(new Vector3(at.X + dir.X, at.Y + dir.Y - 0.2f, at.Z + dir.Z)), Chunk.DrawnNow); // 2026-12-03
             dir = GameMath.RotateAxis_18DE00(dir, new Vector4(0f, 1f, 0f, 1f), GameMath.FromValue_11BFA0(60f, 1), true); // 2026-12-03
@@ -669,8 +671,15 @@ public sealed partial class AgentLabAgent
         if (id != 0xFFFF) World.Sounds?.PlayAt(id, SoundPlaceAt(at), volume, -1f, $"{Entity.Name} water (0x2248C8)", SoundAlive); // 2026-12-11
     }
 
-    // Amedo
-    private void ScatterDecal_2231B0(Vector3 at)
+    // 2026-12-18
+    private void ScatterDecal_2231B0(Vector3 at, float chance)
+    {
+        if (!(World.Rng.GetRandFloat_18C0B8() <= chance)) return;
+        ScatterDecalBody(at);
+    }
+
+    // Amedo 2026-12-18: ScatterDecal's body (SpawnSurfaceImpactParticles 0x21A5B0 has it inline, without the chance)
+    private void ScatterDecalBody(Vector3 at)
     {
         var j = World.Rng.JitterVector_23C848(Vector3.Zero, 0.4f, 0f, 1f, 1f); // Amedo
         float x = j.X, y = j.Y, z = j.Z;
@@ -686,7 +695,7 @@ public sealed partial class AgentLabAgent
         else if (1e-12f < f && _bump < 0xFF) _bump += 1;
     }
 
-    internal float Impact_229220 => _bump * 0.003921569f; // Amedo 2026-10-05
+    internal float Impact_229220 => TakesPackets ? GameMath.Ps2Mul(_bump, BitConverter.Int32BitsToSingle(0x3B808081)) : 0f; // 2026-12-17
 
     private void ClearImpact_2530D0() => _bump = 0; // Amedo
 
@@ -703,14 +712,16 @@ public sealed partial class AgentLabAgent
             ctrl.GroundNormal = Ps2Mul(relaxed, InverseLength(relaxed));
         }
         var n = ctrl.GroundNormal;
-        var m = LocalMatrix;
+        var place = Place; // 2026-12-15
+        place.RotateAndTranslate_18AFA8(); // 2026-12-15
+        var m = place.Matrix; // 2026-12-15
         var forward = -Ps2Cross(n, new Vector3(m.M11, m.M12, m.M13));
         var side = Ps2Cross(n, forward);
         SetLocalRotation(MatrixToQuat_186900(new Matrix4x4(side.X, side.Y, side.Z, 1f,
                                                            n.X, n.Y, n.Z, 1f,
                                                            forward.X, forward.Y, forward.Z, 1f,
                                                            0f, 0f, 0f, 1f)));
-        MoveBy_197048(Ps2Mul(n, -0.07f));
+        MoveBy(Ps2Mul(n, -0.07f));
     }
 
     private void Landing(PhysicsController ctrl, Vector3 push, float dt)
@@ -817,7 +828,7 @@ public sealed partial class AgentLabAgent
         ctrl.Flags &= ~(0xFUL << 36);
     }
 
-    private void UpdateContactRigid(WobbleState w) // Amedo 2026-09-27
+    private void UpdateContactRigid(WobbleState w, TimeClock clock) // Amedo 2026-09-27
     {
         if (_physics?.Body is not { } body) return;
         var r = w.Args;
@@ -827,7 +838,7 @@ public sealed partial class AgentLabAgent
             var here = SyncedPlacePosition(); // 2026-12-14
             var player = World.Player is { } p ? p.SyncedPlacePosition() : here; // 2026-12-14
             var away = Ps2Sub(here, player); // 2026-12-13
-            if (w.SettleDistance2 < Ps2Add(Ps2Add(Ps2Mul(away.X, away.X), Ps2Mul(away.Y, away.Y)), Ps2Mul(away.Z, away.Z)) && 1.5f < Ps2Mul(World.NowTicks - TicksOf(w.Start), AnimationPlayback.SecondsPerClockUnit)) // 2026-12-13
+            if (w.SettleDistance2 < Ps2Add(Ps2Add(Ps2Mul(away.X, away.X), Ps2Mul(away.Y, away.Y)), Ps2Mul(away.Z, away.Z)) && 1.5f < Ps2Mul(GameMath.CvtSW((int)(clock.Time_04 - w.Start_10C)), World.Clocks.SecondsPerClockUnit_3097E0)) // 2026-12-18: the context clock (0x2390D0)
             {
                 var v = body.PrevVelocity;
                 var s = body.Spin;
@@ -881,7 +892,7 @@ public sealed partial class AgentLabAgent
         else return;
         // 2026-12-13
         var d = Ps2Sub(target, body.Position);
-        var m = LocalMatrix;
+        var m = PlaceMatrix_18AFA8(); // 2026-12-18
         body.Torque = Ps2Add(body.Torque, Ps2Mul(Ps2Cross(d, new Vector3(m.M31, m.M32, m.M33)), k));
     }
 
@@ -941,7 +952,7 @@ public sealed partial class AgentLabAgent
         body.Flags |= RigidBody.MomentumDirty;
     }
 
-    private RigidBody? SteppedBody => _physics?.Body ?? OwnCharacter?.Body5; // Amedo 2026-09-29
+    private RigidBody? SteppedBody => _physics?.Body ?? OwnCharacter?.Body5 ?? Pickup?.Body; // Amedo 2026-09-29, 2026-12-15
 
     internal bool BodyAwake => SteppedBody is { } b && (b.Flags & RigidBody.Asleep) == 0 && !_destroyed;
     internal RigidBody? PhysicsBody_290170 => SteppedBody; // Amedo
@@ -968,7 +979,7 @@ public sealed partial class AgentLabAgent
         {
             if (_wobble is null || !ReferenceEquals(_wobble.Args, args))
             {
-                if (((WArg(args, 27) >> 14) & 1) != 0) SetWobble(args);
+                if (((WArg(args, 27) >> 14) & 1) != 0) FollowMotionBlock_23DB78(args, ContextClock_197618()); // 2026-12-18
             }
             else if (_physics?.Body is not null) Wake_291308();
             ContactReply_23B5A0(args, sender);
@@ -1022,7 +1033,7 @@ public sealed partial class AgentLabAgent
     private void ActivateResponse_23D648()
     {
         if (_contactResponse is not { } args || (_wobble is not null && ReferenceEquals(_wobble.Args, args))) return;
-        SetWobble(args);
+        FollowMotionBlock_23DB78(args, ContextClock_197618()); // 2026-12-18
     }
 
     // Amedo 2026-10-05
@@ -1116,14 +1127,17 @@ public sealed partial class AgentLabAgent
     {
         if (SteppedBody is not { } body || (body.Flags & RigidBody.Asleep) == 0) return;
         body.Flags &= ~RigidBody.Asleep;
-        if ((AgentFlags & 0x8000) != 0 && TakesPackets && _wobble is { } w) // 2026-12-13
-        {
-            w.Settle = 0;
-            w.Start = World.Now;
-            w.RestPose = LocalMatrix.Translation;
-            w.RestQuat = LocalRotation;
-        }
+        if ((AgentFlags & 0x8000) != 0 && TakesPackets && _wobble is { } w) RestartTrajectory_239B00(w); // 2026-12-18
         body.ClearForces_2913E8(); // 2026-12-13
+    }
+
+    // 2026-12-18
+    private void RestartTrajectory_239B00(WobbleState w)
+    {
+        w.Settle = 0;
+        w.Start_10C = ContextClock_197618().Time_04; // 2026-12-18: the context clock (0x239B24)
+        w.RestPose = SyncedPlacePosition(); // 2026-12-18
+        w.RestQuat = LocalRotation;
     }
 
     internal void BodySubsteps(CollisionWorld world, float dt) // Amedo 2026-09-27
@@ -1189,20 +1203,27 @@ public sealed partial class AgentLabAgent
         int code = (int)(Arg(9) & 0xFF);
         var frame = this;
         Vector3 origin;
-        if (CodeObject(code) is { } obj) { origin = obj.GamePosition; frame = obj; }
-        else if (!CodePosition(code, out origin)) origin = GamePosition;
-        var dir = new Vector3(F(1), F(2), F(3));
-        if ((int)Arg(7) is 2 or 3) dir = Vector3.TransformNormal(dir, frame.LocalMatrix);
-        if (Chunk.Collision is not { } world) return; // Amedo 2026-09-28
-        if (MathF.Abs(dir.X) <= 5e-5f && MathF.Abs(dir.Y) <= 5e-5f && MathF.Abs(dir.Z) <= 5e-5f) return;
-        if (!world.SegmentCast(origin, origin + dir, 0x40, out var hit)) { Trace($"RaycastFocusPosition from {origin} dir {dir}: no hit"); return; } // Amedo 2026-10-05
-        var target = hit.Point;
+        if (CodeObject(code) is { } obj) { origin = obj.SyncedPlacePosition(); frame = obj; } // 2026-12-18
+        else if (!CodePosition(code, out origin)) origin = SyncedPlacePosition(); // 2026-12-18
+        var dir = new Vector4(F(1), F(2), F(3), F(4)); // 2026-12-18
+        if ((int)Arg(7) is 2 or 3) // 2026-12-18
+        {
+            var place = frame.Place;
+            place.RotateAndTranslate_18AFA8(); // 2026-12-18
+            var m = place.Matrix;
+            float Along(float r0, float r1, float r2) => Ps2Add(Ps2Add(Ps2Mul(r0, F(1)), Ps2Mul(r1, F(2))), Ps2Mul(r2, F(3))); // 2026-12-18
+            dir = new Vector4(Ps2Add(0f, Along(m.M11, m.M21, m.M31)), Ps2Add(0f, Along(m.M12, m.M22, m.M32)), Ps2Add(0f, Along(m.M13, m.M23, m.M33)), 1f); // 2026-12-18
+        }
+        if (frame.Chunk.Collision is null) return; // Amedo 2026-09-28
+        var way = dir; // 2026-12-18
+        if (!CollisionWorld.LineOfSight_280958(frame.Chunk.Collision, frame.Chunk.Cells_160, new Vector4(origin, 1f), ref way, 0x40, null, 0x15B010)) { Trace($"RaycastFocusPosition from {origin} dir {dir}: no hit"); return; } // 2026-12-18
+        var target = new Vector3(Ps2Add(way.X, origin.X), Ps2Add(way.Y, origin.Y), Ps2Add(way.Z, origin.Z)); // 2026-12-18
         Trace($"RaycastFocusPosition from {origin} dir {dir} -> {target}");
         float back = F(5);
         if (back != 0f)
         {
-            float len = GameMath.Length(target);
-            target *= (len - back) / len;
+            float len = Ps2Sqrt(Ps2Dot(target, target)); // 2026-12-18
+            target = Ps2Mul(target, Ps2Div(Ps2Sub(len, back), len)); // 2026-12-18
         }
         FocusAt(target);
     }
@@ -1222,10 +1243,12 @@ public sealed partial class AgentLabAgent
     // Amedo 2026-10-05
     private float LedgeDrop_2405F0(int parameter)
     {
-        var m = LocalMatrix;
-        var start = m.Translation + new Vector3(m.M31, m.M32, m.M33) * (parameter == 1 ? -5f : 5f) + new Vector3(0f, 8f, 0f);
+        var pos = SyncedPlacePosition(); // 2026-12-18
+        var m = PlaceMatrix_18AFA8(); // 2026-12-18
+        var start = Ps2Add(pos, Ps2Mul(new Vector3(m.M31, m.M32, m.M33), parameter == 1 ? -5f : 5f)); // 2026-12-18
+        start.Y = Ps2Add(start.Y, 8f); // 2026-12-18
         var ray = new Vector3(0f, -16f, 0f);
-        return LineOfSight_141320(start, ref ray, 0x40, World.StartQuery(0x40, 1, 0, true, null), 0x252000) ? MathF.Abs(ray.Y + 8f) : 10000f; // 2026-12-07
+        return LineOfSight_141320(start, ref ray, 0x40, World.StartQuery(0x40, 1, 0, true, null), 0x252000) ? MathF.Abs(Ps2Add(ray.Y, 8f)) : 10000f; // 2026-12-18
     }
 
     private Vector3 ClampToRadius(Vector3 move) =>
@@ -1236,7 +1259,7 @@ public sealed partial class AgentLabAgent
 
     private float TouchingTerrain(TwinBehaviourCondition c)
     {
-        if (_physics is not { } ctrl) return 0f;
+        if (!TakesPackets || _physics is not { } ctrl) return 0f; // 2026-12-17
         if (ctrl.Body is { } body) return body.Touching ? 1f : 0f;
         if (c.Parameter != 0) return 0f;
         return (ctrl.Flags & (PhysicsController.TouchedTerrain | PhysicsController.TouchedAgent)) != 0 ? 1f : 0f;
@@ -1245,7 +1268,7 @@ public sealed partial class AgentLabAgent
     // Amedo 2026-09-30
     private float OnGround_228F58()
     {
-        if (_physics is not { } ctrl) return 0f;
+        if (!TakesPackets || _physics is not { } ctrl) return 0f; // 2026-12-17
         if (ctrl.Body is { } body) return (body.Flags & RigidBody.TouchA) != 0 ? 1f : 0f;
         return (ctrl.Flags & PhysicsController.TouchedTerrain) != 0 ? 1f : 0f;
     }

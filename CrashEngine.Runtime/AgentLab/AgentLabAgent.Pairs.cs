@@ -259,7 +259,7 @@ public sealed partial class AgentLabAgent : IRigidBodyInstances
 
     private static Matrix4x4 SupportMatrix(object support) => support switch
     {
-        AgentLabAgent a => a.LocalMatrix,
+        AgentLabAgent a => a.PlaceMatrix_18AFA8(), // 2026-12-18
         DynamicSceneryInstance d => d.GameMatrix,
         _ => Matrix4x4.Identity,
     };
@@ -313,7 +313,7 @@ public sealed partial class AgentLabAgent : IRigidBodyInstances
         var (prev, cur) = SupportFrames(support);
         var delta = Ps2Sub(Transform3(cur, ctrl.RideLocal_70), position);
         int yaw = -Asin16_18B7F8(Mul_18E5A0(RigidInverse_18E808(prev), cur).M13);
-        MoveBy_197048(delta);
+        MoveBy(delta);
         if (yaw != 0)
         {
             place.SyncRotation();
@@ -329,11 +329,11 @@ public sealed partial class AgentLabAgent : IRigidBodyInstances
 
     private bool HullPair_248428(PhysicsController ctrl, object other, uint otherFlags, int otherController, List<(ConvexHull Hull, Matrix4x4 World)> parts, Vector3 center, Vector3 qmin, Vector3 qmax) // Amedo
     {
-        if (other is AgentLabAgent o && !Unrelated_1979E8(o)) return false; // 2026-12-14
+        if (other is AgentLabAgent o && !Unrelated(o)) return false; // 2026-12-14
         bool contact = false;
         // 2026-12-13
         float r = Ps2Sub(qmax.Y, center.Y);
-        var frame = LocalMatrix;
+        var frame = PlaceMatrix_18AFA8(); // 2026-12-18
         frame.M41 = Ps2Add(frame.M41, Ps2Sub(center.X, frame.M41));
         frame.M42 = Ps2Add(frame.M42, Ps2Sub(center.Y, frame.M42));
         frame.M43 = Ps2Add(frame.M43, Ps2Sub(center.Z, frame.M43));
@@ -357,7 +357,7 @@ public sealed partial class AgentLabAgent : IRigidBodyInstances
             contact = true;
             if (ctrl.Has(PhysicsController.Bit55)) continue;
             push = Ps2Mul(push, 0.99f);
-            MoveBy_197048(push);
+            MoveBy(push);
             _prevVelocity = _velocity;
             ContactLanding_24A9D8(ctrl, other, otherFlags, push); // Amedo 2026-10-06
             if (HullSurface_1EB3B0(other, hull) is { HurtsAgents: true } surface) SurfaceContact_vt4C(surface, other as AgentLabAgent); // Amedo
@@ -431,12 +431,12 @@ public sealed partial class AgentLabAgent : IRigidBodyInstances
     }
 
     // 2026-12-14
-    private bool Unrelated_1979E8(AgentLabAgent other) =>
+    private bool Unrelated(AgentLabAgent other) =>
         !((AgentFlags & 0x40) != 0 && HasParent_1979E8(other)) && !((other.AgentFlags & 0x40) != 0 && other.HasParent_1979E8(this));
 
     private bool SpherePair_249138(PhysicsController ctrl, PhysicsController theirs, AgentLabAgent other, Vector3 center, float r)
     {
-        if (!Unrelated_1979E8(other)) return false; // 2026-12-14
+        if (!Unrelated(other)) return false; // 2026-12-14
         if (ctrl.PairType == 5 || theirs.PairType == 5) return EllipsoidPair_2498E8(ctrl, theirs, other, center, r); // Amedo 2026-10-05
         // 2026-12-13
         var d = Ps2Sub(center, other._sphereCenter);
@@ -448,14 +448,14 @@ public sealed partial class AgentLabAgent : IRigidBodyInstances
         float k = Ps2Div(Ps2Mul(overlap, 0.5f), dist);
         var half = Ps2Mul(d, k);
         Vector3 push;
-        if (ctrl.Has(PhysicsController.Bit55)) other.MoveBy_197048(push = ClampLength_254080(Ps2Mul(half, Ps2Div(-overlap, dist)), ro));
-        else if (theirs.Has(PhysicsController.Bit55)) MoveBy_197048(push = ClampLength_254080(Ps2Mul(half, Ps2Div(overlap, dist)), r));
+        if (ctrl.Has(PhysicsController.Bit55)) other.MoveBy(push = ClampLength_254080(Ps2Mul(half, Ps2Div(-overlap, dist)), ro));
+        else if (theirs.Has(PhysicsController.Bit55)) MoveBy(push = ClampLength_254080(Ps2Mul(half, Ps2Div(overlap, dist)), r));
         else
         {
             push = ClampLengthToShorter_254010(Ps2Mul(half, k), ro, r); // 2026-12-13
-            MoveBy_197048(push);
+            MoveBy(push);
             push = -push;
-            other.MoveBy_197048(push);
+            other.MoveBy(push);
         }
         PairImpact_249138(push, other);
         return true;
@@ -490,19 +490,19 @@ public sealed partial class AgentLabAgent : IRigidBodyInstances
         if (ctrl.Has(PhysicsController.Bit55))
         {
             float back = Ps2Div(-overlap, dist);
-            other.MoveBy_197048(push = ClampLength_254080(new Vector3(Ps2Mul(half.X, back), 0f, Ps2Mul(half.Z, back)), ro));
+            other.MoveBy(push = ClampLength_254080(new Vector3(Ps2Mul(half.X, back), 0f, Ps2Mul(half.Z, back)), ro));
         }
         else if (theirs.Has(PhysicsController.Bit55))
         {
             float out2 = Ps2Div(overlap, dist);
-            MoveBy_197048(push = ClampLength_254080(new Vector3(Ps2Mul(half.X, out2), 0f, Ps2Mul(half.Z, out2)), r));
+            MoveBy(push = ClampLength_254080(new Vector3(Ps2Mul(half.X, out2), 0f, Ps2Mul(half.Z, out2)), r));
         }
         else
         {
             push = ClampLengthToShorter_254010(new Vector3(Ps2Mul(half.X, k), 0f, Ps2Mul(half.Z, k)), ro, r); // 2026-12-13
-            MoveBy_197048(push);
+            MoveBy(push);
             push = -push;
-            other.MoveBy_197048(push);
+            other.MoveBy(push);
         }
         PairImpact_249138(push, other);
         return true;
@@ -519,7 +519,8 @@ public sealed partial class AgentLabAgent : IRigidBodyInstances
         return new Vector3(GameMath.Ps2Mul(v.X, k), GameMath.Ps2Mul(v.Y, k), GameMath.Ps2Mul(v.Z, k));
     }
 
-    internal void MoveBy_197048(Vector3 push)
+    // Amedo 2026-12-18: the original's place move inline in each caller, then QueueObject 0x197048 (MarkMoved_197048)
+    internal void MoveBy(Vector3 push)
     {
         if (!Place.MoveBy(new Vector4(push, 0f))) return; // 2026-12-10
         ShowPlace(); // 2026-12-10
@@ -630,7 +631,7 @@ public sealed partial class AgentLabAgent : IRigidBodyInstances
     }
 
     // 2026-12-10
-    private void RepelFromInstances_2482D8(PhysicsController ctrl, Vector3 sphere, float radius) => MoveBy_197048(Repel_2480A8(ctrl, sphere, radius));
+    private void RepelFromInstances_2482D8(PhysicsController ctrl, Vector3 sphere, float radius) => MoveBy(Repel_2480A8(ctrl, sphere, radius));
 
     // Amedo
     private Vector3 Repel_2480A8(PhysicsController ctrl, Vector3 center, float r)
@@ -703,6 +704,7 @@ public sealed partial class AgentLabAgent : IRigidBodyInstances
     private void MagnetPullToFocus_245340()
     {
         if (FocusObject is not { } focus) return;
+        if (!focus.TakesPackets) return; // 2026-12-18
         var focusCtrl = focus.RigidBody_23DE78(); // 2026-12-13
         var me = SyncedPlacePosition(); // 2026-12-13
         var force = focus.MagnetForce_24BF00(focusCtrl, me); // 2026-12-13
@@ -714,7 +716,7 @@ public sealed partial class AgentLabAgent : IRigidBodyInstances
         var point = _sphereCenter;
         AgentLabAgent? holder = null;
         PhysicsController? held = null;
-        if ((focus.AgentFlags & 0x40) != 0 && focus._attachedTo is { } h && h._physics is { } hc)
+        if ((focus.AgentFlags & 0x40) != 0 && focus._attachedTo is { TakesPackets: true } h && h._physics is { } hc) // 2026-12-18
         {
             holder = h;
             held = hc;

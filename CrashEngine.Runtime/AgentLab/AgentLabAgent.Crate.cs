@@ -81,7 +81,8 @@ public sealed partial class AgentLabAgent
 
     private void CrateSettle()
     {
-        var from = GamePosition + new Vector3(0f, 0.9f, 0f);
+        var from = SyncedPlacePosition(); // 2026-12-18
+        from.Y = CrashEngine.Core.GameMath.Ps2Add(from.Y, 0.9f); // 2026-12-18
         var move = new Vector3(0f, -1f, 0f);
         bool hit = RayMove(from, ref move, 0x20, _crateHits); // 2026-12-07
         _crateOnGround = hit && _crateHits.Count == 0;
@@ -107,8 +108,8 @@ public sealed partial class AgentLabAgent
 
     private bool CrateFall(float dt)
     {
-        var pos = GamePosition;
-        var move = new Vector3(0f, _crateVy * dt, 0f);
+        var pos = SyncedPlacePosition(); // 2026-12-18
+        var move = new Vector3(0f, CrashEngine.Core.GameMath.Ps2Mul(_crateVy, dt), 0f); // 2026-12-18
         bool hit = false;
         if (0f <= _crateVy) _crateFalling = true;
         else
@@ -125,7 +126,7 @@ public sealed partial class AgentLabAgent
                 }
                 else
                 {
-                    move = new Vector3(0f, _crateVy * dt, 0f);
+                    move = new Vector3(0f, CrashEngine.Core.GameMath.Ps2Mul(_crateVy, dt), 0f); // 2026-12-18
                     Trace($"crate crushes {below.Entity.Name} -> its slot 7");
                     below.TriggerEventSlot(7, this);
                     hit = false;
@@ -134,8 +135,8 @@ public sealed partial class AgentLabAgent
             else if (hit) _crateOnGround = true;
             _crateFalling = !hit;
         }
-        _crateVy -= CrateGravity * dt;
-        var next = pos + move;
+        _crateVy = CrashEngine.Core.GameMath.Ps2Sub(_crateVy, CrashEngine.Core.GameMath.Ps2Mul(dt, CrateGravity)); // 2026-12-18
+        var next = CrashEngine.Core.GameMath.Ps2Add(pos, move); // 2026-12-18
         if (next != pos) SetLocalPosition(next);
         return !hit;
     }
