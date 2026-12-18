@@ -1,6 +1,5 @@
 using System.Numerics;
 using CrashEngine.Runtime.Physics;
-using Twinsanity.TwinsanityInterchange.Common.AgentLab;
 using CrashEngine.Core;
 
 namespace CrashEngine.Runtime.AgentLab;
@@ -13,88 +12,121 @@ public sealed partial class AgentLabAgent
     private const int PacketDamping = 17;
     private const int PacketMaxBank = 20;
 
-    private bool _chasing;
-    private bool _chaseAir;
-    private float _chaseSpeed;
-    private float _chaseCurrentSpeed;
-    private float _homePower = 1f;
-    private float _banking;
-    private float _damping;
-    private float _maxBank = 80f;
     private float _sqrTolerance;
 
-    private void StartChase(TwinBehaviourControlPacket packet)
+    // 2026-12-15
+    private bool ChaseArrived(out Vector4 here)
     {
-        _chaseAir = packet.Motion is TwinBehaviourControlPacket.MotionType.AIR_CHASE or TwinBehaviourControlPacket.MotionType.UNKNOWN_12; // Amedo
-        _chaseClimb = packet.Motion == TwinBehaviourControlPacket.MotionType.UNKNOWN_13; // Amedo
-        PacketFloat(packet, PacketMoveSpeed, out _chaseSpeed);
-        _chaseCurrentSpeed = PacketHas(packet, PacketDamping) ? 0f : _chaseSpeed;
-        _homePower = PacketFloat(packet, PacketHomePower, out float hp) ? hp : 1f;
-        _banking   = PacketFloat(packet, PacketBanking, out float bank) ? bank : 0f;
-        _maxBank   = PacketFloat(packet, PacketMaxBank, out float maxBank) ? maxBank : 80f;
-        _damping   = PacketFloat(packet, PacketDamping, out float damping) ? damping : 0f;
-        _physics?.SetState(PhysicsController.StateSmoothNormal, _chaseClimb); // Amedo
-        _chasing   = true;
+        var translator = _moveLeg!;
+        var place = Place;
+        float tolerance = _sqrTolerance;
+        place.SyncPosition();
+        here = place.Position;
+        if (tolerance == 0f) return false;
+        float dx = GameMath.Ps2Sub(here.X, translator.Target_10.X);
+        float dy = GameMath.Ps2Sub(here.Y, translator.Target_10.Y);
+        float dz = GameMath.Ps2Sub(here.Z, translator.Target_10.Z);
+        return GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(dx, dx), GameMath.Ps2Mul(dy, dy)), GameMath.Ps2Mul(dz, dz)) < tolerance;
     }
 
-    private void UpdateChase(float dt)
+    // 2026-12-15
+    private void ChaseMove(Vector4 move)
     {
-        var here = PlacePosition(); // 2026-12-14
-        if (_sqrTolerance != 0f && GameMath.Ps2DistanceSq(here, _moveTarget) < _sqrTolerance) // 2026-12-14
-        {
-            _translationDone = _rotationDone = true;
-            return;
-        }
-        if (_chaseClimb) // Amedo
-        {
-            StepClimbingChase_231538(here, dt);
-            return;
-        }
-        if (_chaseAir && _physics?.Body is { } ridden) // Amedo
-        {
-            StepRiddenAirChase_2310B0(ridden, dt);
-            return;
-        }
-
-        var tracking = !_chaseAir && _physics is { } physics && physics.Has(PhysicsController.Airborne) ? physics : null; // Amedo 2026-09-27
-        float rate = GameMath.Ps2Mul(_homePower, dt); // 2026-12-14
-        float turn = _chaseAir || tracking is not null ? SteerBodyTowards_22C330(_moveTarget, rate, _chaseAir, _banking) // 2026-12-14
-                                                       : SteerTowards_22CD68(_moveTarget, rate, _banking, _maxBank); // 2026-12-14
-        float speed = ChaseSpeed_20F1C0(GameMath.Ps2Mul(dt, turn)); // 2026-12-14
-
-        if (tracking is not null) GroundTrack(tracking, dt);
-        var m = LocalMatrix;
-        var velocity = GameMath.Ps2Mul(new Vector3(m.M31, m.M32, m.M33), speed); // 2026-12-14
-        if (!_chaseAir) RecordGroundVelocity(velocity, tracking);
-        var move = ClampToRadius(GameMath.Ps2Mul(velocity, dt)); // 2026-12-14
-        if (!(MathF.Abs(move.X) <= 5e-5f && MathF.Abs(move.Y) <= 5e-5f && MathF.Abs(move.Z) <= 5e-5f)) // 2026-12-14
-            SetLocalPosition(GameMath.Ps2Add(PlacePosition(), move)); // 2026-12-14
-        _keep88 |= 0x10; // 2026-12-14
+        if (Place.MoveBy(move)) PlaceMoved();
+        _keep88 |= 0x10;
     }
 
-    private void RecordGroundVelocity(Vector3 velocity, PhysicsController? tracking) // Amedo 2026-09-27
+    // 2026-12-15
+    private Vector4 HeldChaseMove(Vector4 move)
     {
-        _prevVelocity = _velocity;
-        if (tracking is not null)
-        {
-            if ((tracking.State & PhysicsController.StateHadContact) != 0) _velocity = velocity;
-            else { _velocity.X = velocity.X; _velocity.Z = velocity.Z; }
-            return;
-        }
-        float oldY = _velocity.Y;
-        _velocity = velocity;
-        _velocity.Y = GameMath.Ps2Add(_velocity.Y, oldY); // 2026-12-14
+        if (_physics is null || (_physics.Flags & (0xFFUL << 32)) == 0) return move;
+        var held = HoldRigidBodyMove_2540E8(new Vector3(move.X, move.Y, move.Z));
+        return new Vector4(held, move.W);
     }
 
-    // Amedo
-    private void StepRiddenAirChase_2310B0(RigidBody body, float dt)
+    // 2026-12-15
+    private uint StepGroundChase_2309D0(float elapsed)
     {
-        var m = LocalMatrix;
+        if (ChaseArrived(out _)) return 1;
+        var translator = _moveLeg!;
+        var target = new Vector3(translator.Target_10.X, translator.Target_10.Y, translator.Target_10.Z);
+        bool free = _physics is null || !_physics.Has(PhysicsController.Airborne);
+        var physics = _forces!;
+        float turned = free ? SteerTowards_22CD68(target, GameMath.Ps2Mul(physics.Parameter0_40, elapsed), physics.Parameter1_44, physics.Parameter3_4C)
+                            : SteerBodyTowards_22C330(target, GameMath.Ps2Mul(physics.Parameter0_40, elapsed), false, physics.Parameter1_44);
+        float turn = GameMath.Ps2Mul(elapsed, turned);
+        var place = Place;
+        place.RotateAndTranslate_18AFA8();
+        float speed = ChaseSpeed_20F1C0(turn);
+        var motion = _motion;
+        Vector4 move;
+        if (free)
+        {
+            place.RotateAndTranslate_18AFA8();
+            move = new Vector4(place.Matrix.M31, place.Matrix.M32, place.Matrix.M33, place.Matrix.M34);
+            move.X = GameMath.Ps2Mul(move.X, speed);
+            move.Y = GameMath.Ps2Mul(move.Y, speed);
+            move.Z = GameMath.Ps2Mul(move.Z, speed);
+            float fall = motion.Velocity_20.Y;
+            motion.StartVelocity_30 = motion.Velocity_20;
+            motion.Velocity_20 = move;
+            motion.Velocity_20.Y = GameMath.Ps2Add(motion.Velocity_20.Y, fall);
+        }
+        else
+        {
+            GroundTrack(_physics!, elapsed);
+            place.RotateAndTranslate_18AFA8();
+            move = new Vector4(place.Matrix.M31, place.Matrix.M32, place.Matrix.M33, place.Matrix.M34);
+            move.X = GameMath.Ps2Mul(move.X, speed);
+            move.Y = GameMath.Ps2Mul(move.Y, speed);
+            move.Z = GameMath.Ps2Mul(move.Z, speed);
+            motion.StartVelocity_30 = motion.Velocity_20;
+            if ((_physics!.State & PhysicsController.StateHadContact) != 0) motion.Velocity_20 = move;
+            else
+            {
+                motion.Velocity_20.X = move.X;
+                motion.Velocity_20.Z = move.Z;
+            }
+        }
+        move.X = GameMath.Ps2Mul(move.X, elapsed);
+        move.Y = GameMath.Ps2Mul(move.Y, elapsed);
+        move.Z = GameMath.Ps2Mul(move.Z, elapsed);
+        ChaseMove(HeldChaseMove(move));
+        return 0;
+    }
+
+    // 2026-12-15
+    private uint StepAirChase_230DF0(float elapsed)
+    {
+        if (ChaseArrived(out _)) return 1;
+        var translator = _moveLeg!;
+        var physics = _forces!;
+        float turned = SteerBodyTowards_22C330(new Vector3(translator.Target_10.X, translator.Target_10.Y, translator.Target_10.Z),
+                                               GameMath.Ps2Mul(physics.Parameter0_40, elapsed), true, physics.Parameter1_44);
+        float turn = GameMath.Ps2Mul(elapsed, turned);
+        var place = Place;
+        place.RotateAndTranslate_18AFA8();
+        var move = new Vector4(place.Matrix.M31, place.Matrix.M32, place.Matrix.M33, place.Matrix.M34);
+        float speed = ChaseSpeed_20F1C0(turn);
+        move.X = GameMath.Ps2Mul(GameMath.Ps2Mul(move.X, speed), elapsed);
+        move.Y = GameMath.Ps2Mul(GameMath.Ps2Mul(move.Y, speed), elapsed);
+        move.Z = GameMath.Ps2Mul(GameMath.Ps2Mul(move.Z, speed), elapsed);
+        ChaseMove(HeldChaseMove(move));
+        return 0;
+    }
+
+    // 2026-12-15
+    private uint StepRiddenAirChase_2310B0(RigidBody body, float dt)
+    {
+        if (ChaseArrived(out var here)) return 1;
+        var place = Place;
+        place.RotateAndTranslate_18AFA8();
+        var m = place.Matrix;
         var forward = new Vector3(m.M31, m.M32, m.M33);
         var bodyForward = new Vector3(body.World.M31, body.World.M32, body.World.M33);
         // 2026-12-13
-        float pull = -GameMath.Ps2Mul(GameMath.Ps2Mul(_homePower, dt), GameMath.Ps2Mul(body.Mass, 60f));
-        var d = GameMath.Ps2Sub(_moveTarget, PlacePosition());
+        float pull = -GameMath.Ps2Mul(GameMath.Ps2Mul(_forces!.Parameter0_40, dt), GameMath.Ps2Mul(body.Mass, 60f)); // 2026-12-15
+        var d = GameMath.Ps2Sub(_moveTarget, new Vector3(here.X, here.Y, here.Z)); // 2026-12-15
         if (d.X == 0f && d.Z == 0f) d.X = 0.01f;
         d = GameMath.Ps2Mul(d, GameMath.InverseLength(d));
         int yaw = GameMath.SignedAngleAboutY_18DDD0(new Vector4(bodyForward, 1f), new Vector4(d, 1f)); // 2026-12-06
@@ -105,6 +137,7 @@ public sealed partial class AgentLabAgent
         body.Torque = GameMath.Ps2Add(body.Torque, GameMath.Ps2Mul(level, pull));
         float push = GameMath.Ps2Add(_chaseCurrentSpeed, _chaseCurrentSpeed);
         body.Force = GameMath.Ps2Add(body.Force, GameMath.Ps2Mul(GameMath.Ps2Mul(forward, push), body.Mass));
+        return 0; // 2026-12-15
     }
 
     // 2026-12-14
@@ -189,28 +222,6 @@ public sealed partial class AgentLabAgent
         int units = GameMath.FromValue_11BFA0(angle, 1);
         if (units != 0 && place.TurnPlaceAboutZ_19A8F8(units) != 0) PlaceMoved();
         return turn;
-    }
-
-    private static (Vector3 Right, Vector3 Up) FacingAxes(Vector3 forward)
-    {
-        float k = 1f - forward.Y * forward.Y;
-        if (k == 0f)
-        {
-            float s = forward.Y > 0f ? 1f : -1f;
-            return (new Vector3(0f, 0f, s), new Vector3(s, 0f, 0f));
-        }
-        var up = Unit(new Vector3(-forward.X * forward.Y, k, -forward.Y * forward.Z));
-        return (Unit(Vector3.Cross(up, forward)), up);
-    }
-
-    private void SetFacing(Vector3 forward)
-    {
-        var (right, up) = FacingAxes(forward);
-        var rot = new Matrix4x4(right.X, right.Y, right.Z, 0f,
-                                up.X, up.Y, up.Z, 0f,
-                                forward.X, forward.Y, forward.Z, 0f,
-                                0f, 0f, 0f, 1f);
-        SetLocalRotation(Quaternion.CreateFromRotationMatrix(rot));
     }
 
     private static Vector3 Unit(Vector3 v)

@@ -14,6 +14,7 @@ public sealed class RollerBrawl : Vehicle
     public float Snow_F0; // 2026-12-14
     public bool OnSticky_F4; // 2026-12-14
     public Vector4 Heading_100; // 2026-12-14
+    public uint Unused_110; // 2026-12-15
     public Vector3 LastVelocity_120; // 2026-12-14
     public Vector4 WobbleAxis_130; // 2026-12-14
     public float Wobble_140; // 2026-12-14
@@ -74,6 +75,7 @@ public sealed class RollerBrawl : Vehicle
         State_E0 = 0;
         Heading_100 = new Vector4(place.M31, place.M32, place.M33, place.M34);
         Radius_E8 = 0.8f;
+        Unused_110 = 0; // 2026-12-15
         Marks1.Clear_161C68(); // Amedo
         Marks2.Clear_161C68();
         WobbleAxis_130 = new Vector4(0f, 0f, 0f, 1f);
@@ -506,8 +508,9 @@ public sealed class RollerBrawl : Vehicle
             for (int part = 0; part < target.Parts.Count; part++) // Amedo
             {
                 var (hull, m) = target.Parts[part];
-                var local = Vector3.Transform(p, RigidInverse_18E808(m));
-                if (!HullQueries.SphereInHull_200890(Radius_E8, hull, new Vector4(local, 1f), out _)) continue; // 2026-12-07
+                var at = body.World;
+                var local = Transform_18E4F0(RigidInverse_18E808(m), new Vector4(at.M41, at.M42, at.M43, at.M44)); // 2026-12-16
+                if (!HullQueries.SphereInHull_200890(Radius_E8, hull, local, out _)) continue; // 2026-12-16
                 Owner.SurfaceMessage_140958(Owner.CollisionWorld.SurfaceAt(Owner.HullSurfaceOf?.Invoke(target.Owner, part) ?? 0)); // Amedo
                 Owner.TouchFrom_137858(target.Owner, body.Velocity, -body.Velocity);
                 if (Owner.Self is { } self && ((Owner.InstanceFlagsOf?.Invoke(self) ?? 0u) & 0x8000) != 0) // Amedo

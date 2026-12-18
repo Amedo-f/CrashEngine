@@ -35,14 +35,14 @@ public sealed partial class AgentLabAgent
 
     private void BeginCharacterStep_22F758()
     {
-        _stepStart = GamePosition;
+        _stepStart = SyncedPlacePosition(); // 2026-12-18
         MotionHold = false;
     }
 
     private void EndCharacterStep_22F758()
     {
-        var now = GamePosition;
-        CharacterDisplacement = now - _stepStart;
+        var now = SyncedPlacePosition(); // 2026-12-18
+        CharacterDisplacement = CrashEngine.Core.GameMath.Ps2Sub(now, _stepStart); // 2026-12-18
         if (!MotionHold && now != _stepStart) SetLocalPosition(_stepStart);
     }
 

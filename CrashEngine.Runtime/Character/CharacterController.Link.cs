@@ -48,7 +48,7 @@ public sealed partial class CharacterController
         _trigger(UnlinkSlot);
         Log?.Invoke($"[link] {Name} unlinked{(follower is not null ? $" from {follower.Name}" : "")} (0x132E50)");
         if (follower?.Link is null) return;
-        follower.Link = null;
+        follower.DestroyLink_14DCA8(); // 2026-12-16
         follower.MotionFlagsHigh &= ~FollowerBit;
         if (follower.HasAir) follower.Locomotion.Reset_160600(); // 2026-12-15
         follower._trigger(UnlinkSlot);
@@ -89,7 +89,7 @@ public sealed partial class CharacterController
         if ((MotionFlagsHigh & LeaderBit) != 0)
         {
             circle = Circle;
-            if ((Ticks - LinkTicks) * (1f / 9000f) <= 0.5f) circle = 0f;
+            if (GameMath.Ps2Mul(GameMath.CvtSW(Ticks - LinkTicks), AnimationPlayback.SecondsPerClockUnit) <= 0.5f) circle = 0f; // 2026-12-17
             if (circle != 0f)
             {
                 if ((MotionFlagsHigh & 2u) != 0) jumpThrow = true;
@@ -110,12 +110,12 @@ public sealed partial class CharacterController
     {
         var follower = link.Follower_15FE98();
         float hold = follower?.Link is { } far ? far.Value210 : link.Value210;
-        float scale = (hold - 1.1f) * 2.857143f;
+        float scale = GameMath.Ps2Mul(GameMath.Ps2Sub(hold, 1.1f), 2.857143f); // 2026-12-16
         if (1f < scale) scale = 1f;
         if (scale < 0f) scale = 0f;
         link.Scale40 = scale;
-        float dt = frameTicks * (1f / 9000f);
-        link.Blend214 += dt * 10f;
+        float dt = GameMath.Ps2Mul(GameMath.CvtSW(frameTicks), AnimationPlayback.SecondsPerClockUnit); // 2026-12-16
+        link.Blend214 = GameMath.Ps2Add(link.Blend214, GameMath.Ps2Mul(dt, 10f)); // 2026-12-16
         if (1f < link.Blend214) link.Blend214 = 1f;
         if (follower is not null)
         {
@@ -123,7 +123,7 @@ public sealed partial class CharacterController
             if (link.Phase == 1 && (MotionFlagsHigh & 2u) == 0 && circle != 0f && link.Time1A8 == 0f) StartSlam_14DDA8(link, follower, now);
             if (link.Phase == 2)
             {
-                link.Time1A4 = now * (1f / 9000f) - link.Ticks1A0 * (1f / 9000f);
+                link.Time1A4 = GameMath.Ps2Sub(GameMath.Ps2Mul(GameMath.CvtSW(now), AnimationPlayback.SecondsPerClockUnit), GameMath.Ps2Mul(GameMath.CvtSW(link.Ticks1A0), AnimationPlayback.SecondsPerClockUnit)); // 2026-12-16
                 if (1f < link.Time1A4)
                 {
                     link.Flags = (link.Flags & ~CharacterLink.PhaseMask) | 0x100000000UL;
@@ -132,7 +132,7 @@ public sealed partial class CharacterController
                 }
             }
         }
-        link.Time1A8 = link.Time1A8 <= dt ? 0f : link.Time1A8 - dt;
+        link.Time1A8 = link.Time1A8 <= dt ? 0f : GameMath.Ps2Sub(link.Time1A8, dt); // 2026-12-16
     }
 
     private bool StartSlam_14DDA8(CharacterLink link, CharacterController follower, int now)
@@ -151,7 +151,7 @@ public sealed partial class CharacterController
 
     private void Throw_12EA78(CharacterController follower, bool spin)
     {
-        var m = _getMatrix();
+        var m = PlaceMatrix(); // 2026-12-16
         var pos = m.Translation;
         var fwd = new Vector3(m.M31, m.M32, m.M33);
         int slot;
@@ -161,17 +161,17 @@ public sealed partial class CharacterController
         {
             slot = SpinThrowSlot;
             gravity = 25f;
-            start = pos + fwd + new Vector3(0f, 0.4f, 0f);
-            mid = pos + fwd * 0.5f + new Vector3(0f, 0.2f, 0f); // Amedo 2026-10-05
-            velocity = fwd * 33f + new Vector3(0f, 10.5f, 0f);
+            start = GameMath.Ps2Add(GameMath.Ps2Add(pos, fwd), new Vector3(0f, 0.4f, 0f)); // 2026-12-16
+            mid = GameMath.Ps2Add(GameMath.Ps2Add(pos, GameMath.Ps2Mul(fwd, 0.5f)), new Vector3(0f, 0.2f, 0f)); // 2026-12-16
+            velocity = GameMath.Ps2Add(GameMath.Ps2Mul(fwd, 33f), new Vector3(0f, 10.5f, 0f)); // 2026-12-16
         }
         else
         {
             slot = JumpThrowSlot;
             gravity = 40f;
-            start = pos + new Vector3(0f, 2.25f, 0f);
-            mid = pos + new Vector3(0f, 1.125f, 0f); // Amedo 2026-10-05
-            velocity = fwd * 19f + new Vector3(0f, 16f, 0f);
+            start = GameMath.Ps2Add(pos, new Vector3(0f, 2.25f, 0f)); // 2026-12-16
+            mid = GameMath.Ps2Add(pos, new Vector3(0f, 1.125f, 0f)); // 2026-12-16
+            velocity = GameMath.Ps2Add(GameMath.Ps2Mul(fwd, 19f), new Vector3(0f, 16f, 0f)); // 2026-12-16
         }
         Locomotion.Stand_160470();
         MotionState = 3;
@@ -181,12 +181,18 @@ public sealed partial class CharacterController
             return;
         }
         Unlink_132E50();
-        follower.SetPosition(start);
-        follower.Launch(velocity, false, gravity, 0x17);
+        if (follower.PlaceOf?.Invoke() is { } placed) // 2026-12-16
+        {
+            if (placed.MoveTo(new Vector4(start, 1f))) follower.PlaceMoved?.Invoke();
+        }
+        else follower.SetPosition(start);
+        var local = GameMath.Rotate3_18E4B8(GameMath.RigidInverse_18E808(follower.PlaceMatrix()), new Vector4(velocity, 1f)); // 2026-12-16
+        follower.Launch(new Vector3(local.X, local.Y, local.Z), true, gravity, 0x17); // 2026-12-16
         _thrown = follower; _thrownTicks = Ticks; _thrownFrom = start; _thrownStep = 0; // Amedo 2026-10-06
         follower.MotionFlags &= ~Grounded;
         follower.State70 &= ~0xF00UL;
         follower.StandingOn = null;
+        follower.SupportModel = null; // 2026-12-16
         follower.StandingPart = -1;
         _trigger(slot);
         if (follower.TriggerFrom is { } from) from(slot, Self);

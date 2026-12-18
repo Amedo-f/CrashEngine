@@ -16,6 +16,13 @@ public sealed partial class AgentLabAgent
         {
             cloud.AgentFlags |= 0x400u;
             cloud.GameMatrix = m;
+            var place = cloud.Place; // 2026-12-16
+            place.SyncPosition();
+            if (place.MoveTo(new Vector4(m.M41, m.M42, m.M43, m.M44)))
+            {
+                cloud.ShowPlace();
+                cloud.MarkMoved_197048();
+            }
         }
         else cloud.AgentFlags &= ~0x410u;
         cloud.ApplyRendered();
@@ -76,7 +83,7 @@ public sealed partial class AgentLabAgent
     private void ExitVehicleMode_1298E0(uint arg0)
     {
         int slot = (int)arg0;
-        if ((slot == 6 ? null : World.PlayerSlot_570(slot)) is not { OwnCharacter: { } c }) return;
+        if ((slot == 6 ? null : World.PlayerSlot_570(slot)) is not { OwnCharacter: { } c } player || (player.ComponentMask & (1u << 11)) == 0) return; // 2026-12-18
         c.Binding = null;
         bool had = c.Vehicle is not null;
         c.ExitVehicle_13BCF0(false);

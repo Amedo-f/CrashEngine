@@ -46,10 +46,6 @@ public sealed class ProceduralJoint
     public int SecondSlot_88;
     public bool Started_8C;
 
-    public readonly int[] ShownFrom = new int[3]; // Amedo 2026-09-30
-    public Vector4 FrameAnchor; // Amedo 2026-09-30
-    public bool HasFrameAnchor; // Amedo 2026-09-30
-
     private static Vector4 Origin => new(GameMath.DefaultBoxMin_3234D0.X, GameMath.DefaultBoxMin_3234D0.Y, GameMath.DefaultBoxMin_3234D0.Z, 1f);
 
     // 2026-12-14
@@ -230,7 +226,6 @@ public sealed class ProceduralJoint
     {
         Motion_10 = Origin;
         SlowMotion_20 = Origin;
-        HasFrameAnchor = false; // Amedo 2026-09-30
     }
 
     // 2026-12-14
@@ -240,7 +235,6 @@ public sealed class ProceduralJoint
         Motion_10 = GameMath.TransformVectorThroughLink_1E9A60(Motion_10, change, false);
         SlowMotion_20 = GameMath.TransformVectorThroughLink_1E9A60(SlowMotion_20, change, false);
         Normal_40 = GameMath.TransformVectorThroughLink_1E9A60(Normal_40, change, false);
-        FrameAnchor = GameMath.TransformVectorThroughLink_1E9A60(FrameAnchor, change, true); // Amedo 2026-09-30
         return true;
     }
 }
@@ -248,8 +242,6 @@ public sealed class ProceduralJoint
 // 2026-12-14
 public sealed class ProceduralJoints
 {
-    public const int SpringStepTicks = 150; // Amedo 2026-09-30
-    private const int MaxSpringSteps = 10; // Amedo 2026-09-30
     private static readonly float SecondsPerClockUnit = AnimationPlayback.SecondsPerClockUnit;
     private const float Far = 1e30f;
 
@@ -266,10 +258,6 @@ public sealed class ProceduralJoints
     public float Squash_28;
     public float SquashSpeed_2C;
 
-    public bool SubstepsDangling; // Amedo 2026-09-30
-    private int _danglingTicks; // Amedo 2026-09-30
-    private int _frameTicks; // Amedo 2026-09-30
-
     private static float SecondsOf(int advance) => GameMath.Ps2Mul(GameMath.CvtSW(advance), SecondsPerClockUnit);
 
     // 2026-12-14
@@ -281,7 +269,6 @@ public sealed class ProceduralJoints
         PlacesFeet_24 = false;
         Squashes_25 = false;
         Agent_4 = agent;
-        _danglingTicks = 0; // Amedo 2026-09-30
         SetUp_14A9D0();
         return this;
     }
@@ -360,13 +347,7 @@ public sealed class ProceduralJoints
         if (animated)
         {
             float seconds = SecondsOf(advance);
-            int steps = SubstepsDangling ? DanglingSteps(advance) : 0; // Amedo 2026-09-30
-            for (int i = 0; i < Count_8; i++)
-            {
-                var element = Elements_C[i];
-                if (SubstepsDangling && element.Kind_50 == ProceduralJoint.Dangling) StepDangling(element, steps); // Amedo 2026-09-30
-                else element.Step_14BE50(agent, seconds);
-            }
+            for (int i = 0; i < Count_8; i++) Elements_C[i].Step_14BE50(agent, seconds); // 2026-12-17
         }
         if (PlacesFeet_24) PlaceFeet_14AE60(SecondsOf(advance));
         if (Squashes_25)
@@ -380,57 +361,6 @@ public sealed class ProceduralJoints
             if (1.3f < squash) Squash_28 = 1.3f;
             else if (squash < 0.5f) Squash_28 = 0.5f;
         }
-    }
-
-    // Amedo 2026-09-30
-    private int DanglingSteps(int advance)
-    {
-        if (advance < 0) advance = 0;
-        _frameTicks = advance;
-        _danglingTicks += advance;
-        int steps = _danglingTicks / SpringStepTicks;
-        _danglingTicks -= steps * SpringStepTicks;
-        if (steps > MaxSpringSteps) steps = MaxSpringSteps;
-        return steps;
-    }
-
-    // Amedo 2026-09-30
-    private void StepDangling(ProceduralJoint element, int steps)
-    {
-        var agent = Agent_4!;
-        var matrix = element.AnchorOf(agent, out var now);
-        for (int i = 0; i < steps; i++)
-        {
-            int before = _danglingTicks + (steps - 1 - i) * SpringStepTicks;
-            var at = before <= 0 || !element.HasFrameAnchor || _frameTicks <= 0 ? now : Vector4.Lerp(now, element.FrameAnchor, (float)before / _frameTicks);
-            Array.Copy(element.Angles_30, element.ShownFrom, 3);
-            element.Dangle(agent, matrix, at, SecondsOf(SpringStepTicks));
-        }
-        element.FrameAnchor = now;
-        element.HasFrameAnchor = true;
-    }
-
-    // Amedo 2026-09-30
-    public void HoldDangling()
-    {
-        for (int i = 0; i < Count_8; i++)
-            if (Elements_C[i].Kind_50 == ProceduralJoint.Dangling) Array.Copy(Elements_C[i].Angles_30, Elements_C[i].ShownFrom, 3);
-    }
-
-    // Amedo 2026-09-30
-    private float DisplayAlpha => SimulationClock.Active ? SimulationClock.Alpha : _danglingTicks / (float)SpringStepTicks;
-
-    // Amedo 2026-09-30
-    private int Shown(ProceduralJoint element, int i, float alpha) =>
-        !SubstepsDangling ? element.Angles_30[i]
-        : alpha <= 0f ? element.ShownFrom[i]
-        : (int)MathF.Round(element.ShownFrom[i] + (element.Angles_30[i] - element.ShownFrom[i]) * alpha);
-
-    // Amedo 2026-09-30
-    public int ShownAngle(int joint, int i)
-    {
-        int at = Find(joint);
-        return at >= 0 && Elements_C[at].Kind_50 == ProceduralJoint.Dangling ? Shown(Elements_C[at], i, DisplayAlpha) : 0;
     }
 
     private float Probe(in Vector4 point)
@@ -501,8 +431,7 @@ public sealed class ProceduralJoints
         int at = Find(joint);
         if (at < 0 || Elements_C[at].Kind_50 != ProceduralJoint.Dangling) return false;
         var element = Elements_C[at];
-        float alpha = SubstepsDangling ? DisplayAlpha : 0f; // Amedo 2026-09-30
-        var turn = GameMath.Euler_186780(Shown(element, 0, alpha), Shown(element, 1, alpha), Shown(element, 2, alpha));
+        var turn = GameMath.Euler_186780(element.Angles_30[0], element.Angles_30[1], element.Angles_30[2]); // 2026-12-17
         rotation = hasRotation ? GameMath.Mul_18D558(turn, rotation) : turn;
         return true;
     }

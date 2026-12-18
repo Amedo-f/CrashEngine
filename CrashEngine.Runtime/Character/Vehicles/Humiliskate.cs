@@ -51,6 +51,7 @@ public sealed class Humiliskate : Vehicle
     public float CrouchSpeed_264, MaxSpeed_268; // 2026-12-14
     public float JumpCooldown_26C, JumpReleased_270; // 2026-12-14
     public bool JumpedFromRail_274; // 2026-12-14
+    public uint Unused_640; // 2026-12-15
 
     private readonly TriangleCache _cache = new(0x10);
     private readonly List<Vector4> _railStarts = new(), _railEnds = new(); // 2026-12-14
@@ -144,6 +145,7 @@ public sealed class Humiliskate : Vehicle
         RailStart_230 = new Vector4(0f, 0f, 0f, 1f);
         RailEnd_240 = new Vector4(0f, 0f, 0f, 1f);
         GroundSurfaceIndex = -1;
+        Unused_640 = (uint)Owner.Ticks; // 2026-12-15
         Start_14EF90();
     }
 
@@ -310,7 +312,8 @@ public sealed class Humiliskate : Vehicle
         CollisionWorld.GrowBox_1FF8F8(Ps2Add(Reach_EC, 0.2f), ref min, ref max);
         _cache.Refresh(world, min, max);
         var tris = _cache.Triangles;
-        int rails = FindRails_1581F0(tris);
+        Span<byte> used = stackalloc byte[0x100]; // 2026-12-15
+        int rails = FindRails_1581F0(tris, used); // 2026-12-15
         bool ended = false;
         if (Grinding_228)
         {
@@ -503,7 +506,7 @@ public sealed class Humiliskate : Vehicle
     }
 
     // 2026-12-14
-    private int FindRails_1581F0(List<CollisionWorld.Triangle> tris)
+    private int FindRails_1581F0(List<CollisionWorld.Triangle> tris, Span<byte> used) // 2026-12-15
     {
         _railStarts.Clear();
         _railEnds.Clear();
@@ -547,8 +550,10 @@ public sealed class Humiliskate : Vehicle
                 for (int j = 0; j < 9; j++)
                     if (Ps2DistanceSq(ta.Vertex(j % 3), tb.Vertex(j / 3)) < 0.01f) shared[count++] = j; // 2026-12-15
                 if (count != 2) continue;
-                _railStarts.Add(new Vector4(ta.Vertex(shared[0] % 3), 1f)); // 2026-12-15
-                _railEnds.Add(new Vector4(ta.Vertex(shared[1] % 3), 1f)); // 2026-12-15
+                _railStarts.Add(ta.Corner(shared[0] % 3)); // 2026-12-15
+                _railEnds.Add(ta.Corner(shared[1] % 3)); // 2026-12-15
+                if ((uint)_candidates[a] < (uint)used.Length) used[_candidates[a]] = 1; // 2026-12-15
+                if ((uint)_candidates[b] < (uint)used.Length) used[_candidates[b]] = 1; // 2026-12-15
             }
         }
         return _railStarts.Count;

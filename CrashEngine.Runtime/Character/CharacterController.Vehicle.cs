@@ -28,10 +28,10 @@ public sealed partial class CharacterController
         if (Vehicle is not { } old)
         {
             v = Velocity;
-            if (GameMath.Length(v) < 15f)
+            if (GameMath.Ps2Sqrt(GameMath.Ps2Dot(v, v)) < 15f) // 2026-12-16
             {
-                var node = _getMatrix();
-                v = new Vector3(node.M31, node.M32, node.M33) * 15f;
+                var node = PlaceMatrix(); // 2026-12-16
+                v = new Vector3(GameMath.Ps2Mul(node.M31, 15f), GameMath.Ps2Mul(node.M32, 15f), GameMath.Ps2Mul(node.M33, 15f)); // 2026-12-16
             }
         }
         else
@@ -72,7 +72,7 @@ public sealed partial class CharacterController
         if (vehicle is not null)
         {
             InstanceBox_1F0168(vehicle.Box);
-            vehicle.SetPosition(_getMatrix().Translation);
+            vehicle.SetPosition(SyncedPosition()); // 2026-12-16
             vehicle.SetVelocity(v);
             Attach_13B6F8(vehicle);
         }
@@ -169,6 +169,7 @@ public sealed partial class CharacterController
     public Func<Vector3, Vector3, IReadOnlyList<object>>? TowCandidates_1ECFC0; // Amedo
     public Func<object, Vector3?>? PositionOf; // Amedo
     public Func<object, bool>? AliveOf; // Amedo
+    public Action<float>? SetFollowCameraRate; // Amedo 2026-12-16
     public Func<ISkateSounds?>? SkateSounds; // Amedo
     public Action<Importer.SkidMarkRing, bool>? SkidMarks; // Amedo
 

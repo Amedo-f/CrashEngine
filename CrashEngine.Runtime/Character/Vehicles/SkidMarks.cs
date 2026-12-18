@@ -44,31 +44,31 @@ public sealed class SkidMark
     {
         if (Length < 2.5f)
         {
-            float k = Length * 0.4f;
+            float k = GameMath.Ps2Mul(Length, 0.4f); // 2026-12-15
             if (k < 0f) k = 0f;
             if (1.1f < k) k = 1.1f;
-            float r = MathF.Sqrt(k);
-            float k2 = k * k;
-            r = MathF.Sqrt(r);
-            offset *= r;
-            k2 *= k2;
-            width *= k2;
+            float r = GameMath.Ps2Sqrt(k); // 2026-12-15
+            float k2 = GameMath.Ps2Mul(k, k); // 2026-12-15
+            r = GameMath.Ps2Sqrt(r); // 2026-12-15
+            offset = GameMath.Ps2Mul(offset, r); // 2026-12-15
+            k2 = GameMath.Ps2Mul(k2, k2); // 2026-12-15
+            width = GameMath.Ps2Mul(width, k2); // 2026-12-15
         }
         float jitter = signed(0.25f);
         Idle = 0;
         var p = point;
-        p.X += side.X * offset;
-        p.Y += side.Y * offset;
-        p.Z += side.Z * offset;
-        width *= jitter + 0.9f;
+        p.X = GameMath.Ps2Add(p.X, GameMath.Ps2Mul(side.X, offset)); // 2026-12-15
+        p.Y = GameMath.Ps2Add(p.Y, GameMath.Ps2Mul(side.Y, offset)); // 2026-12-15
+        p.Z = GameMath.Ps2Add(p.Z, GameMath.Ps2Mul(side.Z, offset)); // 2026-12-15
+        width = GameMath.Ps2Mul(width, GameMath.Ps2Add(jitter, 0.9f)); // 2026-12-15
         float drift = signed(0.02f);
-        p.X += side.X * drift;
-        p.Y += side.Y * drift;
-        p.Z += side.Z * drift;
-        float dx = p.X - Last.X, dy = p.Y - Last.Y, dz = p.Z - Last.Z;
-        float dist = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+        p.X = GameMath.Ps2Add(p.X, GameMath.Ps2Mul(side.X, drift)); // 2026-12-15
+        p.Y = GameMath.Ps2Add(p.Y, GameMath.Ps2Mul(side.Y, drift)); // 2026-12-15
+        p.Z = GameMath.Ps2Add(p.Z, GameMath.Ps2Mul(side.Z, drift)); // 2026-12-15
+        float dx = GameMath.Ps2Sub(p.X, Last.X), dy = GameMath.Ps2Sub(p.Y, Last.Y), dz = GameMath.Ps2Sub(p.Z, Last.Z); // 2026-12-15
+        float dist = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(dx, dx), GameMath.Ps2Mul(dy, dy)), GameMath.Ps2Mul(dz, dz))); // 2026-12-15
         if (Active && !(0.3f < dist)) return;
-        Length += dist;
+        Length = GameMath.Ps2Add(Length, dist); // 2026-12-15
         if (dist < 1.5f)
             for (int i = 0; i < tris.Count; i++)
             {
@@ -77,28 +77,28 @@ public sealed class SkidMark
                 if (!Clip_15C660(tri, Last, p, out var q0, out var q1)) continue;
                 var d0 = Drop_15C5E0(q0, tri);
                 var d1 = Drop_15C5E0(q1, tri);
-                if (q0.Y + 0.5f < d0.Y) continue;
+                if (GameMath.Ps2Add(q0.Y, 0.5f) < d0.Y) continue; // 2026-12-15
                 Segment(d0, d1, side, width);
             }
         Active = true;
         Last = p;
         Bottom = p;
-        Bottom.Y -= width;
+        Bottom.Y = GameMath.Ps2Sub(Bottom.Y, width); // 2026-12-15
     }
 
     private void Segment(in Vector4 d0, in Vector4 d1, in Vector4 side, float width)
     {
-        var s = new Vector3(side.X * width, side.Y * width, side.Z * width);
-        var a = new Vector3(d0.X, d0.Y, d0.Z);
-        var b = new Vector3(d1.X, d1.Y, d1.Z);
-        var c = new Vector3(d0.X, d0.Y + -width, d0.Z) - s;
-        var d = new Vector3(d1.X, d1.Y + -width, d1.Z) - s;
+        var s = new Vector3(GameMath.Ps2Mul(side.X, width), GameMath.Ps2Mul(side.Y, width), GameMath.Ps2Mul(side.Z, width)); // 2026-12-15
+        var a = new Vector3(GameMath.Ps2Add(d0.X, 0f), GameMath.Ps2Add(d0.Y, 0f), GameMath.Ps2Add(d0.Z, 0f)); // 2026-12-15
+        var b = new Vector3(GameMath.Ps2Add(d1.X, 0f), GameMath.Ps2Add(d1.Y, 0f), GameMath.Ps2Add(d1.Z, 0f)); // 2026-12-15
+        var c = new Vector3(GameMath.Ps2Sub(GameMath.Ps2Add(d0.X, 0f), s.X), GameMath.Ps2Sub(GameMath.Ps2Add(d0.Y, -width), s.Y), GameMath.Ps2Sub(GameMath.Ps2Add(d0.Z, 0f), s.Z)); // 2026-12-15
+        var d = new Vector3(GameMath.Ps2Sub(GameMath.Ps2Add(d1.X, 0f), s.X), GameMath.Ps2Sub(GameMath.Ps2Add(d1.Y, -width), s.Y), GameMath.Ps2Sub(GameMath.Ps2Add(d1.Z, 0f), s.Z)); // 2026-12-15
         var n = HullQueries.PlaneFrom3_18D0A0(a, c, d);
         var light = new Vector4(1.2f, 0.8f, 0.5f, 1f);
         float inv = GameMath.InvLength_11C030(Eps, light);
-        light = new Vector4(light.X * inv, light.Y * inv, light.Z * inv, 1f);
+        light = new Vector4(GameMath.Ps2Mul(light.X, inv), GameMath.Ps2Mul(light.Y, inv), GameMath.Ps2Mul(light.Z, inv), 1f); // 2026-12-15
         if (n.Y < 0f) n = new Vector4(-n.X, -n.Y, -n.Z, n.W);
-        int v = GameMath.Trunc((n.X * light.X + n.Y * light.Y + n.Z * light.Z) * 48f - 24f);
+        int v = GameMath.Trunc(GameMath.Ps2Sub(GameMath.Ps2Mul(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(n.X, light.X), GameMath.Ps2Mul(n.Y, light.Y)), GameMath.Ps2Mul(n.Z, light.Z)), 48f), 24f)); // 2026-12-15
         uint color = ((uint)(v < 0 ? -v : v) << 24) + Faded;
         Ring.Quads[Index] = new SkidQuad
         {

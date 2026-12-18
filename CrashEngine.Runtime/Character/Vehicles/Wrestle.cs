@@ -190,7 +190,7 @@ public sealed class Wrestle : Vehicle
             if (d <= 0f) struggle = -d;
         }
         Owner.TrailLevel?.Invoke(struggle);
-        PlaceRiders(matrixToQuat: true); // 2026-12-15
+        PlaceRiders(); // 2026-12-15
     }
 
     // 2026-12-14

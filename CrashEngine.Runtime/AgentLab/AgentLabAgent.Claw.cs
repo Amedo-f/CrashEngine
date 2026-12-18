@@ -76,7 +76,7 @@ public sealed partial class AgentLabAgent
         var d = GameMath.Ps2Sub(new Vector3(_grapleEnd.X, _grapleEnd.Y, _grapleEnd.Z), start); // 2026-12-14
         float len = GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(d)); // 2026-12-14
         if (MathF.Abs(len) <= 5e-05f) return;
-        var old = GameMatrix;
+        var old = PlaceMatrix_18AFA8(); // 2026-12-18
         var move = d;
         LineOfSight_141320(start, ref move, 0x10, World.StartQuery(0x20, 1, 0x10, true, null), 0x15B010); // 2026-12-07
         float cut = GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(move)); // 2026-12-14
@@ -88,7 +88,7 @@ public sealed partial class AgentLabAgent
         }
         else k = GameMath.Ps2Div(cut >= 0.51f ? GameMath.Ps2Sub(cut, 0.5f) : 0.01f, cut); // 2026-12-14
         var head = GameMath.Ps2Add(GameMath.Ps2Mul(move, k), start); // 2026-12-14
-        SetNodePosition(head);
+        SetLocalPosition(new Vector4(head, _grapleEnd.W)); // 2026-12-18
         if (_rope is not { } rope) return;
         rope.Step_162220(World.Clocks.Clocks_08[GameClocks.ObjectClock], GrapleRope.Gravity_30B770, new Vector4(head, _grapleEnd.W), _grapleStart); // 2026-12-10
         var inv = GameMath.RigidInverse_18E808(old);

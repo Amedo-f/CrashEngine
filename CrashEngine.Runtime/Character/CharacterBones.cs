@@ -37,7 +37,6 @@ public sealed class CharacterBones : MeshDecoder.IJointControllers, ILookAgent, 
         _lookMade = kind != 4; // 2026-12-14
         Look.Construct_1473A0(this); // 2026-12-14
         Joints.Construct_15F238(this); // 2026-12-14
-        Joints.SubstepsDangling = true; // Amedo 2026-09-30
     }
 
     // 2026-12-14
@@ -94,9 +93,6 @@ public sealed class CharacterBones : MeshDecoder.IJointControllers, ILookAgent, 
         if (Joints.Agent_4 is null) return; // Amedo 2026-12-14
         Joints.Frame(TicksOf(dt)); // Amedo 2026-12-14
     }
-
-    // Amedo
-    public void HoldSprings() => Joints.HoldDangling();
 
     int IProceduralAgent.Kind() => Kind; // Amedo 2026-12-14
     bool IProceduralAgent.Animated() => _c.Limbs.Anim is not null; // Amedo 2026-12-14
@@ -161,8 +157,6 @@ public sealed class CharacterBones : MeshDecoder.IJointControllers, ILookAgent, 
         if (Look.Rotate_148148(reactId, ref rot, hasRotation)) return true; // 2026-12-15
         return Joints.PoseRotation_14B860(reactId, ref rot, hasRotation); // 2026-12-15
     }
-
-    public int ShownAngle(int reactId, int i) => Joints.ShownAngle(reactId, i); // Amedo 2026-09-30
 
     public bool Transform(int reactId, ref Matrix4x4 model)
     {

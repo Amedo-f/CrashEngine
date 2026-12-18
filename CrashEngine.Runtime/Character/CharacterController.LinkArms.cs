@@ -9,8 +9,8 @@ public sealed partial class CharacterController
 {
     private const float ArmEps = 2.4999998e-09f;
 
-    public Func<Matrix4x4?>? HeldMatrix_11C;
-    public Action<Matrix4x4>? SetHeldMatrix_11C;
+    public Func<object?>? Held_11C; // 2026-12-17
+    public Action<object>? HeldMoved_11C; // 2026-12-17
 
     internal bool ArmBone_14C7D8(int reactId, ref Matrix4x4 m)
     {
@@ -182,33 +182,32 @@ public sealed partial class CharacterController
     {
         if (link.Follower_15FE98() is not { } follower || follower.Link is not { } far) return;
         if (link.Hold == 0 || far.Hold == 0) return;
-        var wl = GameMatrix;
-        var wf = follower.GameMatrix;
-        var il = GameMath.RigidInverse_18E808(wl);
-        il.M44 = 1f;
-        var iff = GameMath.RigidInverse_18E808(wf);
-        iff.M44 = 1f;
-        var pl = Vector3.Transform(link.Point50, wl);
-        var pf = Vector3.Transform(far.Point50, wf);
-        var t = Vector3.TransformNormal(pf - pl, il);
+        var wl = PlaceMatrix(); // 2026-12-16
+        var wf = follower.PlaceMatrix(); // 2026-12-16
+        var il = GameMath.RigidInverse_18E808(wl); // 2026-12-16
+        var iff = GameMath.RigidInverse_18E808(wf); // 2026-12-16
+        var pl = GameMath.Transform_18E4F0(wl, new Vector4(link.Point50, 1f)); // 2026-12-16
+        var pf = GameMath.Transform_18E4F0(wf, new Vector4(far.Point50, 1f)); // 2026-12-16
+        var d = GameMath.Rotate3_18E4B8(il, new Vector4(GameMath.Ps2Sub(GameMath.Xyz(pf), GameMath.Xyz(pl)), 1f)); // 2026-12-16
+        var t = GameMath.Xyz(d); // 2026-12-16
         link.Ik110 ??= LinkIk.Create_14D680();
         var pts = link.Points90;
         link.Ik110.Solve(Vector3.Zero, t, pts);
-        link.Length0E0 = GameMath.Length(t);
+        link.Length0E0 = GameMath.Ps2Sqrt(GameMath.Ps2Dot(t, t)); // 2026-12-16
         link.Hold = 2;
         far.Hold = 2;
-        var err = t - pts[4];
+        var err = GameMath.Ps2Sub(t, pts[4]); // 2026-12-16
         link.Vec20 = pts[0];
-        link.Vec30 = pts[1] - pts[0];
-        pts[2] += err;
-        pts[3] += err;
-        far.Vec20 = pts[3] - t;
-        far.Vec30 = pts[2] - pts[3];
-        for (int i = 0; i < pts.Length; i++) pts[i] += link.Point50;
+        link.Vec30 = GameMath.Ps2Sub(pts[1], pts[0]); // 2026-12-16
+        pts[2] = GameMath.Ps2Add(pts[2], err); // 2026-12-16
+        pts[3] = GameMath.Ps2Add(pts[3], err); // 2026-12-16
+        far.Vec20 = GameMath.Ps2Sub(pts[3], t); // 2026-12-16
+        far.Vec30 = GameMath.Ps2Sub(pts[2], pts[3]); // 2026-12-16
+        for (int i = 0; i < pts.Length; i++) pts[i] = GameMath.Ps2Add(pts[i], link.Point50); // 2026-12-16
         link.VecF0 = pts[0];
         link.Vec100 = pts[1];
-        far.VecF0 = Vector3.Transform(Vector3.Transform(pts[3], wl), iff);
-        far.Vec100 = Vector3.Transform(Vector3.Transform(pts[2], wl), iff);
+        far.VecF0 = GameMath.Xyz(GameMath.Transform_18E4F0(iff, GameMath.Transform_18E4F0(wl, new Vector4(pts[3], 1f)))); // 2026-12-16
+        far.Vec100 = GameMath.Xyz(GameMath.Transform_18E4F0(iff, GameMath.Transform_18E4F0(wl, new Vector4(pts[2], 1f)))); // 2026-12-16
         link.Partner1B0 = wf;
     }
 
@@ -227,13 +226,15 @@ public sealed partial class CharacterController
 
     private void PlaceHeld_12EA78(CharacterLink link)
     {
-        if (HeldMatrix_11C?.Invoke() is not { } m || SetHeldMatrix_11C is not { } set) return;
+        if (Held_11C?.Invoke() is not { } held || PlaceOfOwner?.Invoke(held) is not { } place) return; // 2026-12-17
         if (!HandPoints_13FC50(out var h1, out var h2)) return;
         // Amedo 2026-11-21
         static float L2(Vector3 v) => GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(v.X, v.X), GameMath.Ps2Mul(v.Y, v.Y)), GameMath.Ps2Mul(v.Z, v.Z));
         static Vector3 Scale(Vector3 v, float k) => new(GameMath.Ps2Mul(v.X, k), GameMath.Ps2Mul(v.Y, k), GameMath.Ps2Mul(v.Z, k));
         if (!(GameMath.Ps2Sqrt(L2(h1)) < 1000f) || !(GameMath.Ps2Sqrt(L2(h2)) < 1000f)) return;
         if (link.Leader_15FE50() is not { } lead || lead.MotionState is 6 or 10) return;
+        place.RotateAndTranslate_18AFA8(); // 2026-12-17
+        var m = place.Matrix;
         var d = new Vector3(GameMath.Ps2Sub(h2.X, h1.X), GameMath.Ps2Sub(h2.Y, h1.Y), GameMath.Ps2Sub(h2.Z, h1.Z));
         d = Scale(d, GameMath.InvLength_11C030(ArmEps, new Vector4(d, 0f)));
         var up = new Vector3(m.M21, m.M22, m.M23);
@@ -252,6 +253,8 @@ public sealed partial class CharacterController
         var r2 = GameMath.Ps2Cross(r0, r1);
         r0 = GameMath.Ps2Cross(r1, r2);
         var mid = new Vector3(GameMath.Ps2Mul(GameMath.Ps2Add(h1.X, h2.X), 0.5f), GameMath.Ps2Mul(GameMath.Ps2Add(h1.Y, h2.Y), 0.5f), GameMath.Ps2Mul(GameMath.Ps2Add(h1.Z, h2.Z), 0.5f));
-        set(new Matrix4x4(r0.X, r0.Y, r0.Z, 0f, r1.X, r1.Y, r1.Z, 0f, r2.X, r2.Y, r2.Z, 0f, mid.X, mid.Y, mid.Z, 1f));
+        if (place.MoveTo(new Vector4(mid, 1f))) HeldMoved_11C?.Invoke(held); // 2026-12-17
+        if (place.SetPlaceMatrix_18AF40(new Matrix4x4(r0.X, r0.Y, r0.Z, 0f, r1.X, r1.Y, r1.Z, 0f, r2.X, r2.Y, r2.Z, 0f, mid.X, mid.Y, mid.Z, 1f)) != 0) HeldMoved_11C?.Invoke(held); // 2026-12-17
+        ClearInstanceFlags?.Invoke(held, 0x10); // 2026-12-17
     }
 }

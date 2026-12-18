@@ -37,7 +37,7 @@ public sealed class CharacterLink
         Scale40 = 1f;
         if ((Flags & LeaderFlag) == 0)
         {
-            Target1F0 = owner.GameMatrix.Translation;
+            Target1F0 = owner.PlaceMatrix().Translation; // 2026-12-16
             Vec200 = new Vector4(0f, 0f, 0f, 1f);
             Value210 = 1f;
         }

@@ -86,6 +86,7 @@ public sealed partial class CharacterController
     public CharacterClaw? Claw; // Amedo
     public Func<bool>? IsActivePlayer; // Amedo
     public Func<bool>? ControlsLocked; // Amedo 2026-12-14
+    public Func<Matrix4x4?>? StickCamera_A0_10; // Amedo 2026-12-17
     public Action? GunHolder; // Amedo
     public Func<uint>? Progression; // Amedo
     public readonly CharacterLimbs Limbs = new(); // Amedo 2026-09-27
@@ -237,38 +238,11 @@ public sealed partial class CharacterController
     public static readonly ConvexHull SpinHull = BoxRange(0.99f, 0.05f, 0.9f); // Amedo 2026-09-27
     public static readonly ConvexHull CarrySpinHull = BoxRange(1.5f, 0.5f, 1.4f);
 
-    // Amedo 2026-09-27
-    public static ConvexHull BoxRange(float r, float y0, float y1) => new()
-    {
-        Points =
-        [
-            new(-r, y0, -r), new(r, y0, -r), new(r, y0, r), new(-r, y0, r),
-            new(-r, y1, -r), new(r, y1, -r), new(r, y1, r), new(-r, y1, r),
-        ],
-        Faces =
-        [
-            new(0f, -1f, 0f, y0), new(0f, 0f, -1f, -r), new(1f, 0f, 0f, -r),
-            new(0f, 0f, 1f, -r), new(-1f, 0f, 0f, -r), new(0f, 1f, 0f, -y1),
-        ],
-        EdgeDirs = [new(-1f, 0f, 0f), new(0f, 0f, -1f), new(0f, -1f, 0f)],
-        Normals  = [new(0f, -1f, 0f), new(0f, 0f, -1f), new(1f, 0f, 0f)],
-    };
+    // 2026-12-16
+    public static ConvexHull BoxRange(float r, float y0, float y1) => ConvexHull.Box(new Vector3(-r, y0, -r), new Vector3(r, y1, r));
 
-    public static ConvexHull Box(float height, float radius) => new()
-    {
-        Points =
-        [
-            new(-radius, 0f, -radius), new(radius, 0f, -radius), new(radius, 0f, radius), new(-radius, 0f, radius),
-            new(-radius, height, -radius), new(radius, height, -radius), new(radius, height, radius), new(-radius, height, radius),
-        ],
-        Faces =
-        [
-            new(0f, -1f, 0f, 0f), new(0f, 0f, -1f, -radius), new(1f, 0f, 0f, -radius),
-            new(0f, 0f, 1f, -radius), new(-1f, 0f, 0f, -radius), new(0f, 1f, 0f, -height),
-        ],
-        EdgeDirs = [new(-1f, 0f, 0f), new(0f, 0f, -1f), new(0f, -1f, 0f)],
-        Normals  = [new(0f, -1f, 0f), new(0f, 0f, -1f), new(1f, 0f, 0f)],
-    };
+    // 2026-12-16
+    public static ConvexHull Box(float height, float radius) => BoxRange(radius, 0f, height);
 
     public int MotionState
     {
@@ -806,14 +780,14 @@ public sealed partial class CharacterController
         bool wasOnGround = IsGrounded;
         bool rising = MotionState is not (13 or 14) && Mode270 == 1 && RiseStart < Timer274;
         MakeBoxOfExitPoints_1395A0(); // Amedo
-        var before = Position;
+        var before = SyncedPosition(); // 2026-12-16
         var step = move;
         if (1f < GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(step)))
             step = GameMath.Ps2Mul(step, GameMath.InvLength_11C030(2.4999998e-09f, step.X, step.Y, step.Z));
         float turnOut = Carrying // Amedo 2026-10-05
             ? SolveLinked_13A500(seconds, step, turn, mode, 2)
             : Solve_139708(Mode270 == 1 ? LowestPoint() : 0f, seconds, step, turn, mode);
-        var moved = GameMath.Ps2Sub(Position, before);
+        var moved = GameMath.Ps2Sub(SyncedPosition(), before); // 2026-12-16
         if (rising && Rising < Velocity.Y && RiseAsked < step.Y && GameMath.Ps2Div(moved.Y, step.Y) < RiseShare)
             Velocity.Y = GameMath.Ps2Sub(Velocity.Y, GameMath.Ps2Mul(seconds, RiseSlowing));
         if (IsGrounded && !wasOnGround)
@@ -1169,7 +1143,7 @@ public sealed partial class CharacterController
         if (exitPoint(5) is { } trail && trail.M42 < low) low = trail.M42;
         if (exitPoint(0) is { } hand && hand.M42 < low) low = hand.M42;
         if (float.IsPositiveInfinity(low)) return 0f; // Amedo
-        low = GameMath.Ps2Sub(low, _getMatrix().M42);
+        low = GameMath.Ps2Sub(low, SyncedPoint().Y); // 2026-12-16
         return GameMath.Ps2Sub(low, CenterOffset);
     }
 
@@ -1432,7 +1406,7 @@ public sealed partial class CharacterController
     {
         if (AutomaticInput) // Amedo 2026-09-28
         {
-            AutoInput_163168(0f < dt && AutoDisplacement is { } displacement ? displacement() * (1f / dt) : Vector3.Zero); // Amedo 2026-09-29
+            AutoInput_163168(0f < dt && AutoDisplacement is { } displacement ? GameMath.Ps2Mul(displacement(), GameMath.Ps2Div(1f, dt)) : Vector3.Zero); // 2026-12-16
             return;
         }
         if (Pad is not { } pad) return;
@@ -1450,8 +1424,8 @@ public sealed partial class CharacterController
             var m = PlaceMatrix(); // 2026-12-14
             var stick = new Vector3(x, 0f, y); // 2026-12-14
             float len = GameMath.Ps2Sqrt(GameMath.LengthSquared_18AE00(stick)); // 2026-12-14
-            var camera = new Matrix4x4(CameraRight.X, CameraRight.Y, CameraRight.Z, 0f, CameraUp.X, CameraUp.Y, CameraUp.Z, 0f,
-                                       CameraForward.X, CameraForward.Y, CameraForward.Z, 0f, 0f, 0f, 0f, 1f); // 2026-12-14
+            var camera = StickCamera_A0_10?.Invoke() ?? new Matrix4x4(CameraRight.X, CameraRight.Y, CameraRight.Z, 0f, CameraUp.X, CameraUp.Y, CameraUp.Z, 0f,
+                                       CameraForward.X, CameraForward.Y, CameraForward.Z, 0f, 0f, 0f, 0f, 1f); // 2026-12-17
             var r = GameMath.Rotate3_18E4B8(camera, new Vector4(stick, 1f)); // 2026-12-14
             float inv = GameMath.Ps2Div(1f, len); // 2026-12-14
             var t = new Vector3(GameMath.Ps2Mul(r.X, inv), GameMath.Ps2Mul(r.Y, inv), GameMath.Ps2Mul(r.Z, inv)); // 2026-12-14

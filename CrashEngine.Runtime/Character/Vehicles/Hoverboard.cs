@@ -181,6 +181,7 @@ public sealed class Hoverboard : Vehicle
         {
             if (0f < Knocked_E0) CameraRate_F0 = 1e-4f;
             else CameraRate_F0 = Ps2Add(Ps2Mul(CameraRate_F0, 0.999f), 0.0100000007f);
+            Owner.SetFollowCameraRate?.Invoke(CameraRate_F0); // 2026-12-16
         }
         body.Bounce = Armed_E9 ? 0.3f : 0.6f;
         PlaceRiders();

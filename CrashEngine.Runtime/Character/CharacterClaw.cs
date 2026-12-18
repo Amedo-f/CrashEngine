@@ -74,7 +74,12 @@ public sealed class CharacterClaw
 
     private bool Elapsed => !(_c.Ticks - StateStart < Duration);
 
-    private void WeaponSlot(int slot) => Weapon?.TriggerEventSlot(slot);
+    private void WeaponSlot(int slot)
+    {
+        if (Weapon is not { } weapon) return;
+        _ = weapon.GetGameNode_192118(19); // 2026-12-19: its graple node, whose agent gets the event (0x1451D0)
+        weapon.TriggerEventSlot(slot);
+    }
 
     private void Stand()
     {
@@ -244,6 +249,7 @@ public sealed class CharacterClaw
             PlaceGraple_144B20(End, Hand);
             return;
         }
+        var motion = Self!.GetGameNode_192118(1) as AgentLabAgent ?? Self!; // 2026-12-19: its agent node, +0x128 its motion (0x145398); Amedo: itself without one
         End = Target;
         var pull = Target;
         float seconds = 1f;
@@ -259,7 +265,7 @@ public sealed class CharacterClaw
         pull.X = Ps2Mul(Ps2Sub(pull.X, From.X), inverse);
         pull.Y = Ps2Mul(Ps2Sub(pull.Y, From.Y), inverse);
         pull.Z = Ps2Mul(Ps2Sub(pull.Z, From.Z), inverse);
-        Self!.SetMotionVelocity(new Vector3(pull.X, pull.Y, pull.Z));
+        motion.SetMotionVelocity(new Vector3(pull.X, pull.Y, pull.Z)); // 2026-12-19
         Duration = Seconds(seconds);
         PlaceGraple_144B20(End, Hand);
     }
@@ -458,7 +464,7 @@ public sealed class CharacterClaw
             grab.W = 1f;
             return grab;
         }
-        if (target.IsGrabbable && target.GrabbableLandingPoint_1724E8(place.Matrix) is { } landing)
+        if (target.GetGameNode_192118(17) is not null && target.GrabbableLandingPoint_1724E8(place.Matrix) is { } landing) // 2026-12-19: the grabbable node (0x144848)
         {
             grab = landing;
             grab.W = 1f;
@@ -480,6 +486,7 @@ public sealed class CharacterClaw
         var self = Self!;
         var place = self.Place;
         place.RotateAndTranslate_18AFA8();
+        _ = self.GetGameNode_192118(3); // 2026-12-19: the animation node, its exit table read inline (0x1446DC)
         var handMatrix = self.ExitAnchor_293B70(HandExit);
         Vector4 handPoint = default;
         if ((wants & (AimHand | AimFacing)) != 0) handPoint = new Vector4(handMatrix.M41, handMatrix.M42, handMatrix.M43, handMatrix.M44);
@@ -527,7 +534,9 @@ public sealed class CharacterClaw
     {
         if (Weapon is not { } graple) return;
         var self = Self!;
+        _ = self.GetGameNode_192118(3); // 2026-12-19: the animation node, its exit table read inline (0x144B68)
         var clawHand = self.ExitAnchor_293B70(HandExit);
+        _ = graple.GetGameNode_192118(19); // 2026-12-19: the graple's node (0x144BAC; ours: the graple agent itself)
         graple.SetGrapleEnds_140FA8(handPoint, clawPoint);
         int state = State;
         if (state is >= 4 and <= 6 && !_c.Carrying)

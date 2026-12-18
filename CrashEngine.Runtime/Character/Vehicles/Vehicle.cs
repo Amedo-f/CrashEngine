@@ -83,10 +83,10 @@ public abstract class Vehicle
     }
 
     // 2026-12-14
-    protected void PlaceRiders(bool matrixToQuat = false)
+    protected void PlaceRiders()
     {
         if (!UpdateFrames()) return;
-        if (matrixToQuat) _ = MatrixToQuat_186900(AgentMatrix_50); // 2026-12-15
+        _ = MatrixToQuat_186900(AgentMatrix_50); // 2026-12-15
         Owner.SetNode_18AF40(AgentMatrix_50);
         PlaceOther(OtherMatrix_90);
     }

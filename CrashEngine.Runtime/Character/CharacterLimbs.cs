@@ -93,26 +93,26 @@ public sealed class CharacterLimbs
         {
             var part = Parts[k];
             var pos = PartPosition(part, game) ?? center;
-            var d = pos - center;
+            var d = GameMath.Ps2Sub(pos, center); // 2026-12-16
             var push = Vector3.Zero;
             if (0f < d.Y && !stand.IsPointInsideHull_2004F0(new Vector4(d, 1f))) // 2026-12-07
             {
                 var from = new Vector3(center.X, pos.Y, center.Z);
                 if (owner?.Triangles2B0 is { } cache && LimbCast(cache, from, pos, out var hit, out var n)) // Amedo
                 {
-                    if (GameMath.Dot(pos - from, n) < 0f) n = -n;
+                    if (GameMath.Ps2Dot(GameMath.Ps2Sub(pos, from), n) < 0f) n = -n; // 2026-12-16
                     if (-0.707f < n.Y && n.Y < 0.707f) // Amedo 2026-09-27
                     {
-                        var gap = hit - pos;
-                        push = n * -MathF.Sqrt(GameMath.Dot(gap, gap));
+                        var gap = GameMath.Ps2Sub(hit, pos); // 2026-12-16
+                        push = GameMath.Ps2Mul(n, -GameMath.Ps2Sqrt(GameMath.Ps2Dot(gap, gap))); // 2026-12-16
                     }
                 }
                 if (owner is not null && DynamicCast(owner, from, pos, out var body, out var bodyHit, out var bn)) // 2026-12-07
                 {
                     if (-0.707f < bn.Y && bn.Y < 0.707f)
                     {
-                        var gap = bodyHit - pos;
-                        push += bn * MathF.Sqrt(GameMath.Dot(gap, gap));
+                        var gap = GameMath.Ps2Sub(bodyHit, pos); // 2026-12-16
+                        push = GameMath.Ps2Add(push, GameMath.Ps2Mul(bn, GameMath.Ps2Sqrt(GameMath.Ps2Dot(gap, gap)))); // 2026-12-16
                         owner.TouchSide_13FDE0(body); // 2026-12-10
                         owner.LimbTouched = body; // Amedo 2026-09-30
                         owner.LimbTouchPush = Smooth_13CA60();
@@ -121,19 +121,23 @@ public sealed class CharacterLimbs
             }
             LastPosition[k] = pos;
             LastPush[k] = push;
-            Accumulated += push * part.Strength;
-            if (k == 3 && owner is { Bones.Kind: not 4 } nose && 0.01f < GameMath.Length(push)) nose.Bones.Squash_15F350(1f - GameMath.Length(push) * 5f); // Amedo 2026-09-30
+            Accumulated = GameMath.Ps2Add(Accumulated, GameMath.Ps2Mul(push, part.Strength)); // 2026-12-16
+            if (k == 3 && owner is { Bones.Kind: not 4 } nose)
+            {
+                float length = GameMath.Ps2Sqrt(GameMath.Ps2Dot(push, push)); // 2026-12-16
+                if (0.01f < length) nose.Bones.Squash_15F350(GameMath.Ps2Sub(1f, GameMath.Ps2Mul(length, 5f))); // 2026-12-16
+            }
         }
         Smooth_13CA60(); // Amedo 2026-09-30
         var v = new Vector3(Smoothed.X, 0f, Smoothed.Z);
-        if (!(5e-5f < v.X * v.X + v.Z * v.Z)) return disp;
-        float k5 = dt * 5f;
-        var step = new Vector3(v.X * k5, 0f, v.Z * k5);
+        if (!(5e-5f < GameMath.Ps2Add(GameMath.Ps2Mul(v.X, v.X), GameMath.Ps2Mul(v.Z, v.Z)))) return disp; // 2026-12-16
+        float k5 = GameMath.Ps2Mul(dt, 5f); // 2026-12-16
+        var step = new Vector3(GameMath.Ps2Mul(v.X, k5), 0f, GameMath.Ps2Mul(v.Z, k5)); // 2026-12-16
         var mv = disp;
-        var dir = step * GameMath.InverseLength(step);
-        float into = GameMath.Dot(dir, mv);
-        if (into < 0f) mv -= dir * into;
-        return mv + step;
+        var dir = GameMath.Ps2Mul(step, GameMath.InverseLength(step)); // 2026-12-16
+        float into = GameMath.Ps2Dot(dir, mv); // 2026-12-16
+        if (into < 0f) mv = GameMath.Ps2Sub(mv, GameMath.Ps2Mul(dir, into)); // 2026-12-16
+        return GameMath.Ps2Add(mv, step); // 2026-12-16
     }
 
     // Amedo 2026-09-30
@@ -170,9 +174,8 @@ public sealed class CharacterLimbs
     private Vector3? PartPosition(Part part, Matrix4x4 game)
     {
         if (ExitWorld(part.Exit, game) is not { } w) return null; // Amedo 2026-09-28
-        return w.Translation + new Vector3(w.M11, w.M12, w.M13) * part.Offset.X
-                             + new Vector3(w.M21, w.M22, w.M23) * part.Offset.Y
-                             + new Vector3(w.M31, w.M32, w.M33) * part.Offset.Z;
+        var turned = GameMath.Rotate3_18E4B8(w, new Vector4(part.Offset, 1f)); // 2026-12-16
+        return GameMath.Ps2Add(w.Translation, new Vector3(turned.X, turned.Y, turned.Z)); // 2026-12-16
     }
 
     // Amedo

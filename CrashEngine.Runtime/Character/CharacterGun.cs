@@ -136,7 +136,7 @@ public sealed class CharacterGun
         int now = _c.Ticks;
         int lk = LockKind_14A7C0();
         var self = _c.Self as AgentLabAgent;
-        if (State != 0 && Weapon is null && self is not null) _weapon = self.GunWeapon_14A2C8(_weapon);
+        if (State != 0 && Weapon is null && self is not null && self.GetGameNode_192118(6) is not null) _weapon = self.GunWeapon_14A2C8(_weapon); // 2026-12-19: through its attachments node (0x14A2AC)
         if (Weapon is { } weapon && State != 0 && aiming && self is not null) Locks[lk].Search_15D250(now, self, weapon);
         else Locks[lk].Drop_15D938();
         if ((Word & 0xF0) != 0x70)
