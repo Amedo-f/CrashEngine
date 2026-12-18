@@ -43,6 +43,7 @@ Engine.CustomFontSetup = atlas =>
 GraphicsSettings.UseFile(null); // Amedo
 CrashEngine.Renderer.SceneTarget.ReuseHeldFrames = true;
 Engine.MinimizedFrameCap = 60; // Amedo 2026-11-29
+Engine.PreferHighPerformanceGpu = true; // Amedo 2026-12-17
 var engine = new Engine("CrashEngine", 1280, 720);
 
 // Amedo 2026-09-22

@@ -48,6 +48,7 @@ public sealed partial class Engine
         _baseTitle = title; // Amedo
         MainThreadId = Environment.CurrentManagedThreadId; // Amedo 2026-09-29
         if (KeepFullSpeedInBackground) DisablePowerThrottling(); // Amedo 2026-09-30
+        RequestStrongGpu(); // Amedo 2026-12-17
         Width = w; Height = h;
 
         var api = GraphicsApi ?? DefaultGraphicsApi; // Amedo 2026-10-26
@@ -104,6 +105,7 @@ public sealed partial class Engine
         using (PerfStats.Measure(PerfSection.WindowEvents)) _win.DoEvents(); // Amedo
         if (!_win.IsClosing) _win.DoUpdate();
         if (!_win.IsClosing) _win.DoRender();
+        if (!_win.IsClosing) ApplyAdaptiveVSync(); // Amedo 2026-12-17
         if (!_win.IsClosing) RenderToolWindows(); // Amedo 2026-11-12
         PerfStats.AddSinceFrameEnd(PerfSection.Present); // Amedo
     }
@@ -227,7 +229,7 @@ public sealed partial class Engine
     // Amedo
     private void ApplyFrameSettings(GraphicsSettings old, GraphicsSettings now)
     {
-        _win.VSync = now.VSync || AlwaysVSync || CapIsScreenRate(now.FrameLimit); // Amedo 2026-11-14
+        SetVSync(now.VSync || AlwaysVSync || CapIsScreenRate(now.FrameLimit)); // Amedo 2026-12-17
         if (old.VSync != now.VSync || old.FrameLimit != now.FrameLimit) _frameToast = 1.5;
     }
 
@@ -253,6 +255,7 @@ public sealed partial class Engine
         _gl    = GL.GetApi(_win);
         Console.WriteLine($"[Engine] OpenGL {_gl.GetStringS(StringName.Version)} on {_gl.GetStringS(StringName.Renderer)} ({_gl.GetStringS(StringName.Vendor)})"); // Amedo 2026-09-30
         GlCaps.Detect(_gl, Gles); // Amedo 2026-10-26
+        CheckGpu(_gl.GetStringS(StringName.Renderer) ?? ""); // Amedo 2026-12-17
         GpuContextStarted?.Invoke();
         if (Desktop is null && _win.FramebufferSize is { X: > 0, Y: > 0 } fb) (Width, Height) = (fb.X, fb.Y); // Amedo 2026-10-26
 
@@ -276,7 +279,7 @@ public sealed partial class Engine
         _gl.Enable(EnableCap.Blend);
         _gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
 
-        _win.VSync = GraphicsSettings.Current.VSync || AlwaysVSync || CapIsScreenRate(GraphicsSettings.Current.FrameLimit); // Amedo 2026-11-14
+        SetVSync(GraphicsSettings.Current.VSync || AlwaysVSync || CapIsScreenRate(GraphicsSettings.Current.FrameLimit)); // Amedo 2026-12-17
         GraphicsSettings.Changed += ApplyFrameSettings;
         _activeScene?.Load(_gl);
     }
@@ -453,6 +456,7 @@ public sealed partial class Engine
         {
             _activeScene?.OnImGuiRender();
             DrawFrameToast(dt); // Amedo 2026-09-29
+            DrawGpuToast(dt); // Amedo 2026-12-17
             RenderImGui(); // Amedo
         }
         if (GlCaps.GpuTimer) EndGpuTimer(); // Amedo 2026-10-26

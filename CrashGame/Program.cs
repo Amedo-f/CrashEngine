@@ -25,6 +25,7 @@ try
     CrashEngine.Renderer.SceneTarget.ReuseHeldFrames = true;
     CrashEngine.Renderer.GpuMesh.KeepVertices = false;
     CrashEngine.Importer.ChunkImporter.KeepDiscGraphics = false; // Amedo 2026-11-20
+    Engine.PreferHighPerformanceGpu = !cfg.Hidden; // Amedo 2026-12-17
     var engine = new Engine("Crash Twinsanity", cfg.Width, cfg.Height, visible: false);
     if (CrashEngine.Renderer.Texture2D.LoadWindowIcons(Path.Combine(AppContext.BaseDirectory, "Icons"), "game-icon") is { Length: > 0 } icons) engine.SetWindowIcon(icons); // Amedo 2026-11-15
     PlayScene.ShowPerf = cfg.Stats; // Amedo 2026-11-30

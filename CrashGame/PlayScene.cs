@@ -499,7 +499,7 @@ sealed class PlayScene : Scene
             $"FPS {PerfStats.Fps:0}   frame {PerfStats.FrameMs:0.00} ms   worst {PerfStats.FramePeakMs:0.0} ms   missed {PerfStats.MissedPerSecond} (10 s: {PerfStats.MissedLast10s})   {Engine.FrameModeName} (F3)", // Amedo 2026-11-14
             $"CPU  game {Pct(m?.CpuGame ?? -1)}   all apps {Pct(m?.CpuTotal ?? -1)}   {m?.CpuName}",
             $"GPU  game {Pct(m?.GpuGame ?? -1)}   all apps {Pct(m?.GpuTotal ?? -1)}   {_gpuName}",
-            $"     {vram}",
+            Engine.StrongerGpuNote is { } gpuNote ? $"     {vram}   ! {gpuNote}" : $"     {vram}", // Amedo 2026-12-17
             m is null || m.RamTotal == 0 ? "RAM  --" : $"RAM  game {Mb(m.RamGame)}   all apps {Gb(m.RamUsed)} of {Gb(m.RamTotal)} ({100.0 * m.RamUsed / m.RamTotal:0}%)",
             $"work: update {PerfStats.Ms(PerfSection.Update):0.00} ms   render {PerfStats.Ms(PerfSection.Render):0.00} ms   draws {PerfLog.LastDraws}   (F1 hides)",
             MemoryReport.Line(_sim),
