@@ -45,8 +45,11 @@ public sealed partial class GameCamera
 
     public uint Component_192118(uint obj, int id) => obj != 0 ? M.U(obj + 0xD8 + (uint)(id & 0xFF) * 4) : 0u;
 
+    public Action? PlayerSlots_4F4; // Amedo 2026-12-16
+
     public uint PlayerObject()
     {
+        PlayerSlots_4F4?.Invoke(); // Amedo 2026-12-16
         uint slot = (M.U(G + 0x4F4) >> 8) & 0xF;
         return slot == 6 ? 0u : Handle(G + 0x570 + slot * 4);
     }

@@ -57,6 +57,46 @@ public sealed partial class GameCamera
         }
     }
 
+    // 2026-12-18
+    public void SetCameraNodeValues_111EB0()
+    {
+        uint comp = Component_192118(PlayerObject(), 0x16);
+        if (comp == 0) return;
+        uint cmd = Command;
+        switch (M.U(cmd + 0xC) & 7)
+        {
+            case 0:
+            {
+                int first = GameMath.FromValue_11BFA0(M.F(cmd + 0x10), 1), second = GameMath.FromValue_11BFA0(M.F(cmd + 0x14), 1);
+                M.Q(comp + 0x630, M.Q(comp + 0x630) | 4);
+                M.I(comp + 0x680, first);
+                M.I(comp + 0x684, second);
+                break;
+            }
+            case 1:
+                M.Q(comp + 0x630, M.Q(comp + 0x630) | 8);
+                M.U(comp + 0x694, M.U(cmd + 0x14));
+                M.U(comp + 0x690, M.U(cmd + 0x10));
+                break;
+            case 2:
+            {
+                int first = GameMath.FromValue_11BFA0(M.F(cmd + 0x10), 1), second = GameMath.FromValue_11BFA0(M.F(cmd + 0x14), 1);
+                M.Q(comp + 0x630, M.Q(comp + 0x630) | 0x40);
+                M.I(comp + 0x688, first);
+                M.I(comp + 0x68C, second);
+                break;
+            }
+            case 3:
+            {
+                int first = GameMath.FromValue_11BFA0(M.F(cmd + 0x10), 0), second = GameMath.FromValue_11BFA0(M.F(cmd + 0x14), 0);
+                M.Q(comp + 0x630, M.Q(comp + 0x630) | 0x80);
+                M.I(comp + 0x678, first);
+                M.I(comp + 0x67C, second);
+                break;
+            }
+        }
+    }
+
     // Amedo
     // 2026-12-16
     public void SetCamera_10F1D0()

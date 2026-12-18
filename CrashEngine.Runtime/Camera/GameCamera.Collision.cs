@@ -28,6 +28,7 @@ public sealed partial class GameCamera
         uint mask = losMask ? 0x80u : 0x20u;
         if (!objects) return Segment_281ED8(from, to, mask, ref hitPoint); // 2026-12-16
         var query = _query.Start(0x10, 1, 0x10, true); // 2026-12-07
+        if (CellAt?.Invoke(M.U(y + 0x4C)) is { } own) query.SkipInQuery_1EFCC8(own); // 2026-12-18
         if (CellAt?.Invoke(M.U(y + 0x3F0)) is { } second) query.Skipped_1C = second; // 2026-12-07
         var cast = new CollisionWorld.CastOut { WantShare = true, WantPoint = true }; // 2026-12-07
         if (!CollisionWorld.SegmentHitsAnything_281408(Collision, ChunkCells?.Invoke(), from, to, mask, query, 0xFFFFFFFF, ref cast)) return false; // 2026-12-07
@@ -288,6 +289,7 @@ public sealed partial class GameCamera
         }
         var cells = ChunkCells?.Invoke(); // 2026-12-07
         var query = _query.Start(0x10, 1, 0x10, true); // 2026-12-07
+        if (CellAt?.Invoke(M.U(y + 0x4C)) is { } own) query.SkipInQuery_1EFCC8(own); // 2026-12-18
         var cast = new CollisionWorld.CastOut { WantShare = true, WantPoint = true }; // 2026-12-07
         if (CollisionWorld.SegmentHitsInstances_281F18(cells, current, eye, query, 0xFFFFFFFF, ref cast)) at = cast.Point; // 2026-12-07
         result = at;

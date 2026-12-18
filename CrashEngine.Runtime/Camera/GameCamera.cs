@@ -93,7 +93,7 @@ public sealed partial class GameCamera
         {
             M.Map(0x3097D0, 0x20, "time constants");
             M.F(TicksPerSecond, 9000f);
-            M.F(SecondsPerTick, 1f / 9000f);
+            M.F(SecondsPerTick, CrashEngine.Core.AnimationPlayback.SecondsPerClockUnit); // 2026-12-18
         }
         if (!M.IsMapped(0x30A1B0))
         {

@@ -36,6 +36,7 @@ public sealed partial class AgentLabAgent
             case 626: // Amedo
             case 627:
             case 628:
+            case 629: // 2026-12-18
             case 560:
             case 652: cam.CameraNode_1201B8(op, a); break; // Amedo
             case 559: // Amedo
