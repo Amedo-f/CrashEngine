@@ -31,6 +31,14 @@ internal sealed class AkuMask
 
     public AkuMask(AgentLabAgent owner) => _owner = owner;
 
+    // 2026-12-18
+    internal void Stop_121A58()
+    {
+        if ((_owner.AgentFlags & 4) != 0) return;
+        if (Character_670 is { HasLinkList: true } character) character.UnlinkInstance_196520(_owner, true); // 2026-12-18: only with its attachments node (GetGameNode kind 6, 0x121A98)
+        _owner.Sleep_197508();
+    }
+
     private AgentLabWorld World => _owner.World;
 
     // 2026-12-14

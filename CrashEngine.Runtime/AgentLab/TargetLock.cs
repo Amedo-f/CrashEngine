@@ -211,14 +211,14 @@ public sealed class TargetLock
     // 2026-12-14
     public void PlaceMarker_15CA60(AgentLabAgent self, AgentLabAgent? weapon)
     {
-        if (Marker is null && weapon is not null && weapon.HasLinkList && weapon.LinkCount != 0) _marker = weapon.FirstLink;
+        if (Marker is null && weapon is not null && weapon.GetGameNode_192118(6) is not null && weapon.LinkCount != 0) _marker = weapon.FirstLink; // 2026-12-19: the weapon's attachments node (0x15CA9C)
         if (Marker is not { } marker) return;
         if (Target is not { } target)
         {
             marker.SetRendered(false);
             return;
         }
-        var cam = self.World.CutsceneCamera?.Pose ?? Matrix4x4.Identity; // Amedo
+        var cam = (self.GetGameNode_192118(22) as ICutsceneCamera)?.Pose ?? Matrix4x4.Identity; // 2026-12-19: its follow node's camera (0x15CBB0); Amedo: the identity without one
         var place = target.Place;
         place.RotateAndTranslate_18AFA8();
         TargetMatrix = place.Matrix;

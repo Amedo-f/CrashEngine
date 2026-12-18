@@ -50,9 +50,9 @@ public sealed partial class AgentLabAgent
                 A0 = (A0 & ~0xFFFFFFUL) | (c & 0xFFFFFF);
                 Rate = BitConverter.UInt32BitsToSingle(Arg(2));
                 A0 &= ~Returning;
-                PitchMax = (int)Arg(4) * GameMath.UnitToRad;
-                YawMax = (int)Arg(5) * GameMath.UnitToRad;
-                PitchMin = -((int)Arg(3) * GameMath.UnitToRad);
+                PitchMax = GameMath.Ps2Mul(GameMath.CvtSW((int)Arg(4)), GameMath.UnitToRad); // 2026-12-18
+                YawMax = GameMath.Ps2Mul(GameMath.CvtSW((int)Arg(5)), GameMath.UnitToRad); // 2026-12-18
+                PitchMin = -GameMath.Ps2Mul(GameMath.CvtSW((int)Arg(3)), GameMath.UnitToRad); // 2026-12-18
                 Damping = BitConverter.UInt32BitsToSingle(Arg(16));
             }
             D0 = (D0 & ~4UL) | 8;

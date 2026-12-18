@@ -126,6 +126,21 @@ public sealed partial class AgentLabAgent
         if (index < (uint)_links.Count) _linkCursor = (int)(index & 0x1F);
     }
 
+    // 2026-12-18
+    private void NextLinkInList_222A48(List<uint> a)
+    {
+        if (!_hasLinkList) return;
+        uint Byte(int i) => ((i >> 2) < a.Count ? a[i >> 2] : 0u) >> (8 * (i & 3)) & 0xFF;
+        int count = (int)Byte(16);
+        int found = 0xFF;
+        for (int i = 0; i < count; i++)
+            if (Byte(i) == (uint)(_linkCursor & 0x1F) + 1) found = i;
+        if (found == 0xFF) return;
+        int next = (found + 1) & 0xFF;
+        uint pick = (Byte(next == count ? 0 : next) - 1) & 0xFF;
+        if (pick < (uint)_links.Count) _linkCursor = (int)(pick & 0x1F);
+    }
+
     private void NextLink_222938() => _linkCursor = (_linkCursor == _links.Count - 1 ? 0 : _linkCursor + 1) & 0x1F;
 
     private bool AtLastLink_229C98 => _linkCursor == _links.Count - 1;
@@ -141,9 +156,8 @@ public sealed partial class AgentLabAgent
     // Amedo
     private void LinkAllOf_195B90(AgentLabAgent other)
     {
-        other.AttachmentsOf_196E20();
         foreach (var (agent, flags) in _links.ToList())
-            if (agent is { Destroyed: false }) other.LinkInstance_195AC8(agent, (flags & 1) != 0);
+            if (agent is not null) other.LinkInstance_195AC8(agent, (flags & 1) != 0); // 2026-12-18
     }
 
     // Amedo 2026-09-29
@@ -186,13 +200,13 @@ public sealed partial class AgentLabAgent
 
         if ((arg1 & 0x1000000) != 0)
         {
-            int n = ValueOf(Arg(3));
+            int n = RootController().ValueOf(Arg(3)); // 2026-12-18
             int pow = n < 0 ? 0 : n >= 31 ? int.MaxValue : 1 << n;
-            uint mask = ((uint)ValueOf(Arg(2)) >> (n * (int)((arg1 >> 25) & 0x1F))) & (uint)(pow - 1);
+            uint mask = ((uint)RootController().ValueOf(Arg(2)) >> (n * (int)((arg1 >> 25) & 0x1F))) & (uint)(pow - 1); // 2026-12-18
             for (int i = 0; i < _links.Count && i < 32; i++, mask >>= 1)
             {
-                if ((mask & 1) == 0 || LinkAt(i) is not { } target || !AttachFilter_24F950(arg1, target)) continue; // Amedo
-                target.Deliver(id, this);
+                if ((mask & 1) == 0 || LinkAt(i) is not { } target) continue; // 2026-12-18
+                if (AttachFilter_24F950(arg1, target)) target.Deliver(id, this); // 2026-12-18
                 if (unlink) UnlinkInstance_196520(target, update: true); // Amedo
             }
             return;
@@ -203,10 +217,11 @@ public sealed partial class AgentLabAgent
             bool firstOnly = index == 0;
             for (int i = 0; i < _links.Count; i++)
             {
-                if (LinkAt(i) is not { } target || (target.Instance.ObjectId & 0x7FFF) != (arg1 & 0xFFFF) || !AttachFilter_24F950(arg1, target)) continue; // Amedo
-                target.Deliver(id, this);
+                if (LinkAt(i) is not { } target || (target.Instance.ObjectId & 0x7FFF) != (arg1 & 0xFFFF)) continue; // 2026-12-18
+                bool sent = AttachFilter_24F950(arg1, target); // 2026-12-18
+                if (sent) target.Deliver(id, this); // 2026-12-18
                 if (unlink) UnlinkInstance_196520(target, update: true); // Amedo
-                if (firstOnly) break;
+                if (firstOnly && sent) break; // 2026-12-18
             }
             return;
         }
@@ -217,6 +232,7 @@ public sealed partial class AgentLabAgent
         {
             if ((arg1 & 0x100000) != 0) index = _links.Count - 1;
             to = LinkAt((arg1 & 0x40000) != 0 ? _linkCursor : index); // Amedo 2026-10-01
+            if (to is not null && !AttachFilter_24F950(arg1, to)) to = null; // 2026-12-18
         }
         else
         {

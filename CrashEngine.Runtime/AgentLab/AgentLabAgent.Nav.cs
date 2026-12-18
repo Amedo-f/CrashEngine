@@ -24,24 +24,25 @@ public sealed partial class AgentLabAgent
     {
         int dst = (int)(w & 0xFF), from = (int)((w >> 8) & 0xFF), to = (int)((w >> 16) & 0xFF);
         Vector3 a;
-        if (CodeObject(from) is { } fromObj) a = fromObj.GamePosition;
-        else if (!CodePosition(from, out a) && ((w >> 24) & 0xF) == 2) a = GamePosition;
+        if (CodeObject(from) is { } fromObj) a = fromObj.SyncedPlacePosition(); // 2026-12-18
+        else if (!CodePosition(from, out a) && ((w >> 24) & 0xF) == 2) a = SyncedPlacePosition(); // 2026-12-18
         Vector3 b;
-        if (CodeObject(to) is { } toObj) b = toObj.GamePosition;
+        if (CodeObject(to) is { } toObj) b = toObj.SyncedPlacePosition(); // 2026-12-18
         else CodePosition(to, out b);
-        var d = b - a;
-        var p = a + d * (GameMath.InverseLength(d) * distance);
+        var d = GameMath.Ps2Sub(b, a); // 2026-12-18
+        var p = GameMath.Ps2Add(a, GameMath.Ps2Mul(GameMath.Ps2Mul(d, GameMath.InverseLength(d)), distance)); // 2026-12-18
         Trace($"point toward 0x{to:X2} from 0x{from:X2}: {a} -> {p} into 0x{dst:X2}");
         SetCodePosition(dst, p);
     }
 
     private float NavDistance_225450()
     {
-        var pos = GamePosition;
+        var pos = SyncedPlacePosition(); // 2026-12-18
         if (Chunk.Nav.NearestIndex_23BBB8(pos, out _) is not { } node) return 1e30f; // 2026-12-14
-        float d = GameMath.Distance(pos, node.Position) - node.Radius;
-        Trace($"nav distance² {d * d:0.##} (node {node.Id} at {node.Position} r {node.Radius:0.##}, {Chunk.Nav.Nodes.Count} nodes)");
-        return d * d;
+        float d = GameMath.Ps2Sub(GameMath.Ps2Sqrt(GameMath.Ps2DistanceSq(node.Position, pos)), node.Radius); // 2026-12-18
+        float d2 = GameMath.Ps2Mul(d, d); // 2026-12-18
+        Trace($"nav distance² {d2:0.##} (node {node.Id} at {node.Position} r {node.Radius:0.##}, {Chunk.Nav.Nodes.Count} nodes)");
+        return d2;
     }
 
     private bool PartnerDead_128C00()
@@ -54,10 +55,9 @@ public sealed partial class AgentLabAgent
     // Amedo
     private void LinkToNearestPoint_219BE8()
     {
-        var me = GamePosition;
+        var me = SyncedPlacePosition(); // 2026-12-18
         if (Chunk.Nav?.Nearest_23BAF8(me) is not { } node) return;
-        float dx = me.X - node.Position.X, dy = me.Y - node.Position.Y, dz = me.Z - node.Position.Z;
-        if (!(dx * dx + dy * dy + dz * dz < 100f)) return;
+        if (!(GameMath.Ps2DistanceSq(me, node.Position) < 100f)) return; // 2026-12-18
         AttachmentsOf_196E20(); // Amedo
         if (AttachToAiPosition_196008(node)) Trace($"AI position {node.Index} rides on me");
     }

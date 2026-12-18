@@ -28,6 +28,8 @@ public sealed partial class AgentLabAgent
     {
         _paths.Clear();
         _paths.AddRange(from._paths);
+        _pathDirection = from._pathDirection; // 2026-12-18
+        _pathAlong = from._pathAlong; // 2026-12-18
     }
 
     private bool PathTarget(bool hasRaw, Vector3 raw, out Vector3 target)

@@ -30,14 +30,13 @@ public sealed partial class AgentLabAgent
     }
 
     // Amedo 2026-12-12
-    internal Vector3 BoxMiddle()
-    {
-        var min = Cell.BoxMin_40;
-        var max = Cell.BoxMax_50;
-        return new Vector3(GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(max.X, min.X), 0.5f), min.X),
-                           GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(max.Y, min.Y), 0.5f), min.Y),
-                           GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(max.Z, min.Z), 0.5f), min.Z));
-    }
+    internal Vector3 BoxMiddle() => BoxMiddle(Cell.BoxMin_40, Cell.BoxMax_50); // 2026-12-18
+
+    // 2026-12-18
+    internal static Vector3 BoxMiddle(Vector3 min, Vector3 max) =>
+        new(GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(max.X, min.X), 0.5f), min.X),
+            GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(max.Y, min.Y), 0.5f), min.Y),
+            GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(max.Z, min.Z), 0.5f), min.Z));
 
     internal static float LineDistanceSquared_184340(in Vector3 a, in Vector3 b, in Vector3 p)
     {
@@ -56,18 +55,21 @@ public sealed partial class AgentLabAgent
     private float ShotHitMe_126708()
     {
         if (World.GunHolder_30A5B0 is not { Destroyed: false } holder || holder.OwnCharacter?.Gun is not { } gun) return 0f;
-        if (!gun.ShotWithin_15F108(GameMath.Trunc(GameMath.SecToTick * 0.2f))) return 0f;
-        var hm = holder.GameMatrix;
-        var from = hm.Translation;
-        var fwd = new Vector3(hm.M31, hm.M32, hm.M33);
-        var me = GamePosition;
-        var d = new Vector4(me.X - from.X, me.Y - from.Y, me.Z - from.Z, 1f);
-        float k = GameMath.InvLength_11C030(2.4999998e-09f, d);
-        float nx = d.X * k, ny = d.Y * k, nz = d.Z * k;
-        if (!(0f < fwd.X * nx + fwd.Y * ny + fwd.Z * nz)) return 0f;
+        if (!gun.ShotWithin_15F108(GameMath.Trunc(GameMath.Ps2Mul(GameMath.SecToTick, 0.2f)))) return 0f; // 2026-12-17
+        var shooter = holder.Place;
+        shooter.SyncPosition();
+        var from = shooter.Position;
+        shooter.RotateAndTranslate_18AFA8();
+        var hm = shooter.Matrix;
+        var me = SyncedPlacePosition();
+        float dx = GameMath.Ps2Sub(me.X, from.X), dy = GameMath.Ps2Sub(me.Y, from.Y), dz = GameMath.Ps2Sub(me.Z, from.Z);
+        float k = GameMath.InvLength_11C030(2.4999998e-09f, dx, dy, dz);
+        float dot = GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(hm.M31, GameMath.Ps2Mul(dx, k)), GameMath.Ps2Mul(hm.M32, GameMath.Ps2Mul(dy, k))),
+            GameMath.Ps2Mul(hm.M33, GameMath.Ps2Mul(dz, k)));
+        if (!(0f < dot)) return 0f;
         float r = CrashEngine.Runtime.Physics.CollisionWorld.GetBoxReach_1FF878(TreeBox.Min, TreeBox.Max); // 2026-12-07
         var a = new Vector3(from.X, 0f, from.Z);
-        var b = new Vector3(fwd.X * 1000f + from.X, 0f, fwd.Z * 1000f + from.Z);
-        return LineDistanceSquared_184340(a, b, new Vector3(me.X, 0f, me.Z)) < r * r ? 1f : 0f;
+        var b = new Vector3(GameMath.Ps2Add(GameMath.Ps2Mul(hm.M31, 1000f), from.X), 0f, GameMath.Ps2Add(GameMath.Ps2Mul(hm.M33, 1000f), from.Z));
+        return !(LineDistanceSquared_184340(a, b, new Vector3(me.X, 0f, me.Z)) >= GameMath.Ps2Mul(r, r)) ? 1f : 0f;
     }
 }

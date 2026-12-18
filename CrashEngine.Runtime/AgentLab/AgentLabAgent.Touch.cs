@@ -13,10 +13,10 @@ public sealed partial class AgentLabAgent
 
     public int ControllerType { get; private set; } = -1;
     internal byte ClockNumber_153 = 0xFF; // 2026-12-14
+    internal int PayGatePart_14; // 2026-12-18
 
     // 2026-12-14
-    internal TimeClock ContextClock_197618() =>
-        World.Clocks.Clocks_08[ClockNumber_153 < GameClocks.Count ? ClockNumber_153 : GameClocks.ObjectClock]; // Amedo 2026-12-14
+    internal TimeClock ContextClock_197618() => World.ContextClock_197618(ClockNumber_153); // 2026-12-18
     private uint _controllerNode; // Amedo
     public uint ComponentMask => _controllerNode // Amedo
         | (HasMotionComponent ? 1u : 0u)
@@ -42,13 +42,20 @@ public sealed partial class AgentLabAgent
         set => Cell.Collision_10.Hull_4 = value;
     }
 
-    private void InitController()
+    // 2026-12-19: the controller factory (its parts' constructors: ours' fields)
+    private bool GetNodeBasedOnInstanceType_12D5B0()
     {
         int type = GameObject is { } go ? (int)go.Type : -1;
-        if (type < 0 || type >= ControllerTypes.Length) return;
+        if (type < 0 || type >= ControllerTypes.Length) return false;
         ControllerType = ControllerTypes[type];
-        ClockNumber_153 = type is 2 or 8 ? (byte)1 : (byte)2; // 2026-12-14
+        ClockNumber_153 = type is 0 or 7 ? (byte)2 : (byte)1; // 2026-12-18
         _controllerNode = 1u << ControllerType; // Amedo
+        return true;
+    }
+
+    private void InitController()
+    {
+        if (!GetNodeBasedOnInstanceType_12D5B0()) return; // 2026-12-19
         if (ControllerType == 19) // Amedo
         {
             GrapleInit_140EB0();
@@ -64,6 +71,7 @@ public sealed partial class AgentLabAgent
         AgentFlags = (sf & 4) != 0 ? AgentFlags | 0x400 : AgentFlags & ~0x400u;
         AgentFlags = (sf & 8) != 0 ? AgentFlags | 0x1000 : AgentFlags & ~0x1000u;
         ResetPart(); // 2026-12-05
+        if (ControllerType == 18) PayGatePart_14 = ParamInt_2619D8(2) & 0xFFF; // 2026-12-18
         AgentFlags = (sf & 0x100) != 0 ? AgentFlags | 0x8 : AgentFlags & ~0x8u;
         Motion10 = (Motion10 & ~0x100u) | ((sf & 0x200) != 0 ? 0x100u : 0u);
         Motion10 = (Motion10 & ~0x200u) | ((sf & 0x8000) != 0 ? 0x200u : 0u);
@@ -235,7 +243,7 @@ public sealed partial class AgentLabAgent
     {
         if (target is null) return;
         Trace(ReferenceEquals(target, World.Player) ? "harms the player (0x13E258)" : $"harms {target.Entity.Name} (0x13E258)"); // Amedo
-        target.ReceiveDamage(0x400, 1, 0f, this, true); // Amedo
+        target.ReceiveDamage(0x400, 1, 0f, this, true, SyncedPlacePosition()); // 2026-12-18
     }
 
     // Amedo 2026-10-04

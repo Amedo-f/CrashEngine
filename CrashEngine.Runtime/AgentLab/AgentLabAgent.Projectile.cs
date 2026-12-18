@@ -11,9 +11,7 @@ public sealed partial class AgentLabAgent
     private const int PacketGravity = 16;
     private const int PacketBounce = 20;
 
-    private bool _projectile;
     private bool _projectileKeepsPath;
-    private bool _projectileTurn; // Amedo
     private Vector3 _projectileVelocity;
     private float _projectileGravity;
     private float _projectileDuration;
@@ -44,7 +42,6 @@ public sealed partial class AgentLabAgent
             time = GameMath.Ps2Div(GameMath.Ps2Add(GameMath.Ps2Sqrt(MathF.Abs(GameMath.Ps2Mul(twice, GameMath.Ps2Sub(apex, dy)))), vy), g); // 2026-12-13
         }
 
-        _projectile          = true;
         _projectileKeepsPath = ((int)packet.ContinuousRotate & 1) != 0;
         _projectileGravity   = g;
         _projectileDuration  = time;
@@ -74,11 +71,11 @@ public sealed partial class AgentLabAgent
             if (GameMath.Ps2DistanceSq(p, _moveTarget) < _sqrTolerance) _translationDone = true; // 2026-12-13
             return;
         }
-        if (_projectileDuration <= GameMath.Ps2Mul((int)Math.Round((World.Now - _packetStart) * 9000.0), AnimationPlayback.SecondsPerClockUnit)) // 2026-12-13
+        if (_projectileDuration <= GameMath.Ps2Mul(GameMath.CvtSW(World.NowTicks - _packetStart), AnimationPlayback.SecondsPerClockUnit)) // 2026-12-15
         {
             MoveInstance_23C280(_projectileKeepsPath ? new Vector4(p, w) : new Vector4(_moveTarget, 1f)); // 2026-12-14
-            if (ControlPacket is { InterpolatesAngles: true } rp && ((int)rp.ContinuousRotate & 2) == 0 && _projectileTurn)
-                TurnInstance_23C468(_rotTarget); // Amedo
+            if (ControlPacket is { InterpolatesAngles: true } rp && ((int)rp.ContinuousRotate & 2) == 0 && _turnLeg is { } turnLeg) // 2026-12-15
+                TurnInstance_23C468(turnLeg.Target_20); // 2026-12-15
             _translationDone = true;
             return;
         }

@@ -36,6 +36,7 @@ public sealed partial class AgentLabAgent
             if (CodeObject((int)(w & 0xFF)) is { } target && target.UnlinkFrom_210DB8(this, (w & 0x800) != 0)) Trace($"unlinked from {target.Entity.Name}"); // Amedo
             return;
         }
+        if (!_hasLinkList) return; // 2026-12-18
         if ((w & 0x100) != 0)
         {
             if (_links.Count == 0) return;
@@ -54,6 +55,26 @@ public sealed partial class AgentLabAgent
 
     // Amedo
     private bool UnlinkFrom_210DB8(AgentLabAgent who, bool force) => _hasLinkList && UnlinkInstance_196520(who, update: true, force: force);
+
+    // 2026-12-18
+    private void UnlinkTarget_220C58(uint w)
+    {
+        if (!_hasLinkList) return;
+        if ((w & 0x100) != 0)
+        {
+            UnlinkAll_1966F8();
+            return;
+        }
+        AgentLabAgent? target;
+        if ((w & 0x400) != 0) target = LinkAt(_linkCursor);
+        else if ((w & 0x200) != 0) target = LinkAt((int)(w & 0xFF));
+        else
+        {
+            target = CodeObject((int)(w & 0xFF));
+            if (IndexOfLinked_195708(target) == -1) target = null;
+        }
+        if (target is not null) UnlinkInstance_196520(target, update: true);
+    }
 
     private void AddToLinkedObjectsByte_218FD8(uint filterAndIndex, uint select, uint valueWord)
     {

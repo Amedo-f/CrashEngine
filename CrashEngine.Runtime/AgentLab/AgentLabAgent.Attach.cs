@@ -101,29 +101,34 @@ public sealed partial class AgentLabAgent
         child._ref28 = null;
     }
 
-    // Amedo
+    // 2026-12-18
     private void AttachToHolder_192768(Attachment node, bool relative, Matrix4x4? matrix, float push)
     {
         if (node.Child is not { } child) return;
-        var holder = LocalMatrix;
-        if (matrix is { } m) child.GameMatrix = m * holder; // Amedo
+        var holder = PlaceMatrix_18AFA8();
+        if (matrix is { } m) child.GameMatrix = GameMath.Mul_18E5A0(m, holder);
         if (push != 0f) PushFromHolder_192768(child, push);
         if (!relative) return;
-        node.Relative = child.LocalMatrix * GameMath.RigidInverse_18E808(holder); // Amedo
-        node.Flags |= RelativeFlag; // Amedo
+        node.Flags |= RelativeFlag;
+        var placed = child.PlaceMatrix_18AFA8(); // 2026-12-19
+        var inverse = GameMath.RigidInverse_18E808(holder); // 2026-12-19
+        GameMath.PreMultiply_18CE28(ref inverse, placed); // 2026-12-19: PreMultiply (0x192B44)
+        node.Relative = inverse;
     }
 
-    // Amedo
+    // 2026-12-18
     private void AttachAtExitPoint_192B98(Attachment node, int exit, bool relative, Matrix4x4? matrix)
     {
         node.Exit = exit;
         node.ExitNode = HasExitNode_2952A0(exit);
         if (node.Child is not { } child) return;
-        if (matrix is { } m) child.GameMatrix = m * ExitAnchor_293B70(exit); // Amedo
+        if (matrix is { } m) child.GameMatrix = GameMath.Mul_18E5A0(m, ExitAnchor_293B70(exit));
         if (!relative) return;
-        var anchor = ExitAnchor_293B70(exit);
-        node.Relative = child.LocalMatrix * GameMath.RigidInverse_18E808(anchor); // Amedo
-        node.Flags |= RelativeFlag; // Amedo
+        node.Flags |= RelativeFlag;
+        var held = child.PlaceMatrix_18AFA8();
+        var inverse = GameMath.RigidInverse_18E808(ExitAnchor_293B70(exit)); // 2026-12-19
+        GameMath.PreMultiply_18CE28(ref inverse, held); // 2026-12-19: PreMultiply (0x192CBC)
+        node.Relative = inverse;
     }
 
     // Amedo
@@ -154,28 +159,56 @@ public sealed partial class AgentLabAgent
     }
 
     // Amedo
-    private void MakeAttachmentMatrix_193388(Attachment node)
+    private void MakeAttachmentMatrix_193388(Attachment node, bool atHolderPosition)
     {
         Matrix4x4 m;
-        if (node.Kind == KindInstance) m = node.Child?.LocalMatrix ?? Matrix4x4.Identity;
+        if (node.Kind == KindInstance)
+        {
+            m = Matrix4x4.Identity; // Amedo
+            if (node.Child is { } child)
+            {
+                var childPlace = child.Place; // 2026-12-15
+                childPlace.RotateAndTranslate_18AFA8(); // 2026-12-15
+                m = childPlace.Matrix; // 2026-12-15
+            }
+        }
         else if (node.Kind == KindPosition) m = Matrix4x4.CreateTranslation(node.Target?.Position ?? Vector3.Zero);
         else m = Matrix4x4.Identity;
-        node.Relative = m * GameMath.RigidInverse_18E808(LocalMatrix); // Amedo
+        var place = Place; // 2026-12-15
+        Matrix4x4 holder; // 2026-12-15
+        if (atHolderPosition) // 2026-12-15
+        {
+            place.SyncPosition(); // 2026-12-15
+            holder = Matrix4x4.Identity; // 2026-12-15
+            holder.M41 = place.Position.X; // 2026-12-15
+            holder.M42 = place.Position.Y; // 2026-12-15
+            holder.M43 = place.Position.Z; // 2026-12-15
+            holder.M44 = place.Position.W; // 2026-12-15
+        }
+        else
+        {
+            place.RotateAndTranslate_18AFA8(); // 2026-12-15
+            holder = place.Matrix; // 2026-12-15
+        }
+        var relative = GameMath.RigidInverse_18E808(holder); // 2026-12-18
+        GameMath.PreMultiply_18CE28(ref relative, m); // 2026-12-18
+        node.Relative = relative; // 2026-12-18
     }
 
-    // Amedo
+    // 2026-12-18
     private bool UpdateAttachment_193518(Attachment node)
     {
         if ((node.Kind == KindInstance || node.Hang) && node.Child is { } held && (held.AgentFlags & 0x40) == 0) return false;
-        var anchor = node.ExitNode ? ExitAnchor_293B70(node.Exit) : LocalMatrix;
+        var anchor = node.ExitNode ? ExitAnchor_293B70(node.Exit) : PlaceMatrix_18AFA8(); // 2026-12-18
         switch (node.Mode)
         {
             case 0:
             {
                 if (node.Kind != KindInstance) return true;
                 if (node.Child is not { } child) return false;
-                var turn = child._wobble?.AttachedTurn ?? Matrix4x4.Identity; // Amedo
-                child.GameMatrix = turn * (node.Applied is { } r ? r * anchor : anchor); // Amedo
+                var m = node.Applied is { } r ? GameMath.Mul_18E5A0(r, anchor) : anchor; // 2026-12-18
+                if (child._wobble?.AttachedTurn is { } turn) m = GameMath.Mul_18E5A0(turn, m); // Amedo
+                child.GameMatrix = m; // 2026-12-18
                 HandOnVelocity_1931D0(node);
                 return true;
             }
@@ -183,15 +216,20 @@ public sealed partial class AgentLabAgent
                 if (node.Kind == KindInstance)
                 {
                     if (node.Child is not { } child) return false;
-                    var p = (node.Applied is { } r ? r * anchor : anchor).Translation; // Amedo
-                    if (p != child.LocalMatrix.Translation) child.SetLocalPosition(p); // Amedo
+                    var m = node.Applied is { } r ? GameMath.Mul_18E5A0(r, anchor) : anchor; // 2026-12-18
+                    var place = child.Place; // 2026-12-18
+                    place.SyncPosition(); // 2026-12-18
+                    if (place.MoveTo(new Vector4(m.M41, m.M42, m.M43, m.M44))) child.PlaceMoved(); // 2026-12-18
                     HandOnVelocity_1931D0(node);
                 }
                 else if (node.Kind == KindPosition && node.Target is { } target)
-                    target.Position = ((node.Relative ?? Matrix4x4.Identity) * anchor).Translation;
+                {
+                    var m = GameMath.Mul_18E5A0(node.Relative ?? Matrix4x4.Identity, anchor); // 2026-12-18
+                    target.Position = new Vector3(m.M41, m.M42, m.M43); // 2026-12-18
+                }
                 return true;
             case 2:
-                if (node.Kind == KindInstance && node.Child is not null) UpdateHanging_194040(node, anchor);
+                UpdateHanging_194040(node, anchor); // 2026-12-18
                 return true;
             case SpringMode:
                 UpdateSpring_194608(node, anchor);
@@ -207,30 +245,48 @@ public sealed partial class AgentLabAgent
         }
     }
 
-    // Amedo
+    // 2026-12-18
     private static void UpdateHanging_194040(Attachment node, Matrix4x4 anchor)
     {
-        var child = node.Child!;
-        Vector3 point;
+        if (node.Kind != KindInstance) return;
+        if (node.Child is not { } child) return; // Amedo 2026-12-18: an instance attachment with no child (the original reads a place through null)
+        var place = child.Place;
+        place.SyncPosition();
+        var at = place.Position;
+        Vector4 point;
         float length = 0f;
-        if (node.Applied is { } rel) // Amedo
+        if (node.Applied is { } rel)
         {
-            point  = (rel * anchor).Translation;
-            length = MathF.Sqrt(rel.M41 * rel.M41 + rel.M42 * rel.M42 + rel.M43 * rel.M43);
+            var m = GameMath.Mul_18E5A0(rel, anchor);
+            point = new Vector4(m.M41, m.M42, m.M43, m.M44);
+            length = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(rel.M41, rel.M41), GameMath.Ps2Mul(rel.M42, rel.M42)), GameMath.Ps2Mul(rel.M43, rel.M43)));
         }
-        else point = anchor.Translation;
-
-        var forward = Unit(point - child.GamePosition);
-        var cm = child.LocalMatrix;
-        var childUp = new Vector3(cm.M21, cm.M22, cm.M23);
-        var up = Unit(childUp + (new Vector3(anchor.M21, anchor.M22, anchor.M23) - childUp) * 0.1f);
-        var right = Vector3.Cross(up, forward);
-        var newUp = Vector3.Cross(forward, right);
-        child.SetLocalRotation(Quaternion.CreateFromRotationMatrix(new Matrix4x4(right.X, right.Y, right.Z, 0f,
-                                                                                 newUp.X, newUp.Y, newUp.Z, 0f,
-                                                                                 forward.X, forward.Y, forward.Z, 0f,
-                                                                                 0f, 0f, 0f, 1f)));
-        child.SetLocalPosition(point - forward * length);
+        else point = new Vector4(anchor.M41, anchor.M42, anchor.M43, anchor.M44);
+        var forward = new Vector4(GameMath.Ps2Sub(point.X, at.X), GameMath.Ps2Sub(point.Y, at.Y), GameMath.Ps2Sub(point.Z, at.Z), point.W);
+        float k = GameMath.InvLength_11C030(2.4999998e-09f, forward);
+        forward = new Vector4(GameMath.Ps2Mul(forward.X, k), GameMath.Ps2Mul(forward.Y, k), GameMath.Ps2Mul(forward.Z, k), forward.W);
+        place.RotateAndTranslate_18AFA8();
+        var cm = place.Matrix;
+        var up = new Vector4(GameMath.Ps2Add(cm.M21, GameMath.Ps2Mul(GameMath.Ps2Sub(anchor.M21, cm.M21), 0.1f)),
+                             GameMath.Ps2Add(cm.M22, GameMath.Ps2Mul(GameMath.Ps2Sub(anchor.M22, cm.M22), 0.1f)),
+                             GameMath.Ps2Add(cm.M23, GameMath.Ps2Mul(GameMath.Ps2Sub(anchor.M23, cm.M23), 0.1f)), 1f);
+        float ku = GameMath.InvLength_11C030(2.4999998e-09f, up);
+        up = new Vector4(GameMath.Ps2Mul(up.X, ku), GameMath.Ps2Mul(up.Y, ku), GameMath.Ps2Mul(up.Z, ku), 1f);
+        float rx = -GameMath.Ps2Sub(GameMath.Ps2Mul(forward.Y, up.Z), GameMath.Ps2Mul(forward.Z, up.Y));
+        float ry = -GameMath.Ps2Sub(GameMath.Ps2Mul(forward.Z, up.X), GameMath.Ps2Mul(forward.X, up.Z));
+        float rz = -GameMath.Ps2Sub(GameMath.Ps2Mul(forward.X, up.Y), GameMath.Ps2Mul(forward.Y, up.X));
+        var turned = new Matrix4x4(rx, ry, rz, 1f,
+                                   GameMath.Ps2Sub(GameMath.Ps2Mul(forward.Y, rz), GameMath.Ps2Mul(forward.Z, ry)),
+                                   GameMath.Ps2Sub(GameMath.Ps2Mul(forward.Z, rx), GameMath.Ps2Mul(forward.X, rz)),
+                                   GameMath.Ps2Sub(GameMath.Ps2Mul(forward.X, ry), GameMath.Ps2Mul(forward.Y, rx)), 1f,
+                                   forward.X, forward.Y, forward.Z, forward.W,
+                                   0f, 0f, 0f, 1f);
+        place.SyncRotation();
+        if (place.TurnTo(PlaceTransform.AsVector(GameMath.MatrixToQuat_186900(turned)))) child.PlaceMoved();
+        point = new Vector4(GameMath.Ps2Sub(point.X, GameMath.Ps2Mul(forward.X, length)), GameMath.Ps2Sub(point.Y, GameMath.Ps2Mul(forward.Y, length)),
+                            GameMath.Ps2Sub(point.Z, GameMath.Ps2Mul(forward.Z, length)), point.W);
+        place.SyncPosition();
+        if (place.MoveTo(point)) child.PlaceMoved();
     }
 
     // Amedo
@@ -241,7 +297,7 @@ public sealed partial class AgentLabAgent
             case KindInstance:
                 if (node.Child is { } child && PathIndexOf_194C18(child) != -1) return false;
                 _attachments.Add(node);
-                if (node.Child is { } stopped) stopped.MotionStop_20E910();
+                if (node.Child is { TakesPackets: true } stopped) stopped.MotionStop_20E910(); // 2026-12-15
                 return true;
             case KindPosition:
                 if (_attachments.Any(n => n.Kind == KindPosition)) return false;
@@ -337,7 +393,7 @@ public sealed partial class AgentLabAgent
         node.Damping = 0f;
         node.Stiffness = stiffness;
         node.Length = length;
-        MakeAttachmentMatrix_193388(node);
+        MakeAttachmentMatrix_193388(node, false); // 2026-12-15
         node.Mode = 6;
         if (node.Child is { } child)
         {
@@ -352,36 +408,41 @@ public sealed partial class AgentLabAgent
         body?.Slow_291650(0.15f, 0.02f);
     }
 
-    // Amedo
+    // 2026-12-18
     private void HoldOnSpringStep_193B70(Attachment node, Matrix4x4 anchor)
     {
         var child = node.Child!;
         if ((node.Flags & HoldSettled) == 0)
         {
             var (cmin, cmax) = child.CommittedBox;
-            var c = new Vector3((cmin.X + cmax.X) * 0.5f, (cmin.Y + cmax.Y) * 0.5f, (cmin.Z + cmax.Z) * 0.5f);
+            var c = BoxHalfSum_193B70(cmin, cmax);
             var (hmin, hmax) = CommittedBox;
-            var h = new Vector3((hmin.X + hmax.X) * 0.5f, (hmin.Y + hmax.Y) * 0.5f, (hmin.Z + hmax.Z) * 0.5f);
-            var m = LocalMatrix;
+            var h = BoxHalfSum_193B70(hmin, hmax);
+            var m = PlaceMatrix_18AFA8();
             float z = node.Length;
-            var target = new Vector3(h.X + (m.M11 * 0f + m.M21 * 0f + m.M31 * z),
-                                     h.Y + (m.M12 * 0f + m.M22 * 0f + m.M32 * z),
-                                     h.Z + (m.M13 * 0f + m.M23 * 0f + m.M33 * z));
-            var d = target - c;
-            if (0.1f < d.X * d.X + d.Y * d.Y + d.Z * d.Z)
+            var target = new Vector3(
+                GameMath.Ps2Add(h.X, GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(m.M11, 0f), GameMath.Ps2Mul(m.M21, 0f)), GameMath.Ps2Mul(m.M31, z))),
+                GameMath.Ps2Add(h.Y, GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(m.M12, 0f), GameMath.Ps2Mul(m.M22, 0f)), GameMath.Ps2Mul(m.M32, z))),
+                GameMath.Ps2Add(h.Z, GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(m.M13, 0f), GameMath.Ps2Mul(m.M23, 0f)), GameMath.Ps2Mul(m.M33, z))));
+            float dx = GameMath.Ps2Sub(target.X, c.X), dy = GameMath.Ps2Sub(target.Y, c.Y), dz = GameMath.Ps2Sub(target.Z, c.Z);
+            if (0.1f < GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(dx, dx), GameMath.Ps2Mul(dy, dy)), GameMath.Ps2Mul(dz, dz)))
             {
-                d = new Vector3(d.X * 0.5f, d.Y * 0.5f, d.Z * 0.5f);
-                bool still = MathF.Abs(d.X) <= 5e-5f && MathF.Abs(d.Y) <= 5e-5f && MathF.Abs(d.Z) <= 5e-5f;
-                if (!still) child.SetLocalPosition(child.LocalMatrix.Translation + d);
-                if (!still) SetLocalPosition(LocalMatrix.Translation - d);
-                MakeAttachmentMatrix_193388(node);
-                if (!node.ExitNode) anchor = LocalMatrix; // Amedo
+                var d = new Vector4(GameMath.Ps2Mul(dx, 0.5f), GameMath.Ps2Mul(dy, 0.5f), GameMath.Ps2Mul(dz, 0.5f), 0f);
+                if (child.Place.MoveBy(d)) child.PlaceMoved();
+                if (Place.MoveBy(new Vector4(-d.X, -d.Y, -d.Z, 0f))) PlaceMoved();
+                MakeAttachmentMatrix_193388(node, false);
+                if (!node.ExitNode) anchor = Place.Matrix;
             }
             else node.Flags |= HoldSettled;
         }
-        child.GameMatrix = node.Relative is { } r ? r * anchor : anchor;
+        child.GameMatrix = GameMath.Mul_18E5A0(node.Relative ?? Matrix4x4.Identity, anchor);
         HandOnVelocity_1931D0(node);
     }
+
+    // 2026-12-18
+    private static Vector3 BoxHalfSum_193B70(Vector3 min, Vector3 max) =>
+        new(GameMath.Ps2Mul(GameMath.Ps2Add(min.X, max.X), 0.5f), GameMath.Ps2Mul(GameMath.Ps2Add(min.Y, max.Y), 0.5f),
+            GameMath.Ps2Mul(GameMath.Ps2Add(min.Z, max.Z), 0.5f));
 
     // Amedo
     private bool HoldOnSpring_196130(AgentLabAgent held, float length, float stiffness)
@@ -406,8 +467,15 @@ public sealed partial class AgentLabAgent
         node.Damping = 0f;
         node.Stiffness = stiffness;
         node.Length = length;
-        var held = Matrix4x4.CreateFromQuaternion(LocalRotation);
-        held.Translation = GamePosition;
+        var place = Place; // 2026-12-15
+        place.SyncPosition(); // 2026-12-15
+        var position = place.Position; // 2026-12-15
+        node.SpringPoint = new Vector3(position.X, position.Y, position.Z); // 2026-12-15
+        var held = GameMath.QuatToMatrix_18E620(LocalRotation); // 2026-12-15
+        held.M41 = position.X; // 2026-12-15
+        held.M42 = position.Y; // 2026-12-15
+        held.M43 = position.Z; // 2026-12-15
+        held.M44 = position.W; // 2026-12-15
         node.Relative = held;
         node.Mode = 5;
         node.Flags &= ~HoldSettled;
@@ -422,19 +490,22 @@ public sealed partial class AgentLabAgent
             body.SetMatrix_291460(held);
             return;
         }
-        if (held.Translation != GamePosition) SetLocalPosition(held.Translation);
-        var turn = held;
-        turn.Translation = Vector3.Zero;
-        var rotation = Quaternion.CreateFromRotationMatrix(turn);
-        if (rotation != LocalRotation) SetLocalRotation(rotation);
+        var place = Place; // 2026-12-18
+        place.SyncPosition(); // 2026-12-18
+        if (place.MoveTo(new Vector4(held.M41, held.M42, held.M43, held.M44))) PlaceMoved(); // 2026-12-18
+        place.SyncRotation(); // 2026-12-18
+        if (place.TurnTo(PlaceTransform.AsVector(GameMath.MatrixToQuat_186900(held)))) PlaceMoved(); // 2026-12-18
     }
 
     // Amedo
     private Attachment? Add_195E48(AgentLabAgent? child)
     {
         if (!LinkInstance_195AC8(child, false)) return null;
-        _pathAllocated = true;
-        _pathFreed_20 = false;
+        if (!_pathAllocated) // 2026-12-15
+        {
+            _pathAllocated = true;
+            _pathFreed_20 = false;
+        }
         if (_attachments.Count >= MaxAttachments) return null;
         var node = ConstructAttachment_1924F0(child);
         AddToPath_194A58(node);
@@ -466,7 +537,7 @@ public sealed partial class AgentLabAgent
             {
                 replaced._attachedTo = null;
                 replaced.AgentFlags &= ~0x40u;
-                if (replaced.Pickup is { } pickup) pickup.Launch(Vector3.Zero, -1f);
+                if (replaced.Pickup is { } pickup) pickup.Launch_109320(Vector3.Zero, -1f); // 2026-12-15
                 else replaced.LaunchPhysics_22ECB0(Vector3.Zero, -1f);
             }
         }
@@ -499,13 +570,13 @@ public sealed partial class AgentLabAgent
         _pathFreed_20 = false;
         node.SpringPoint = target.Position;
         target.Flags |= NavNode.Attached_30A71C;
-        MakeAttachmentMatrix_193388(node);
+        MakeAttachmentMatrix_193388(node, false); // 2026-12-15
         World.LastAttachment_82F8 = node;
         return true;
     }
 
     // Amedo
-    private bool UnlinkInstance_196520(AgentLabAgent child, bool update = false, bool force = false)
+    internal bool UnlinkInstance_196520(AgentLabAgent child, bool update = false, bool force = false) // 2026-12-18
     {
         int index = IndexOfLinked_195708(child);
         if (index < 0) return false;
@@ -608,7 +679,7 @@ public sealed partial class AgentLabAgent
             }
             FreeEmptyPath_195848();
         }
-        if (removeIfEmpty && _links.Count == 0) World.RemoveAttachments_197480(this);
+        if (removeIfEmpty && _links.Count == 0 && AttachmentsListed) World.RemoveAttachments_197480(this); // 2026-12-18
     }
 
     // Amedo
@@ -663,7 +734,7 @@ public sealed partial class AgentLabAgent
     // 2026-12-10
     internal Matrix4x4 ExitAnchor_293B70(int exit)
     {
-        if (Anim is not { } anim || !HasExitNode_2952A0(exit)) return UnitRows(AnchorMatrix(exit)); // Amedo
+        if (Anim is not { } anim || !ExitNodeKnown(exit)) return UnitRows(AnchorMatrix(exit)); // Amedo
         if (anim.KeptExitPoint(exit, out var kept)) return kept; // Amedo
         var place = Place;
         place.RotateAndTranslate_18AFA8();
@@ -729,11 +800,26 @@ public sealed partial class AgentLabAgent
     private bool HasOgiAnimator_19DD30 => Ogi is { } ogi && !(ogi.Joints.Count == 1 && ogi.ExitPoints.Count == 0);
 
     // Amedo
-    internal bool HasExitNode_2952A0(int exit) => exit >= 0 && HasOgiAnimator_19DD30 && GameObject is { } obj && exit < obj.ExitPointAmount;
+    internal bool HasExitNode_2952A0(int exit) => GetGameNode_192118(3) is not null && ExitNodeKnown(exit); // 2026-12-19: the animation node looked up, then its exit table (inline in the original)
+
+    // Amedo 2026-12-19: the same check without the node lookup (ours' own guards, where the original looks nothing up)
+    private bool ExitNodeKnown(int exit) => exit >= 0 && HasOgiAnimator_19DD30 && GameObject is { } obj && exit < obj.ExitPointAmount;
+
+    // 2026-12-19: GetGameNode (0x192118): the instance's node of a kind (its node list +0xD4 + 4 + 4 kind); ours: the field that
+    // stands for it
+    internal object? GetGameNode_192118(int kind) => kind switch
+    {
+        1 => ControllerType >= 0 ? this : null, // the agent node (+0x84 its agent; ours' mask bit 1)
+        3 => HasOgiAnimator_19DD30 ? Ogi : null, // the animation node
+        6 => _hasLinkList ? this : null, // the attachments node
+        22 => World.CutsceneCamera, // the follow node (its camera); Amedo: ours' one camera, the world's
+        >= 0 and < 32 => ((_controllerNode >> kind) & 1) != 0 ? this : null, // the controller node, its kind = the controller type
+        _ => null,
+    };
 
     private Matrix4x4 AnchorMatrix(int exit)
     {
-        if (exit == WholeBody || !HasExitNode_2952A0(exit)) return LocalMatrix; // Amedo
+        if (exit == WholeBody || !ExitNodeKnown(exit)) return LocalMatrix; // Amedo
         var ogi = Ogi; // Amedo 2026-09-30
         if (ogi is null || exit >= ogi.ExitPoints.Count) return LocalMatrix; // Amedo
         var e = ogi.ExitPoints[exit];
@@ -772,7 +858,7 @@ public sealed partial class AgentLabAgent
         {
             case 1: Wake_1974C8(); break;
             case 2:
-                ReleaseAttachments();
+                NodeSleep_58(); // 2026-12-18
                 Sleep_197508();
                 break;
         }
@@ -827,12 +913,34 @@ public sealed partial class AgentLabAgent
         _attachedTo = null;
     }
 
-    // Amedo
+    // 2026-12-18
     private void DetachAll_1292D0()
     {
         if (!_hasLinkList) return;
-        ReleaseAttachmentsNode_196738(false, false, false);
+        ReleaseAttachmentsNode_196738(true, true, false);
         AgentFlags &= ~0x80u;
+    }
+
+    // 2026-12-18
+    private void AttachAllLinked_129250(uint w)
+    {
+        if (!_hasLinkList) return;
+        if ((w & 1) != 0) AttachLinkedToSlot_196478((int)((w >> 1) & 0x3F), false);
+        else AttachLinked_1963E8(false);
+    }
+
+    // 2026-12-18
+    private void AttachLinked_1963E8(bool flag)
+    {
+        for (int i = 0; i < _links.Count; i++)
+            if (_links[i].Agent is { } link) AttachInstance_196220(link, flag ? 1u : 0u, null);
+    }
+
+    // 2026-12-18
+    private void AttachLinkedToSlot_196478(int slot, bool flag)
+    {
+        for (int i = 0; i < _links.Count; i++)
+            if (_links[i].Agent is { } link) HangOnExitPoint_195C78(link, slot, flag ? 1u : 0u, null, false);
     }
 
     // Amedo
@@ -849,13 +957,17 @@ public sealed partial class AgentLabAgent
         child.AgentFlags &= ~0x40u; // Amedo
         child._attachedTo = null;
         Trace($"dropped {child.Entity.Name} from {(exit == WholeBody ? "body" : $"exit {exit}")}{(message != 0xFFFF ? $", message {message}" : "")}");
-        if (child.Pickup is null && (child.AgentFlags & 0x8000) != 0) child.Touched_22FC98(0.1f, this); // Amedo 2026-10-05
-        if (mode == 1)
+        if (child.ControllerType >= 0) // 2026-12-18
         {
-            if (child.Pickup is { } pickup) pickup.Launch(Vector3.Zero, -1f);
-            else child.LaunchPhysics_22ECB0(Vector3.Zero, -1f);
+            if (child.Pickup is null && (child.AgentFlags & 0x8000) != 0) child.Touched_22FC98(0.1f, this); // Amedo 2026-10-05
+            bool crate = child.ControllerType == 13; // 2026-12-18
+            if (mode == 1 || (mode == 3 && !crate)) // 2026-12-18
+            {
+                if (child.Pickup is { } pickup) pickup.Launch_109320(Vector3.Zero, -1f); // 2026-12-15
+                else child.LaunchPhysics_22ECB0(Vector3.Zero, -1f);
+            }
+            else if (mode is 2 or 3 && crate) child.StartCrateFall(); // 2026-12-18
         }
-        else if (mode is 2 or 3) World.Unimplemented("command", 48, $"DropAttachedObject physics mode {mode} (A+0x84 vt+0x18/+0x20)");
         if (message != 0xFFFF) child.Deliver(message, this);
     }
 
@@ -872,19 +984,21 @@ public sealed partial class AgentLabAgent
         AgentFlags &= ~0x80u;
         if ((w & 0x80000000) != 0) child._busy = false;
         child.AgentFlags &= ~0x40u;
-        float g = FloatValueOf(Arg(5));
+        child._attachedTo = null; // 2026-12-18
+        if (child.ControllerType < 0) return; // 2026-12-18
+        float g = RootController().FloatValueOf(Arg(5)); // 2026-12-18
         var target = SourcePosition((int)((w >> 12) & 0xFF), (int)((w >> 20) & 0xFF), (int)((w >> 8) & 0xF), (w & 0x20000000) != 0 ? new Vector3(F(1), F(2), F(3)) : null);
         if ((w & 0x40000000) != 0) target = World.Rng.JitterVector_23C848(target, F(7), 1f, 1f, 1f); // Amedo
-        var p = child.GamePosition;
-        float dx = target.X - p.X, dz = target.Z - p.Z, dy = target.Y - p.Y;
-        float hd = MathF.Sqrt(dx * dx + dz * dz);
-        float speed = FloatValueOf(Arg(6));
-        float t = hd / speed;
+        var p = child.SyncedPlacePosition(); // 2026-12-18
+        float dx = GameMath.Ps2Sub(target.X, p.X), dz = GameMath.Ps2Sub(target.Z, p.Z), dy = GameMath.Ps2Sub(target.Y, p.Y); // 2026-12-18
+        float hd = GameMath.Ps2Sqrt(GameMath.Ps2Add(GameMath.Ps2Mul(dx, dx), GameMath.Ps2Mul(dz, dz))); // 2026-12-18
+        float speed = RootController().FloatValueOf(Arg(6)); // 2026-12-18
+        float t = GameMath.Ps2Div(hd, speed); // 2026-12-18
         float gravity = 0f <= g ? g : 30f;
-        float k = speed / hd;
-        var v = new Vector3(dx * k, (dy + gravity * (t * 0.5f) * t) / t, dz * k);
+        float k = GameMath.Ps2Div(speed, hd); // 2026-12-18
+        var v = new Vector3(GameMath.Ps2Mul(dx, k), GameMath.Ps2Div(GameMath.Ps2Add(dy, GameMath.Ps2Mul(GameMath.Ps2Mul(gravity, GameMath.Ps2Mul(t, 0.5f)), t)), t), GameMath.Ps2Mul(dz, k)); // 2026-12-18
         Trace($"throw {child.Entity.Name} to {target} v {v}");
-        if (child.Pickup is { } pickup) pickup.Launch(v, g);
+        if (child.Pickup is { } pickup) pickup.Launch_109320(v, g); // 2026-12-15
         else child.LaunchPhysics_22ECB0(v, g);
     }
 
@@ -913,17 +1027,18 @@ public sealed partial class AgentLabAgent
         if (exit != WholeBody) DetachExitPoint_1965F8(exit);
         else DetachUnslotted_196670();
         Trace($"destroyed spawned attachment {child.Entity.Name}");
-        child.DestroySelf();
+        child.Sleep_197508(); // 2026-12-18
+        child.NodeSleep_58(); // 2026-12-18
     }
 
-    // Amedo 2026-10-01
+    // 2026-12-18
     private void DestroySpawnedLinks_196BB8(bool destroy)
     {
         int i = 0;
         while (i < _links.Count)
         {
             var link = _links[i].Agent;
-            if (link is null || link._spawnedBy is null) // Amedo 2026-11-14
+            if (link is null || link.InstanceId_154 == -1)
             {
                 i++;
                 continue;
@@ -935,8 +1050,9 @@ public sealed partial class AgentLabAgent
                 continue;
             }
             Trace($"destroyed spawned link {link.Entity.Name}");
-            link.DestroySelf();
-            if (i < _links.Count && ReferenceEquals(_links[i].Agent, link)) i++;
+            link.NodeSleep_58();
+            link.Sleep_197508();
+            if (i < _links.Count && ReferenceEquals(_links[i].Agent, link)) i++; // Amedo 2026-12-18
         }
     }
 
@@ -955,7 +1071,7 @@ public sealed partial class AgentLabAgent
     {
         var (min, max) = TreeBox;
         var hits = World.QueryBox_1ECFC0(min, max, 0x100, 1, 0, true, null, 0x20);
-        if (hits.Count > 0) hits[0].DestroySelf();
+        if (hits.Count > 0) hits[0].Sleep_197508(); // 2026-12-18
     }
 
     // 2026-12-04
@@ -994,7 +1110,11 @@ public sealed partial class AgentLabAgent
 
         AgentLabAgent? owner = this, child;
         int sel = (int)((w >> 17) & 0xF);
-        if (sel != 0xF) child = LinkAt(sel);
+        if (sel != 0xF)
+        {
+            if (GetGameNode_192118(6) is null) return; // 2026-12-19: my attachments node (0x24C77C)
+            child = LinkAt(sel);
+        }
         else
         {
             switch (w & 7)
@@ -1008,8 +1128,10 @@ public sealed partial class AgentLabAgent
                 default: return;
             }
         }
-        if (owner is null || child is null || (child.AgentFlags & 0x40) != 0) return; // Amedo
-        child.StopPhysicsToAttach_24C948();
+        if (owner is null || child is null) return; // Amedo
+        if (owner.GetGameNode_192118(1) is null || child.GetGameNode_192118(1) is null) return; // 2026-12-19: their agent nodes (0x24C8F0, 0x24C904)
+        if ((child.AgentFlags & 0x40) != 0) return; // Amedo
+        if (child.TakesPackets) child.StopPhysicsToAttach_24C948(); // 2026-12-18
 
         Matrix4x4? matrix = null;
         if ((w & 0x18000) != 0)
@@ -1030,6 +1152,7 @@ public sealed partial class AgentLabAgent
         child.AgentFlags |= 0x40;
         uint mode = (w >> 11) & 0xF;
         if (mode == 0) return;
+        if (owner.GetGameNode_192118(6) is null) return; // 2026-12-19: its attachments node (0x24CB34)
         if (mode == 2 && World.LastAttachment_82F8 is Attachment last) last.Kind = KindInstance;
         SetLastAttachmentMode_196D30((int)mode);
     }

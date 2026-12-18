@@ -48,7 +48,7 @@ public sealed partial class AgentLabAgent
 
     internal bool SnapInstanceToGround_13D428()
     {
-        var pos = GamePosition;
+        var pos = SyncedPlacePosition(); // 2026-12-18
         var start = new Vector3(pos.X, GameMath.Ps2Add(pos.Y, 1f), pos.Z); // 2026-12-14
         var ray = new Vector3(0f, -7f, 0f);
         if (!LineOfSight_141320(start, ref ray, 0x40, null, 0x15B010)) return false; // 2026-12-07

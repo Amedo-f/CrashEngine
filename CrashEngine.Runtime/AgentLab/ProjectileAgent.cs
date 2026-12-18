@@ -186,7 +186,7 @@ public sealed class ProjectileAgent
         uint mask = (s.Flags & CharacterGun) != 0 ? 0x27A000u : 0x27B000u;
         var pos = new Vector3(start.X, start.Y, start.Z);
         bool hit = Sweep_280958(pos, ref move, mask, out var other);
-        _owner.MoveBy_197048(move);
+        _owner.MoveBy(move);
         if (!hit) return;
         if (other is null)
         {
@@ -249,7 +249,7 @@ public sealed class ProjectileAgent
         var axes = new Matrix4x4(side.X, side.Y, side.Z, 0f, up.X, up.Y, up.Z, 0f, dir.X, dir.Y, dir.Z, 0f, 0f, 0f, 0f, 1f);
         _owner.SetLocalRotation(GameMath.MatrixToQuat_186900(axes));
         float distance = GameMath.Ps2Mul(_speed, GameMath.Ps2Mul(frameTicks, perUnit));
-        _owner.MoveBy_197048(new Vector3(GameMath.Ps2Mul(dir.X, distance), GameMath.Ps2Mul(dir.Y, distance), GameMath.Ps2Mul(dir.Z, distance)));
+        _owner.MoveBy(new Vector3(GameMath.Ps2Mul(dir.X, distance), GameMath.Ps2Mul(dir.Y, distance), GameMath.Ps2Mul(dir.Z, distance)));
         _c0 &= ~HasTarget;
         _owner.TraceText($"projectile deflected by {other.Entity.Name} -> velocity {_velocity}");
     }
@@ -326,6 +326,8 @@ public sealed class ProjectileAgent
         place.RotateAndTranslate_18AFA8();
         var m = place.Matrix;
         float fx = m.M31, fy = m.M32, fz = m.M33;
+        place.RotateAndTranslate_18AFA8(); // 2026-12-18: the original rebuilds the place again before it reads the up row (0x22CA74)
+        m = place.Matrix; // 2026-12-18
         float ux = m.M21, uy = m.M22, uz = m.M23;
         float wx = fx, wy = fy, wz = fz;
         fx = GameMath.Ps2Add(fx, GameMath.Ps2Mul(GameMath.Ps2Sub(tx, fx), share));

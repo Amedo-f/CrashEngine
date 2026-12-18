@@ -56,7 +56,7 @@ public sealed partial class AgentLabAgent
     {
         var own = Instance.Source.ParamList1;
         int count = own?.Count ?? 0;
-        if (index < count) return index < HolderTaggedCount_13E630() ? (int)own![index] : GameMath.FromValue_11BFA0(GameMath.Ps2Mul((int)own![index], GameMath.UnitToRad), 0); // 2026-12-06
+        if (index < count) return index < HolderTaggedCount_13E630() ? (int)own![index] : GameMath.FromValue_11BFA0(BitConverter.UInt32BitsToSingle(own![index]), 0); // 2026-12-18
         var defaults = GameObject?.InstFlags;
         int k = index - count;
         return GameMath.FromValue_11BFA0(defaults is not null && k < defaults.Count ? BitConverter.UInt32BitsToSingle(defaults[k]) : 0f, 0);
@@ -69,5 +69,34 @@ public sealed partial class AgentLabAgent
         Twinsanity.TwinsanityInterchange.Interfaces.Items.RM.Code.ITwinObject.ObjectType.Creature => 1,
         Twinsanity.TwinsanityInterchange.Interfaces.Items.RM.Code.ITwinObject.ObjectType.Grabbable => 1,
         _ => 0,
+    };
+
+    // 2026-12-19: the holder class's float count (its vtable +0x54; InitHolderType 0..7: 0x38, 1, 3, 6, 1, 4, 1, 0x12)
+    private int HolderFloatCount_13E638() => GameObject?.Type switch
+    {
+        Twinsanity.TwinsanityInterchange.Interfaces.Items.RM.Code.ITwinObject.ObjectType.Character => 0x38,
+        Twinsanity.TwinsanityInterchange.Interfaces.Items.RM.Code.ITwinObject.ObjectType.Crate => 3,
+        Twinsanity.TwinsanityInterchange.Interfaces.Items.RM.Code.ITwinObject.ObjectType.Creature => 6,
+        Twinsanity.TwinsanityInterchange.Interfaces.Items.RM.Code.ITwinObject.ObjectType.Grabbable => 4,
+        Twinsanity.TwinsanityInterchange.Interfaces.Items.RM.Code.ITwinObject.ObjectType.Graple => 0x12,
+        _ => 1,
+    };
+
+    // 2026-12-19: the holder class's int count (its vtable +0x5C; InitHolderType 0..7: 3, 2, 2, 3, 2, 2, 3, 2)
+    private int HolderIntCount_13E640() => GameObject?.Type switch
+    {
+        Twinsanity.TwinsanityInterchange.Interfaces.Items.RM.Code.ITwinObject.ObjectType.Character => 3,
+        Twinsanity.TwinsanityInterchange.Interfaces.Items.RM.Code.ITwinObject.ObjectType.Creature => 3,
+        Twinsanity.TwinsanityInterchange.Interfaces.Items.RM.Code.ITwinObject.ObjectType.PayGate => 3,
+        _ => 2,
+    };
+
+    // 2026-12-19: the holder class's id (its vtable +0x64; 0x13 for types 0, 2, 3, else 0x12)
+    private int HolderClassId_13E648() => GameObject?.Type switch
+    {
+        Twinsanity.TwinsanityInterchange.Interfaces.Items.RM.Code.ITwinObject.ObjectType.Character => 0x13,
+        Twinsanity.TwinsanityInterchange.Interfaces.Items.RM.Code.ITwinObject.ObjectType.Crate => 0x13,
+        Twinsanity.TwinsanityInterchange.Interfaces.Items.RM.Code.ITwinObject.ObjectType.Creature => 0x13,
+        _ => 0x12,
     };
 }

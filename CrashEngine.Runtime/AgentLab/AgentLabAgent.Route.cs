@@ -7,11 +7,30 @@ namespace CrashEngine.Runtime.AgentLab;
 public sealed partial class AgentLabAgent
 {
     private NavRoute? _route; // Amedo
+    // 2026-12-18: the node's waypoints (+0x124): GetInstanceNodeFromObject 0x12DCF0 gives them to characters, creatures, generic objects and grabbables (ObjectNode::Initialise 0x22EB88)
+    private bool HasWaypoints_124 => GameObject?.Type is Twinsanity.TwinsanityInterchange.Interfaces.Items.RM.Code.ITwinObject.ObjectType.Character
+        or Twinsanity.TwinsanityInterchange.Interfaces.Items.RM.Code.ITwinObject.ObjectType.Creature
+        or Twinsanity.TwinsanityInterchange.Interfaces.Items.RM.Code.ITwinObject.ObjectType.GenericObject
+        or Twinsanity.TwinsanityInterchange.Interfaces.Items.RM.Code.ITwinObject.ObjectType.Grabbable;
     private NavPath? _routePath; // Amedo
     private int _routeIndex = 0xFF;
     private float _logicalRadius = 2f; // 2026-12-02
 
     private NavNode? RouteNode(int index) => _route is { } r && index >= 0 && index < r.Count ? World.PathFinder.PositionAt_253588(r, index) : null; // Amedo
+
+    // 2026-12-17
+    private NavNode? RoutePoint_253588(int index) => _route is { } r ? World.PathFinder.PositionAt_253588(r, index) : null;
+
+    // 2026-12-17
+    private int RouteStep(bool previous)
+    {
+        if (!previous) return _routeIndex;
+        int index = (_routeIndex - 1) & 0xFF;
+        return index == 0xFF ? 0 : index;
+    }
+
+    // 2026-12-17
+    private bool RoutePointFlag(bool previous, ushort mask) => RoutePoint_253588(RouteStep(previous)) is { } point && (point.Flags & mask) != 0;
 
     private NavNode? EdgeEndNode() => RouteNode(_routeIndex - 1 >= 0 ? _routeIndex - 1 : 0);
 
@@ -96,11 +115,13 @@ public sealed partial class AgentLabAgent
         ReleaseRoute_20EFC8(); // Amedo
         _endReached = false;
 
-        var start = GamePosition;
+        var start = SyncedPlacePosition(); // 2026-12-18
         if ((flags & 0x100000000) != 0)
         {
-            var m = LocalMatrix;
-            start += new Vector3(m.M31, m.M32, m.M33) * FloatValueOf(Arg(11));
+            float ahead = RootController().FloatValueOf(Arg(11)); // 2026-12-18
+            Place.RotateAndTranslate_18AFA8(); // 2026-12-18
+            var m = Place.Matrix; // 2026-12-18
+            start = GameMath.Ps2Add(start, GameMath.Ps2Mul(new Vector3(m.M31, m.M32, m.M33), ahead)); // 2026-12-18
         }
         var offset = new Vector3(F(1), F(2), F(3));
         var dest = SourcePosition((int)(flags & 0xFF), (int)((flags >> 8) & 0xFF), (int)((flags >> 28) & 0xF),
@@ -112,8 +133,8 @@ public sealed partial class AgentLabAgent
         var from = (fromNeed | fromSkip) != 0 ? nav.Nearest_23BC80(start, out _, fromNeed, fromSkip) : nav.NearestIndex_23BBB8(start, out _); // 2026-12-14
         var to = (toNeed | toSkip) != 0 ? nav.Nearest_23BC80(dest, out _, toNeed, toSkip) : nav.NearestIndex_23BBB8(dest, out _); // 2026-12-14
         if (from is null || to is null) return;
-        if (F(15) > 0f && MathF.Sqrt(GameMath.DistanceSq(from.Position, start)) - from.Radius > F(15)) return; // Amedo
-        if (F(16) > 0f && MathF.Sqrt(GameMath.DistanceSq(to.Position, dest)) - to.Radius > F(16)) return;
+        if (F(15) > 0f && GameMath.Ps2Sub(GameMath.Ps2Sqrt(GameMath.Ps2DistanceSq(from.Position, start)), from.Radius) > F(15)) return; // 2026-12-18
+        if (F(16) > 0f && GameMath.Ps2Sub(GameMath.Ps2Sqrt(GameMath.Ps2DistanceSq(to.Position, dest)), to.Radius) > F(16)) return; // 2026-12-18
 
         var req = new NavRequest // Amedo
         {
@@ -138,14 +159,14 @@ public sealed partial class AgentLabAgent
             if ((flags & 0x400000000) == 0) req.Flags |= 0x400000;
             if ((flags & 0x100000) == 0) req.Flags |= 0x100000;
             if ((flags & 0x1000000) != 0) req.Flags |= 8;
-            if ((flags & 0x800000) != 0) { req.Flags |= 0x10; req.Value14 = FloatValueOf(Arg(8)); }
+            if ((flags & 0x800000) != 0) { req.Flags |= 0x10; req.Value14 = RootController().FloatValueOf(Arg(8)); } // 2026-12-18
             if ((flags & 0x8000000) != 0) req.Flags |= 0x20;
         }
         var pf = World.PathFinder;
         pf.Start_1200 = start;
         pf.Dest_1210 = dest;
-        pf.Mid_1220 = new Vector3((dest.X + start.X) * 0.5f, (dest.Y + start.Y) * 0.5f, (dest.Z + start.Z) * 0.5f);
-        pf.Radius2_1230 = GameMath.DistanceSq(start, pf.Mid_1220);
+        pf.Mid_1220 = GameMath.Ps2Mul(GameMath.Ps2Add(dest, start), 0.5f); // 2026-12-18
+        pf.Radius2_1230 = GameMath.Ps2DistanceSq(start, pf.Mid_1220); // 2026-12-18
         if ((flags & 0x800000) != 0) pf.SetNearFocusWeight_251CA8(req.Value14);
         if (pf.Search_242868(req) is not { } route) return;
         SetRoute_20EB48(route);
@@ -155,11 +176,13 @@ public sealed partial class AgentLabAgent
     private bool InsideNode(NavNode? node)
     {
         if (node is null) return false;
-        var (min, max) = WorldBox(); // Amedo
-        var p = new Vector3((max.X - min.X) * 0.5f + min.X, (max.Y - min.Y) * 0.5f + min.Y, (max.Z - min.Z) * 0.5f + min.Z);
-        if (node.Position.Y + 3.7f < p.Y || p.Y < node.Position.Y - 0.8f) return false;
-        float dx = p.X - node.Position.X, dz = p.Z - node.Position.Z;
-        return dx * dx + dz * dz < node.Radius * node.Radius;
+        var (min, max) = TreeBox; // 2026-12-15
+        float Mid(float lo, float hi) => GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(hi, lo), 0.5f), lo); // 2026-12-17
+        float px = Mid(min.X, max.X), py = Mid(min.Y, max.Y), pz = Mid(min.Z, max.Z);
+        var at = node.Position;
+        if (GameMath.Ps2Add(at.Y, 3.7f) < py || py < GameMath.Ps2Sub(at.Y, 0.8f)) return false;
+        float dx = GameMath.Ps2Sub(px, at.X), dz = GameMath.Ps2Sub(pz, at.Z);
+        return GameMath.Ps2Add(GameMath.Ps2Mul(dx, dx), GameMath.Ps2Mul(dz, dz)) < GameMath.Ps2Mul(node.Radius, node.Radius);
     }
 
     // 2026-12-03
@@ -177,7 +200,9 @@ public sealed partial class AgentLabAgent
         if ((current ? RouteNode(_routeIndex) : EdgeEndNode()) is not { } step) return false;
         var point = step.Position;
         float room = GameMath.Ps2Sub(step.Radius, _logicalRadius);
-        var here = GamePosition;
+        var place = Place; // 2026-12-18
+        place.SyncPosition(); // 2026-12-18
+        var here = new Vector3(place.Position.X, place.Position.Y, place.Position.Z); // 2026-12-18
         bool moved = false;
         if (corner != 0f && RouteNode(current ? (_routeIndex >= 1 ? _routeIndex - 1 : -1) : (_routeIndex >= 2 ? _routeIndex - 2 : -1)) is { } back)
         {
@@ -223,5 +248,29 @@ public sealed partial class AgentLabAgent
         if (Place.MovePlaceLocally_19A430(new Vector4(0f, 0f, step, 1f)) == 0) return; // 2026-12-07
         ShowPlace(); // Amedo 2026-12-07
         MarkMoved_197048(); // 2026-12-07
+    }
+
+    // 2026-12-18
+    private void NowStrafe_2224D0(uint valueWord, bool left)
+    {
+        float value = RootController().FloatValueOf(valueWord);
+        float step = GameMath.Ps2Mul(left ? -value : value, World.FrameSeconds_309D04);
+        if (Place.MovePlaceLocally_19A430(new Vector4(step, 0f, 0f, 1f)) == 0) return;
+        ShowPlace(); // Amedo
+        MarkMoved_197048();
+    }
+
+    // 2026-12-18
+    private void NowTurn_2156F8(uint angleWord, bool left)
+    {
+        float frame = World.FrameSeconds_309D04;
+        int angle = GameMath.Trunc(GameMath.Ps2Mul(GameMath.CvtSW(RootController().AngleValue_209320(angleWord)), left ? -frame : frame));
+        if (angle == 0) return;
+        var place = Place;
+        place.SyncRotation();
+        place.MarkTurned();
+        place.Rotation = PlaceTransform.AsVector(GameMath.Mul_18D558(GameMath.RotationY_18D620(angle), PlaceTransform.AsQuaternion(place.Rotation)));
+        ShowPlace(); // Amedo
+        MarkMoved_197048();
     }
 }

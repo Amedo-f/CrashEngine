@@ -52,6 +52,10 @@ public sealed partial class AgentLabAgent
         }
     }
 
+    // 2026-12-15
+    internal AgentLabAgent? NodeFocus_1098B8(AgentLabAgent self) =>
+        Pickup is { } pickup ? pickup.NodeFocus_1098B8(self) : !_hasFocusObject || _focusObject is null ? self : FocusObject;
+
     // Amedo 2026-12-11
     internal void SetEventFocus(AgentLabAgent? originator)
     {
@@ -109,7 +113,7 @@ public sealed partial class AgentLabAgent
     {
         if (World.Player is not { } player) return;
         if (!TakesPackets) return;
-        Store(player.GamePosition);
+        Store(player.SyncedPlacePosition()); // 2026-12-18
     }
 
     // 2026-12-09
@@ -125,14 +129,17 @@ public sealed partial class AgentLabAgent
     private void FocusBesidePlayer_213970(float distance)
     {
         if (World.Player is not { } player) return;
-        var me = GamePosition;
-        var p = player.GamePosition;
-        var pm = player.GameMatrix;
-        var n = new Vector3(me.X - p.X, 0f, me.Z - p.Z);
-        n *= GameMath.InverseLength(n);
-        float side = pm.M11 * n.X + pm.M12 * n.Y + pm.M13 * n.Z;
-        var c = new Vector3(n.Z, 0f, -n.X) * (side < 0f ? -distance : distance);
-        FocusAt(c + me);
+        var me = SyncedPlacePosition(); // 2026-12-18
+        var p = player.SyncedPlacePosition(); // 2026-12-18
+        var playerPlace = player.Place; // 2026-12-18
+        playerPlace.RotateAndTranslate_18AFA8(); // 2026-12-18
+        var pm = playerPlace.Matrix; // 2026-12-18
+        var n = new Vector3(GameMath.Ps2Sub(me.X, p.X), 0f, GameMath.Ps2Sub(me.Z, p.Z)); // 2026-12-18
+        n = GameMath.Ps2Mul(n, GameMath.InverseLength(n)); // 2026-12-18
+        float side = GameMath.Ps2Dot(new Vector3(pm.M11, pm.M12, pm.M13), n); // 2026-12-18
+        var c = new Vector3(GameMath.Ps2Sub(GameMath.Ps2Mul(1f, n.Z), GameMath.Ps2Mul(0f, n.Y)), GameMath.Ps2Sub(GameMath.Ps2Mul(0f, n.X), GameMath.Ps2Mul(0f, n.Z)), GameMath.Ps2Sub(GameMath.Ps2Mul(0f, n.Y), GameMath.Ps2Mul(1f, n.X))); // 2026-12-18
+        c = GameMath.Ps2Mul(c, side < 0f ? -distance : distance); // 2026-12-18
+        FocusAt(GameMath.Ps2Add(c, me)); // 2026-12-18
     }
 
     private void Store(Vector3 position)
@@ -190,6 +197,26 @@ public sealed partial class AgentLabAgent
         float z = GameMath.Ps2Sub(theirs.Position.Z, mine.Position.Z);
         float k = GameMath.InvLength_11C030(2.4999998e-09f, x, y, z);
         return GameMath.Along_185A40(new Vector3(GameMath.Ps2Mul(x, k), GameMath.Ps2Mul(y, k), GameMath.Ps2Mul(z, k)));
+    }
+
+    // 2026-12-18
+    private void FaceTowardsCamera_10FC18()
+    {
+        if (World.CameraObjectMatrix?.Invoke() is not { } cam) return;
+        var mine = PlaceMatrix_18AFA8();
+        float dx = GameMath.Ps2Sub(cam.M41, mine.M41), dz = GameMath.Ps2Sub(cam.M43, mine.M43);
+        if (MathF.Abs(dx) <= 5e-05f && MathF.Abs(dz) <= 5e-05f) return;
+        float k = GameMath.InvLength_11C030(2.4999998e-09f, dx, 0f, dz);
+        dx = GameMath.Ps2Mul(dx, k);
+        float dy = GameMath.Ps2Mul(0f, k);
+        dz = GameMath.Ps2Mul(dz, k);
+        const float ux = 0f, uy = 1f, uz = 0f;
+        var facing = new Matrix4x4(
+            GameMath.Ps2Sub(GameMath.Ps2Mul(dy, uz), GameMath.Ps2Mul(dz, uy)), GameMath.Ps2Sub(GameMath.Ps2Mul(dz, ux), GameMath.Ps2Mul(dx, uz)), GameMath.Ps2Sub(GameMath.Ps2Mul(dx, uy), GameMath.Ps2Mul(dy, ux)), 0f,
+            ux, uy, uz, 0f,
+            dx, dy, dz, 0f,
+            mine.M41, mine.M42, mine.M43, 1f);
+        if (Place.SetPlaceMatrix_18AF40(facing) != 0) PlaceMoved();
     }
 
     private static AgentLabAgent? Alive(ref AgentLabAgent? slot)
@@ -289,13 +316,12 @@ public sealed partial class AgentLabAgent
                 lo = 0;
                 World.KeyRangeFromZero_219890.Add(cmd); // 2026-12-04
             }
-            var here = GamePosition;
+            var here = SyncedPlacePosition(); // 2026-12-18
             float best = 1e8f;
             pick = 0;
             for (int i = lo; i < count && i < hi; i++)
             {
-                var kd = here - owner._keys[i]; // Amedo
-                float d = kd.X * kd.X + kd.Y * kd.Y + kd.Z * kd.Z;
+                float d = GameMath.Ps2DistanceSq(here, owner._keys[i]); // 2026-12-18
                 if (d < best) { best = d; pick = i; }
             }
         }
@@ -338,17 +364,20 @@ public sealed partial class AgentLabAgent
                     break;
                 case RefFocusPosition: if (FocusPosition is { } fp) { pos = fp; found = true; } break;
                 case RefNextKey:
-                    NextKey();
-                    if (Key(_keyCurrent) is { } nk) { pos = nk; found = true; }
+                {
+                    var keys = _controller ?? this; // 2026-12-18
+                    keys.NextKey(); // 2026-12-18
+                    if (keys.Key(keys._keyCurrent) is { } nk) { pos = nk; found = true; } // 2026-12-18
                     break;
-                case RefCurrentKey: if (Key(_keyCurrent) is { } ck) { pos = ck; found = true; } break;
+                }
+                case RefCurrentKey: if ((_controller ?? this).Key((_controller ?? this)._keyCurrent) is { } ck) { pos = ck; found = true; } break; // 2026-12-18
                 default: if (key < 0xF2 && (_controller ?? this).Key(key) is { } k) { pos = k; found = true; } break; // Amedo 2026-09-28
             }
         }
 
         if (target is not null)
         {
-            pos   = target.GamePosition;
+            pos   = target.SyncedPlacePosition(); // 2026-12-18
             found = true;
         }
 
@@ -356,57 +385,95 @@ public sealed partial class AgentLabAgent
             switch (space)
             {
                 case 1: pos = _initMatrix.Translation; break;
-                case 2: pos = GamePosition; break;
-                case 7: if (_storedSpace is { } ss) pos = ss.Translation; break; // Amedo 2026-09-27
+                case 2: pos = SyncedPlacePosition(); break; // 2026-12-18
+                case 7: if (_storedPlace_F0 is { } ss) pos = SyncedPosition(ss); break; // 2026-12-18
                 case 4: // Amedo
                     _slotAC ??= target;
-                    if (Alive(ref _slotAC) is { } tracked) pos = tracked.GamePosition;
+                    if (Alive(ref _slotAC) is { } tracked) pos = tracked.SyncedPlacePosition(); // 2026-12-18
                     break;
-                case 5: if (_physics?.RideObject_80 is { } ride) pos = SupportMatrix(ride).Translation; break; // Amedo
+                case 5: if (_physics?.RideObject_80 is { } ride && PlaceOf(ride) is { } ridePlace) pos = SyncedPosition(ridePlace); break; // 2026-12-18
             }
 
         if (offset is { } o)
             switch (space)
             {
-                case 0: pos += o; break;
-                case 1: pos += Vector3.TransformNormal(o, _initMatrix); break;
-                case 2: pos += Vector3.TransformNormal(o, LocalMatrix); break;
-                case 3: if (target is not null) pos += Vector3.TransformNormal(o, target.LocalMatrix); break;
-                case 7: if (_storedSpace is { } so) pos += Vector3.TransformNormal(o, so); break;
+                case 0: pos = GameMath.Ps2Add(pos, o); break; // 2026-12-18
+                case 1: pos = GameMath.Ps2Add(pos, GameMath.Rotate3(_initMatrix, o)); break; // 2026-12-18
+                case 2: pos = GameMath.Ps2Add(pos, PlaceTurned(Place, o)); break; // 2026-12-18
+                case 3: if (target is not null) pos = GameMath.Ps2Add(pos, PlaceTurned(target.Place, o)); break; // 2026-12-18
+                case 7: if (_storedPlace_F0 is { } so) pos = GameMath.Ps2Add(pos, PlaceTurned(so, o)); break; // 2026-12-18
                 case 4: // Amedo
                     _slotAC ??= target;
-                    if (Alive(ref _slotAC) is { } facing) pos += Vector3.TransformNormal(o, MatrixFacingFrom_22DB40(facing)); // 2026-12-13
+                    if (Alive(ref _slotAC) is { } facing) pos = GameMath.Ps2Add(pos, GameMath.Rotate3(MatrixFacingFrom_22DB40(facing), o)); // 2026-12-18
                     break;
-                case 5: if (_physics?.RideObject_80 is { } rideOn) pos += Vector3.TransformNormal(o, SupportMatrix(rideOn)); break; // Amedo
+                case 5: if (_physics?.RideObject_80 is { } rideOn && PlaceOf(rideOn) is { } rideOnPlace) pos = GameMath.Ps2Add(pos, PlaceTurned(rideOnPlace, o)); break; // 2026-12-18
             }
         return pos;
     }
 
-    private Matrix4x4? _storedSpace; // Amedo 2026-09-27
+    // 2026-12-18
+    private static Vector3 PlaceTurned(PlaceTransform place, Vector3 offset)
+    {
+        place.RotateAndTranslate_18AFA8();
+        return GameMath.Rotate3(place.Matrix, offset);
+    }
+
+    // 2026-12-18
+    private static PlaceTransform? PlaceOf(object instance) => instance switch
+    {
+        AgentLabAgent a => a.Place,
+        DynamicSceneryInstance d => d.Place,
+        _ => null,
+    };
+
+    private PlaceTransform? _storedPlace_F0; // 2026-12-15
     private AgentLabAgent? _slotAC; // Amedo
-    private Quaternion _storedSpaceQuat = Quaternion.Identity; // Amedo
+    private Quaternion _storedSpaceQuat => _storedPlace_F0 is { } place ? PlaceTransform.AsQuaternion(place.Rotation) : Quaternion.Identity; // 2026-12-15
+
+    // 2026-12-15
+    private Matrix4x4? _storedSpace
+    {
+        get
+        {
+            if (_storedPlace_F0 is not { } place) return null;
+            var m = place.Matrix;
+            m.M41 = place.Position.X;
+            m.M42 = place.Position.Y;
+            m.M43 = place.Position.Z;
+            m.M44 = place.Position.W;
+            return m;
+        }
+    }
 
     private void StoreSpace(uint w)
     {
         int participant = (int)(w & 0xFF), key = (int)((w >> 8) & 0xFF);
-        var from = key == SourceNone ? participant == SourceNone ? this : Participant(participant)
-                 : key == RefFocusObject ? FocusObject : null;
-        if (from is not null) StorePlace_23D168(from); // Amedo
+        var from = key == SourceNone ? participant == key ? this : Participant(participant)
+                 : key == RefFocusObject ? FocusObject : null; // 2026-12-18
+        if (from is null) return; // Amedo
+        from.Place.RotateAndTranslate_18AFA8(); // 2026-12-18
+        StorePlace_23D168(from);
     }
 
-    // Amedo
+    // 2026-12-15
     private void StorePlace_23D168(AgentLabAgent from)
     {
-        _storedSpace = from.LocalMatrix;
-        _storedSpaceQuat = from.LocalRotation;
+        var place = from.Place;
+        _storedPlace_F0 ??= new PlaceTransform();
+        _storedPlace_F0.Matrix = place.Matrix;
+        _storedPlace_F0.Position = place.Position;
+        _storedPlace_F0.Rotation = place.Rotation;
+        _storedPlace_F0.Bits = place.Bits;
     }
 
     // Amedo
-    internal bool JointPosition_22DA00(int exit, out Vector3 position)
+    internal bool JointPosition_22DA00(int exit, out Vector3 position, Vector3? offset = null) // 2026-12-18: a3 the offset (0x22DA8C)
     {
         position = default;
         if (exit >= 0x3F || !HasExitNode_2952A0(exit)) return false; // Amedo
-        position = ExitAnchor_293B70(exit).Translation;
+        var m = ExitAnchor_293B70(exit); // 2026-12-18
+        position = m.Translation; // 2026-12-18
+        if (offset is { } o) position = GameMath.Ps2Add(position, GameMath.Rotate3(m, o)); // 2026-12-18
         return true;
     }
 
@@ -439,16 +506,16 @@ public sealed partial class AgentLabAgent
         {
             if (F(11) != 0f)
             {
-                if (_sensors110 is not null) pos = GamePosition + _sensorDir170 * F(11); // Amedo 2026-10-05
+                if (_sensors110 is not null) pos = GameMath.Ps2Add(GameMath.Ps2Mul(_sensorDir170, F(11)), SyncedPlacePosition()); // 2026-12-18
             }
             else if (F(12) != 0f)
             {
-                pos = GamePosition;
+                pos = SyncedPlacePosition(); // 2026-12-18
                 if (World.Player is { } player)
                 {
-                    var away = pos - player.GamePosition;
-                    float lenSq = away.X * away.X + away.Y * away.Y + away.Z * away.Z; // Amedo
-                    if (lenSq > 2.4999998e-09f) pos += away * (F(12) / MathF.Sqrt(lenSq));
+                    var away = GameMath.Ps2Sub(pos, player.SyncedPlacePosition()); // 2026-12-18
+                    float k = GameMath.InvLength_11C030(2.4999998e-09f, away.X, away.Y, away.Z); // 2026-12-18
+                    pos = GameMath.Ps2Add(pos, GameMath.Ps2Mul(GameMath.Ps2Mul(away, k), F(12))); // 2026-12-18
                 }
             }
             else if ((Arg(16) & 0xFF) == SourceNone)
@@ -465,22 +532,22 @@ public sealed partial class AgentLabAgent
         if ((flags & 0x1C000000) != 0)
         {
             bool initial = (flags & 0x20000000) != 0;
-            var frame = initial ? _initMatrix : LocalMatrix;
-            var origin = frame.Translation;
-            var delta = pos - origin;
+            var frame = initial ? _initMatrix : PlaceMatrix_18AFA8(); // 2026-12-18
+            var origin = initial ? frame.Translation : SyncedPlacePosition(); // 2026-12-18
+            var delta = GameMath.Ps2Sub(pos, origin); // 2026-12-18
             pos = origin;
-            if ((flags & 0x04000000) != 0) { var ax = new Vector3(frame.M11, frame.M12, frame.M13); pos += ax * Dot3(delta, ax); } // Amedo
-            if ((flags & 0x08000000) != 0) { var ay = new Vector3(frame.M21, frame.M22, frame.M23); pos += ay * Dot3(delta, ay); }
-            if ((flags & 0x10000000) != 0) { var az = new Vector3(frame.M31, frame.M32, frame.M33); pos += az * Dot3(delta, az); }
-            if ((flags & 0xA0000000) == 0xA0000000) pos = GamePosition + (pos - origin);
+            if ((flags & 0x04000000) != 0) { var ax = new Vector3(frame.M11, frame.M12, frame.M13); pos = GameMath.Ps2Add(pos, GameMath.Ps2Mul(ax, GameMath.Ps2Dot(delta, ax))); } // 2026-12-18
+            if ((flags & 0x08000000) != 0) { var ay = new Vector3(frame.M21, frame.M22, frame.M23); pos = GameMath.Ps2Add(pos, GameMath.Ps2Mul(ay, GameMath.Ps2Dot(delta, ay))); } // 2026-12-18
+            if ((flags & 0x10000000) != 0) { var az = new Vector3(frame.M31, frame.M32, frame.M33); pos = GameMath.Ps2Add(pos, GameMath.Ps2Mul(az, GameMath.Ps2Dot(delta, az))); } // 2026-12-18
+            if ((flags & 0xA0000000) == 0xA0000000) pos = GameMath.Ps2Add(SyncedPlacePosition(), GameMath.Ps2Sub(pos, origin)); // 2026-12-18
         }
 
         if ((flags & 0x200000000) != 0)
         {
-            var m = LocalMatrix;
-            var here = m.Translation;
-            var gap = pos - here; // Amedo
-            pos = here + new Vector3(m.M31, m.M32, m.M33) * MathF.Sqrt(gap.X * gap.X + gap.Y * gap.Y + gap.Z * gap.Z);
+            var here = SyncedPlacePosition(); // 2026-12-18
+            var m = PlaceMatrix_18AFA8(); // 2026-12-18
+            float reach = GameMath.Ps2Sqrt(GameMath.Ps2DistanceSq(pos, here)); // 2026-12-18
+            pos = GameMath.Ps2Add(here, GameMath.Ps2Mul(new Vector3(m.M31, m.M32, m.M33), reach)); // 2026-12-18
         }
 
         if (Tracing) Trace($"SetFocusPosition source 0x{key:X2} ({FocusObject?.Entity.Name ?? "no focus"}) -> {pos} into {(flags >> 23) & 7}"); // Amedo 2026-10-05
@@ -513,9 +580,9 @@ public sealed partial class AgentLabAgent
 
     private Vector3 FlatDirectionToFocus(Vector3 focus)
     {
-        var pos = GamePosition;
-        var d = new Vector4(focus.X - pos.X, 0f, focus.Z - pos.Z, 1f);
-        return new Vector3(d.X, d.Y, d.Z) * GameMath.InvLength_11C030(FocusEps, d);
+        var pos = SyncedPlacePosition(); // 2026-12-18
+        var d = new Vector4(GameMath.Ps2Sub(focus.X, pos.X), 0f, GameMath.Ps2Sub(focus.Z, pos.Z), 1f); // 2026-12-18
+        return GameMath.Ps2Mul(new Vector3(d.X, d.Y, d.Z), GameMath.InvLength_11C030(FocusEps, d)); // 2026-12-18
     }
 
     private void SetFocusPositionOffset_2150C0(List<uint> a)
@@ -531,17 +598,17 @@ public sealed partial class AgentLabAgent
         if (0f < dist)
         {
             var n = FlatDirectionToFocus(p);
-            var pos = GamePosition;
-            p = new Vector3(pos.X, p.Y, pos.Z) + n * dist;
-            if ((flags & 8) != 0) p += Vector3.Cross(Vector3.UnitY, n) * -F(3);
-            if ((flags & 0x10) != 0) p.Y += F(4);
-            if ((flags & 0x20) != 0) p += n * -F(5);
+            var pos = SyncedPlacePosition(); // 2026-12-18
+            p = GameMath.Ps2Add(new Vector3(pos.X, p.Y, pos.Z), GameMath.Ps2Mul(n, dist)); // 2026-12-18
+            if ((flags & 8) != 0) p = GameMath.Ps2Add(p, GameMath.Ps2Mul(GameMath.Ps2Cross(Vector3.UnitY, n), -F(3))); // 2026-12-18
+            if ((flags & 0x10) != 0) p.Y = GameMath.Ps2Add(p.Y, F(4)); // 2026-12-18
+            if ((flags & 0x20) != 0) p = GameMath.Ps2Add(p, GameMath.Ps2Mul(n, -F(5))); // 2026-12-18
         }
         else
         {
-            if ((flags & 8) != 0) p.X += F(3);
-            if ((flags & 0x10) != 0) p.Y += F(4);
-            if ((flags & 0x20) != 0) p.Z += F(5);
+            if ((flags & 8) != 0) p.X = GameMath.Ps2Add(p.X, F(3)); // 2026-12-18
+            if ((flags & 0x10) != 0) p.Y = GameMath.Ps2Add(p.Y, F(4)); // 2026-12-18
+            if ((flags & 0x20) != 0) p.Z = GameMath.Ps2Add(p.Z, F(5)); // 2026-12-18
         }
         FocusAt(p);
     }
@@ -552,7 +619,7 @@ public sealed partial class AgentLabAgent
         var n = FlatDirectionToFocus(p);
         int angle = GameMath.FromValue_11BFA0(BitConverter.UInt32BitsToSingle(angleWord), 1);
         var r = GameMath.RotateAxis_18DE00(new Vector4(n, 1f), new Vector4(0f, 1f, 0f, 1f), angle, true);
-        Store(p + new Vector3(r.X, r.Y, r.Z) * BitConverter.UInt32BitsToSingle(distWord));
+        Store(GameMath.Ps2Add(p, GameMath.Ps2Mul(new Vector3(r.X, r.Y, r.Z), BitConverter.UInt32BitsToSingle(distWord)))); // 2026-12-18
     }
 
 
@@ -563,17 +630,32 @@ public sealed partial class AgentLabAgent
         uint w = Arg(0);
         bool face = (w & 0x400000) != 0;
         var offset = (w & 0x200000) != 0 ? new Vector3(F(1), F(2), F(3)) : (Vector3?)null;
-        var m = LocalMatrix;
-        var pos = face ? m.Translation + new Vector3(m.M31, m.M32, m.M33) : m.Translation;
+        var pos = SyncedPlacePosition(); // 2026-12-18
+        if (face)
+        {
+            Place.RotateAndTranslate_18AFA8(); // 2026-12-18
+            var ahead = Place.Matrix; // 2026-12-18
+            pos = GameMath.Ps2Add(pos, new Vector3(ahead.M31, ahead.M32, ahead.M33)); // 2026-12-18
+        }
         if ((w & 0x1000000) != 0)
         {
             var at = _waterPoint; // Amedo 2026-12-14
             if (MathF.Abs(at.X) <= 5e-5f && MathF.Abs(at.Y) <= 5e-5f && MathF.Abs(at.Z) <= 5e-5f)
-                pos = m.Translation + new Vector3(0f, 1.5f, 0f);
+            {
+                pos = SyncedPlacePosition(); // 2026-12-18
+                pos.Y = GameMath.Ps2Add(pos.Y, 1.5f); // 2026-12-18
+            }
             else
             {
                 pos = at;
-                if (offset is { } o) pos += Vector3.TransformNormal(o, m);
+                if (offset is { } o)
+                {
+                    Place.RotateAndTranslate_18AFA8(); // 2026-12-18
+                    var m = Place.Matrix; // 2026-12-18
+                    pos = new Vector3(GameMath.Ps2Add(pos.X, GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(m.M11, o.X), GameMath.Ps2Mul(m.M21, o.Y)), GameMath.Ps2Mul(m.M31, o.Z))), // 2026-12-18
+                                      GameMath.Ps2Add(pos.Y, GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(m.M12, o.X), GameMath.Ps2Mul(m.M22, o.Y)), GameMath.Ps2Mul(m.M32, o.Z))),
+                                      GameMath.Ps2Add(pos.Z, GameMath.Ps2Add(GameMath.Ps2Add(GameMath.Ps2Mul(m.M13, o.X), GameMath.Ps2Mul(m.M23, o.Y)), GameMath.Ps2Mul(m.M33, o.Z))));
+                }
             }
             Trace($"PositionWarp from A+0x140 {at} -> {pos}");
         }
@@ -596,14 +678,19 @@ public sealed partial class AgentLabAgent
         bool face = (w & 0x400000) != 0;
         var target = targetCode == 0xFF ? this : targetCode < 0xDE ? Participant(targetCode) : CodeObject(targetCode);
         if (target is null) return;
-        var m = LocalMatrix;
-        var pos = face ? m.Translation + new Vector3(m.M31, m.M32, m.M33) : m.Translation;
+        var pos = SyncedPlacePosition(); // 2026-12-18
+        if (face) // 2026-12-18
+        {
+            var turned = Place; // 2026-12-18
+            turned.RotateAndTranslate_18AFA8(); // 2026-12-18
+            pos = GameMath.Ps2Add(pos, new Vector3(turned.Matrix.M31, turned.Matrix.M32, turned.Matrix.M33)); // 2026-12-18
+        }
         if (sourceCode == 0xFF)
         {
             var offset = (w & 0x200000) != 0 ? new Vector3(F(5), F(6), F(7)) : (Vector3?)null;
             pos = SourcePosition((int)(w & 0xFF), (int)((w >> 8) & 0xFF), (int)((w >> 16) & 0xF), offset, pos);
         }
-        else if ((sourceCode < 0xDE ? Participant(sourceCode) : CodeObject(sourceCode)) is { } from) pos = from.LocalMatrix.Translation;
+        else if ((sourceCode < 0xDE ? Participant(sourceCode) : CodeObject(sourceCode)) is { } from) pos = from.SyncedPlacePosition(); // 2026-12-18
         else if (CodePosition(sourceCode, out var at)) pos = at;
         Trace($"WarpAgent {target.Entity.Name} {(face ? "faces" : "to")} {pos}");
         if (!face) { target.SetLocalPosition(pos); target.KeepWarp(pos); } // Amedo 2026-09-29
@@ -622,13 +709,14 @@ public sealed partial class AgentLabAgent
         switch ((int)(w & 0xFF))
         {
             case RefSlot118:
-                if (AwakeSlot118() is { } slot) target = slot.GamePosition;
+                if (AwakeSlot118() is { } slot) target = slot.SyncedPlacePosition(); // 2026-12-18
                 break;
             case RefStored:
                 if (_hasStoredPosition) target = _storedPosition;
                 break;
             case RefFocusObject:
-                if (FocusObjectPosition is { } focused) target = focused;
+                if (FocusIsCamera && FocusObjectPosition is { } focused) target = focused; // 2026-12-18
+                else if (FocusObject is { } fo) target = fo.SyncedPlacePosition(); // 2026-12-18
                 else if (_hasFocusPosition) target = _focusPosition;
                 break;
             case RefFocusPosition:
@@ -636,8 +724,8 @@ public sealed partial class AgentLabAgent
                 break;
         }
         float dt = StepDt;
-        var me = LocalMatrix.Translation;
-        var d = target - me;
+        var me = SyncedPlacePosition(); // 2026-12-18
+        var d = GameMath.Ps2Sub(target, me); // 2026-12-18
         Vector3 axis, origin = Vector3.Zero;
         switch ((int)((w >> 8) & 0xF))
         {
@@ -646,21 +734,22 @@ public sealed partial class AgentLabAgent
                 origin = _initMatrix.Translation;
                 break;
             case 2:
-                var m = LocalMatrix;
-                axis = new Vector3(m.M11, m.M12, m.M13);
+                var turned = Place; // 2026-12-18
+                turned.RotateAndTranslate_18AFA8(); // 2026-12-18
+                axis = new Vector3(turned.Matrix.M11, turned.Matrix.M12, turned.Matrix.M13); // 2026-12-18
                 break;
             default:
                 axis = d;
                 break;
         }
-        var p = axis * (d.X * axis.X + d.Y * axis.Y + d.Z * axis.Z);
-        if (!(0.1f < MathF.Sqrt(p.X * p.X + p.Y * p.Y + p.Z * p.Z))) return;
-        var pos = me + p * GameMath.InverseLength(p) * F(1) * dt;
+        var p = GameMath.Ps2Mul(axis, GameMath.Ps2Dot(d, axis)); // 2026-12-18
+        if (!(0.1f < GameMath.Ps2Sqrt(GameMath.Ps2Dot(p, p)))) return; // 2026-12-18
+        var pos = GameMath.Ps2Add(me, GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.Ps2Mul(p, GameMath.InverseLength(p)), F(1)), dt)); // 2026-12-18
         float limit = F(2);
         if (!(limit <= 0f))
         {
-            var o = pos - origin;
-            if (!(MathF.Abs(axis.X * o.X + axis.Y * o.Y + axis.Z * o.Z) <= limit)) return;
+            var o = GameMath.Ps2Sub(pos, origin); // 2026-12-18
+            if (!(MathF.Abs(GameMath.Ps2Dot(axis, o)) <= limit)) return; // 2026-12-18
         }
         if (pos != me) SetLocalPosition(pos);
         if ((w & 0x1000) != 0) SteerTowards_22CD68(target, 1f, 0f, 90f);
@@ -671,6 +760,33 @@ public sealed partial class AgentLabAgent
     {
         m.Translation = Vector3.Zero;
         return Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(m));
+    }
+
+    // 2026-12-18
+    private void SnapRotation_222608(uint flags, float x, float y, float z)
+    {
+        if ((flags & 1) != 0) SnapRotation_22DC80(0, x);
+        if ((flags & 2) != 0) SnapRotation_22DC80(1, y);
+        if ((flags & 4) != 0) SnapRotation_22DC80(2, z);
+    }
+
+    // 2026-12-18
+    private void SnapRotation_22DC80(int axis, float step)
+    {
+        var place = Place;
+        place.SyncRotation();
+        GameMath.AnglesOfRotation_18D740(PlaceTransform.AsQuaternion(place.Rotation), out int x, out int y, out int z);
+        int angle = axis == 0 ? x : axis == 1 ? y : z;
+        float steps = GameMath.Ps2Div(GameMath.Ps2Add(GameMath.Ps2Mul(angle, GameMath.UnitToRad), GameMath.Ps2Mul(step, 0.5f)), step);
+        int snapped = GameMath.FromValue_11BFA0(GameMath.Ps2Mul(step, GameMath.Trunc(steps)), 0);
+        place.SyncRotation();
+        place.MarkTurned();
+        GameMath.AnglesOfRotation_18D740(PlaceTransform.AsQuaternion(place.Rotation), out x, out y, out z);
+        if (axis == 0) x = snapped;
+        else if (axis == 1) y = snapped;
+        else z = snapped;
+        place.Rotation = PlaceTransform.AsVector(GameMath.Euler_186780(x, y, z));
+        PlaceMoved();
     }
 
     private void RotationWarp(List<uint> a)
@@ -691,45 +807,72 @@ public sealed partial class AgentLabAgent
         target.RotateWarp(Arg(0), new Quaternion(F(5), F(6), F(7), F(8)));
     }
 
-    private void RotateWarp(uint w, Quaternion turn) // Amedo
+    // 2026-12-18
+    private void RotateWarp(uint w, Quaternion turn)
     {
         bool relative = (w & 0x200000) != 0;
-        Quaternion? q = ((w >> 16) & 0xF) switch
+        var place = Place;
+        Quaternion? q = null;
+        switch ((w >> 16) & 0xF)
         {
-            0 => turn,
-            1 => relative ? RotationOf(_initMatrix) * turn : RotationOf(_initMatrix),
-            2 => relative ? LocalRotation * turn : null,
-            7 => _storedSpace is { } s ? relative ? RotationOf(s) * turn : RotationOf(s) : null,
-            _ => null,
-        };
-        if (q is { } r && r != LocalRotation) SetLocalRotation(r);
+            case 0:
+                q = turn;
+                break;
+            case 1:
+                var initial = RotationOf(_initMatrix);
+                q = relative ? GameMath.Mul_18D558(initial, turn) : initial;
+                break;
+            case 2:
+                if (!relative) break;
+                place.SyncRotation();
+                q = GameMath.Mul_18D558(PlaceTransform.AsQuaternion(place.Rotation), turn);
+                break;
+            case 7:
+                if (_storedPlace_F0 is not { } stored) break;
+                stored.SyncRotation();
+                var kept = PlaceTransform.AsQuaternion(stored.Rotation);
+                q = relative ? GameMath.Mul_18D558(kept, turn) : kept;
+                break;
+        }
+        if (q is { } r)
+        {
+            place.SyncRotation();
+            if (place.TurnTo(PlaceTransform.AsVector(r))) PlaceMoved();
+        }
         if ((w & 0x400000) == 0) return;
-        var m = LocalMatrix;
-        SetFacing(Unit(new Vector3(m.M31, m.M32, m.M33)));
+        place.RotateAndTranslate_18AFA8();
+        var forward = new Vector3(place.Matrix.M31, place.Matrix.M32, place.Matrix.M33);
+        forward = GameMath.Ps2Mul(forward, GameMath.InverseLength(forward));
+        var facing = GameMath.MatrixToQuat_186900(GameMath.Along_185A40(forward));
+        place.SyncRotation();
+        if (place.TurnTo(PlaceTransform.AsVector(facing))) PlaceMoved();
     }
 
     private void SetKeyNearestPlayer(List<uint> a)
     {
         uint Arg(int i) => i < a.Count ? a[i] : 0u;
-        if (World.Player is not { } player || _keys.Count == 0) return;
+        if (World.PlayedSlot() is not { } player) return; // 2026-12-18
         float range = BitConverter.UInt32BitsToSingle(Arg(0));
-        if (BitConverter.UInt32BitsToSingle(Arg(1)) != 0f) World.Unimplemented("command", 524, "SetKeyNearestPlayer velocity lead");
+        float lead = BitConverter.UInt32BitsToSingle(Arg(1)); // 2026-12-18
         uint w = Arg(2);
         bool includeCurrent = (w & 0xFF) != 0;
         int first = (int)((w >> 8) & 0xFF), last = (int)((w >> 16) & 0xFF);
-        var target = player.GamePosition;
+        var target = player.SyncedPlacePosition(); // 2026-12-18
+        var velocity = player.OwnCharacter is { } c ? c.Vehicle is { } v ? v.Velocity ?? Vector3.Zero : c.Velocity : Vector3.Zero; // 2026-12-18
+        if (lead != 0f) target = GameMath.Ps2Add(target, GameMath.Ps2Mul(velocity, lead)); // 2026-12-18
+        var me = range != 0f ? SyncedPlacePosition() : Vector3.Zero; // 2026-12-18
         int best = -1;
         float bestSq = 1e30f;
         for (int i = 0; i < _keys.Count; i++)
         {
             if (i < first || i > last || (!includeCurrent && i == _keyCurrent)) continue;
-            float dSq = GameMath.DistanceSq(_keys[i], target);
+            float dSq = GameMath.Ps2DistanceSq(_keys[i], target); // 2026-12-18
             if (range != 0f)
             {
-                if (dSq >= range) continue;
-                dSq = GameMath.DistanceSq(_keys[i], GamePosition);
+                if (!(dSq < range)) continue; // 2026-12-18
+                dSq = GameMath.Ps2DistanceSq(_keys[i], me); // 2026-12-18
             }
-            if (dSq >= bestSq) continue;
+            if (!(dSq < bestSq)) continue; // 2026-12-18
             bestSq = dSq;
             best   = i;
         }
@@ -742,10 +885,8 @@ public sealed partial class AgentLabAgent
     {
         switch (sel)
         {
-            case 0xDE:
-                World.Unimplemented("agent ref", sel, "body relation");
-                return null;
-            case 0xDF: return _spawnedBy;
+            case 0xDE: return _attachedTo; // 2026-12-18
+            case 0xDF: return World.Spawner_04(this); // 2026-12-17
             case RefSlot11C: return AwakeSlot11C();
             case RefSlot118: return AwakeSlot118();
             case RefFocusObject: return FocusObject;
@@ -761,16 +902,16 @@ public sealed partial class AgentLabAgent
             case 0: FocusOn(target); break;
             case 1: _slot118 = target; break;
             case 2: _slot11C = target; break;
-            case 3: Store(target.GamePosition); break;
+            case 3: Store(target.SyncedPlacePosition()); break; // 2026-12-18
         }
     }
 
     private void AssignFromLinks(uint w) // Amedo 2026-09-27
     {
         AgentLabAgent? target;
+        var owner = (w & 0x400) != 0 ? FocusObject : (w & 0x800) != 0 ? AwakeSlot118() : _controller ?? this; // 2026-12-18
         if ((w & 0x100) != 0)
         {
-            var owner = (w & 0x400) != 0 ? FocusObject : (w & 0x800) != 0 ? AwakeSlot118() : _controller ?? this;
             if (owner is null) return;
             int index;
             if ((w & 0x200) != 0) index = owner._linkCursor; // Amedo
@@ -788,7 +929,7 @@ public sealed partial class AgentLabAgent
         {
             case 0: FocusOn(target); break;
             case 1: _slot118 = target; break;
-            case 3: Store(target.GamePosition); break;
+            case 3: Store(target.SyncedPlacePosition()); break; // 2026-12-18
         }
     }
 
@@ -879,7 +1020,6 @@ public sealed partial class AgentLabAgent
             }
             if (picked) break;
             if (o is not AgentLabAgent other) continue;
-            float dSq = GameMath.DistanceSq(center, other.GamePosition);
             if (!nearest) // Amedo 2026-10-05
             {
                 if (count > 0 && !MatchesObject(a, other.Instance.ObjectId, count)) continue;
@@ -890,7 +1030,8 @@ public sealed partial class AgentLabAgent
             }
             if ((opt & 0x20) == 0 && other == current) continue;
             if (count > 0 && !MatchesObject(a, other.Instance.ObjectId, count)) continue;
-            if (dSq >= bestSq) continue;
+            float dSq = GameMath.Ps2DistanceSq(center, other.SyncedPlacePosition()); // 2026-12-18
+            if (!(dSq < bestSq)) continue; // 2026-12-18
             best = other;
             bestSq = dSq;
         }
@@ -937,7 +1078,7 @@ public sealed partial class AgentLabAgent
         var obj = from.CodeObject(src);
         Vector3 pos = default;
         bool found = obj is not null;
-        if (obj is not null) pos = obj.GamePosition;
+        if (obj is not null) pos = obj.SyncedPlacePosition(); // 2026-12-18
         else found = from.CodePosition(src, out pos);
         if (!found) return;
         if (!SetCodeObject(dst, obj)) SetCodePosition(dst, pos);
@@ -952,7 +1093,7 @@ public sealed partial class AgentLabAgent
             case RefSlot11C: return _slot11C;
             case RefSlot118: return _slot118;
             case RefFocusObject: return FocusObject;
-            case 0xDF: return _spawnedBy;
+            case 0xDF: return World.Spawner_04(this); // 2026-12-17
             case 0xF5: return HeadTarget(); // 2026-12-04
         }
         return null;
@@ -962,11 +1103,7 @@ public sealed partial class AgentLabAgent
     private AgentLabAgent? HeadTarget() => _lookAt?.Target is { Destroyed: false } target ? target : null;
 
     // 2026-12-04
-    private static void MoveInstanceTo(AgentLabAgent moved, Vector3 position)
-    {
-        if (moved.GamePosition == position) return;
-        moved.SetLocalPosition(position);
-    }
+    private static void MoveInstanceTo(AgentLabAgent moved, Vector3 position) => moved.SetLocalPosition(position); // 2026-12-18
 
     private bool CodePosition(int code, out Vector3 pos)
     {
@@ -978,22 +1115,22 @@ public sealed partial class AgentLabAgent
                 return _hasStoredPosition;
             case RefSlot11C:
                 if (AwakeSlot11C() is null || _slot118 is not { } bugged) return false;
-                pos = bugged.GamePosition;
+                pos = SyncedPosition(bugged.Place); // 2026-12-17
                 return true;
             case RefSlot118:
                 if (AwakeSlot118() is not { } s) return false;
-                pos = s.GamePosition;
+                pos = SyncedPosition(s.Place); // 2026-12-17
                 return true;
             case RefFocusObject:
                 if (FocusObject is not { } f) return false;
-                pos = f.GamePosition;
+                pos = SyncedPosition(f.Place); // 2026-12-17
                 return true;
             case RefFocusPosition:
                 pos = _focusPosition;
                 return _hasFocusPosition;
             case 0xF5: // 2026-12-04
                 if (HeadTarget() is null || _slot118 is not { } tracked) return false;
-                pos = tracked.GamePosition;
+                pos = SyncedPosition(tracked.Place); // 2026-12-17
                 return true;
         }
         return false;
@@ -1041,15 +1178,8 @@ public sealed partial class AgentLabAgent
 
     private float MeToFocusSqrDist()
     {
-        Vector3 focus;
-        if (_hasFocusObject)
-        {
-            if (FocusObjectPosition is not { } f) return 0f; // Amedo
-            focus = f;
-        }
-        else if (FocusPosition is { } p) focus = p;
-        else return 0f;
-        return GameMath.DistanceSq(GamePosition, focus);
+        if (FocusTarget() is not { } focus) return 0f; // 2026-12-17
+        return GameMath.Ps2DistanceSq(SyncedPlacePosition(), focus);
     }
 
     // Amedo

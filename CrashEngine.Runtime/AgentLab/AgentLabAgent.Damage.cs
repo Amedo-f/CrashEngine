@@ -58,7 +58,7 @@ public sealed partial class AgentLabAgent
     {
         if (Requester is not { } originator) return;
         uint Arg(int i) => i < a.Count ? a[i] : 0u;
-        originator.ReceiveDamage(Arg(9), RootController().ValueOf(Arg(10)) & 0xFF, 1f, this, false); // 2026-12-14
+        originator.ReceiveDamage(Arg(9), RootController().ValueOf(Arg(10)) & 0xFF, 0f, this, false, Vector3.Zero); // 2026-12-18
     }
 
     private void CreateDamage(List<uint> a)
@@ -101,11 +101,11 @@ public sealed partial class AgentLabAgent
                         if (o is AgentLabAgent hit && _damageHits.Count < MaxDamageHits) _damageHits.Add(hit);
                     break;
                 case 2: DamagePoints(pos, radius, 0f, mask); break;
-                case 3: DamagePoints(pos, radius, FloatValueOf(Arg(11)), mask); break; // Amedo 2026-12-07
+                case 3: DamagePoints(pos, radius, RootController().FloatValueOf(Arg(11)), mask); break; // 2026-12-18
             }
         int amount = RootController().ValueOf(Arg(7)) & 0xFF; // 2026-12-14
         uint kind = Arg(6) | ((flags & 2) != 0 ? 0x400u : 0u);
-        float strength = (flags & 1) != 0 ? RootController().FloatValueOf(Arg(8)) : 1f; // 2026-12-14
+        float strength = (flags & 1) != 0 ? RootController().FloatValueOf(Arg(8)) : 0f; // 2026-12-18
         Trace($"CreateDamage at {pos} r {radius} shape {shape & 0xF} mask 0x{mask:X} kind 0x{kind:X} amount {amount} -> {_damageHits.Count} hit(s) [{string.Join(", ", _damageHits.Select(h => h.Entity.Name))}]");
         if ((flags & 0x2000) != 0)
         {
@@ -114,7 +114,8 @@ public sealed partial class AgentLabAgent
             foreach (var h in _damageHits)
             {
                 var (min, max) = h.TreeBox;
-                float d = GameMath.DistanceSq((min + max) * 0.5f, pos);
+                var centre = GameMath.Ps2Add(GameMath.Ps2Mul(GameMath.Ps2Sub(max, min), 0.5f), min); // 2026-12-18
+                float d = GameMath.Ps2DistanceSq(centre, pos); // 2026-12-18
                 if (d < best) { best = d; nearest = h; }
             }
             nearest?.ReceiveDamage(kind, amount, strength, this, true);
@@ -140,34 +141,35 @@ public sealed partial class AgentLabAgent
         uint Arg(int i) => i < a.Count ? a[i] : 0u;
         uint flags = Arg(0);
         uint mask = (flags & 2) != 0 ? 0x1000u : (flags & 1) != 0 ? 0x1A000u : 0x1B000u;
-        if (Body() is not { Parts.Count: > 0 } body) return;
-        var own = body.Parts.ToList();
-        foreach (var (hull, m) in own)
+        if (Chunk.Cells_160 is not { } grid) return; // Amedo 2026-12-18
+        var collision = Cell.Collision_10; // 2026-12-18
+        int parts = collision.GetHullCount_1F04B8(); // 2026-12-18
+        var query = World.StartQuery(0x14, 1, 8, true, null); // 2026-12-18
+        for (int i = 0; i < parts; i++) // 2026-12-18
         {
-            var (min, max) = hull.Bounds(m);
-            int found = 0;
-            foreach (var other in World.Agents.ToList())
+            var m = default(Matrix4x4); // 2026-12-18
+            collision.GetInstanceHull_1F0538(i, out var hull, ref m); // 2026-12-18
+            InstanceCell.ChunkInstancesInHull_1F17C8(grid, hull!, m, mask, query, false); // 2026-12-18
+            for (int k = 0; k < query.Count_4; k++) // 2026-12-18
             {
-                if (found >= 0x14) break;
-                if (other.Destroyed || !other.Entity.Active || !ReferenceEquals(other.Chunk, Chunk)) continue;
-                if ((other.AgentFlags & 1) != 0 || (other.ComponentMask & mask) == 0 || (other.AgentFlags & 8) != 8) continue;
-                var (omin, omax) = other.TreeBox;
-                if (!CollisionWorld.Overlap(min, max, omin, omax)) continue;
-                if (other.Body() is not { } ob || !ob.Parts.Any(p => ConvexHull.HullsTouch_200370(hull, m, p.Hull, p.World))) continue; // 2026-12-07
-                found++;
+                if (query.Results_0[k] is not AgentCell { Agent: var other }) continue; // 2026-12-18
                 Trace($"HitInstancesInBoxes {other.Entity.Name} {((flags & 4) != 0 ? $"message 0x{Arg(2) & 0xFFFF:X}" : $"hit 0x{Arg(1):X}")}");
                 if ((flags & 4) != 0) other.Deliver((ushort)(Arg(2) & 0xFFFF), this);
-                else other.ReceiveDamage(Arg(1), 1, 1f, this, false);
+                else other.ReceiveDamage(Arg(1), 1, 0f, this, true); // 2026-12-18
             }
+            query.Bits_C &= ~InstanceSearch.Full; // 2026-12-18
+            query.Count_4 = 0; // 2026-12-18
+            query.Distance_8 = 1e30f; // 2026-12-18
+            query.Instance_20 = null; // 2026-12-18
         }
     }
 
-    internal void ReceiveDamage(uint kind, int amount, float strength, AgentLabAgent sender, bool created)
+    internal void ReceiveDamage(uint kind, int amount, float strength, AgentLabAgent sender, bool created, Vector3 point = default) // 2026-12-18
     {
         switch (ControllerType)
         {
             case 12:
-                if (OwnCharacter is { } c) c.Damage(new Vector4(sender.GamePosition, 1f), kind, amount, sender); // Amedo 2026-12-14
+                if (OwnCharacter is { } c) c.Damage(new Vector4(point, strength), kind, amount, sender); // 2026-12-18
                 else World.Unimplemented("damage", 0x1375A0, "damage on a character without a controller");
                 return;
             case 14:
@@ -177,7 +179,7 @@ public sealed partial class AgentLabAgent
                 if (created && (AgentFlags & 0x8000) != 0) Touched_22FC98(0f, sender); // Amedo 2026-10-06
                 if ((Motion10 & 0x400) == 0) RecordDamage(kind, amount, sender);
                 return;
-            case 13 or 16 or 17 or 18 or 19 or 20:
+            case 13 or 16 or 17 or 18 or 19: // 2026-12-18
                 if (created && (AgentFlags & 0x8000) != 0) Touched_22FC98(strength, sender); // Amedo 2026-10-05
                 if (amount != 0) RecordDamage(kind, amount, sender);
                 return;
@@ -223,29 +225,9 @@ public sealed partial class AgentLabAgent
         if (((_node150 >> 40) & 1) != 0) World.PostMessage_197A30(this, (ushort)((_node150 >> 42) & 0xFFFF), source); // Amedo
     }
 
-    private bool BoxAboveIsOverlapped()
-    {
-        var m = LocalMatrix;
-        m.Translation += new Vector3(0f, _boxMax.Y + 0.01f - _boxMin.Y, 0f);
-        var min = new Vector3(float.MaxValue);
-        var max = new Vector3(float.MinValue);
-        for (int i = 0; i < 8; i++)
-        {
-            var c = new Vector3((i & 1) != 0 ? _boxMax.X : _boxMin.X, (i & 2) != 0 ? _boxMax.Y : _boxMin.Y, (i & 4) != 0 ? _boxMax.Z : _boxMin.Z);
-            var w = Vector3.Transform(c, m);
-            min = Vector3.Min(min, w);
-            max = Vector3.Max(max, w);
-        }
-        foreach (var a in World.Agents)
-        {
-            if (ReferenceEquals(a, this) || a.Destroyed || !a.Entity.Active || (a.AgentFlags & 1) != 0) continue;
-            var (bmin, bmax) = a.TreeBox;
-            if (!CrashEngine.Runtime.Physics.CollisionWorld.Overlap(min, max, bmin, bmax)) continue;
-            Trace($"box above {min}..{max} overlaps {a.Entity.Name} {bmin}..{bmax}");
-            return true;
-        }
-        return false;
-    }
+    // 2026-12-15
+    private bool BoxAboveIsOverlapped_241538() =>
+        InstanceCell.BoxAboveIsOverlapped_241538(Cell, Chunk?.Cells_160, PairMask_309D78, World.StartQuery(0x10, 1, 0, true, null));
 
     private void TriggerLinkedObjects(uint arg)
     {
@@ -276,9 +258,9 @@ public sealed partial class AgentLabAgent
 
     private void TriggerBalancedCrateFalling()
     {
-        var pos = GamePosition;
-        var from = pos + new Vector3(0f, 0.1f, 0f);
-        var top = pos.Y + 0.1f + 3.8f;
+        var pos = SyncedPlacePosition(); // 2026-12-18
+        var from = new Vector3(pos.X, GameMath.Ps2Add(pos.Y, 0.1f), pos.Z); // 2026-12-18
+        var top = GameMath.Ps2Add(from.Y, 3.8f); // 2026-12-18
         var to = new Vector3(pos.X, top, pos.Z);
         _damageHits.Clear();
         float t = SegmentQuery(from, to, 0x2000, 0x10, 0x41, _damageHits, 0x20);
@@ -286,11 +268,15 @@ public sealed partial class AgentLabAgent
         if (0f <= t && t <= 1f)
         {
             float lowest = 1e30f;
-            foreach (var h in _damageHits) lowest = MathF.Min(lowest, h.GamePosition.Y - top);
-            lowest += 0.5f;
+            foreach (var h in _damageHits)
+            {
+                float below = GameMath.Ps2Sub(h.SyncedPlacePosition().Y, top); // 2026-12-18
+                if (below < lowest) lowest = below; // 2026-12-18
+            }
+            lowest = GameMath.Ps2Add(lowest, 0.5f); // 2026-12-18
             foreach (var h in _damageHits.ToList())
             {
-                if (!(h.GamePosition.Y - top < lowest)) continue;
+                if (!(GameMath.Ps2Sub(h.SyncedPlacePosition().Y, top) < lowest)) continue; // 2026-12-18
                 Trace($"  {h.Entity.Name} falls (0x140668)");
                 h.StartCrateFall();
                 h.AgentFlags |= 0x200;
@@ -305,14 +291,14 @@ public sealed partial class AgentLabAgent
         var (min, max) = TreeBox;
         if (0f < half)
         {
-            var c = (min + max) * 0.5f;
-            min = c - new Vector3(half);
-            max = c + new Vector3(half);
+            var c = GameMath.Ps2Mul(GameMath.Ps2Add(min, max), 0.5f); // 2026-12-18
+            min = GameMath.Ps2Sub(c, new Vector3(half)); // 2026-12-18
+            max = GameMath.Ps2Add(c, new Vector3(half)); // 2026-12-18
         }
         else
         {
-            min -= new Vector3(0.5f);
-            max += new Vector3(0.5f);
+            min = GameMath.Ps2Sub(min, new Vector3(0.5f)); // 2026-12-18
+            max = GameMath.Ps2Add(max, new Vector3(0.5f)); // 2026-12-18
         }
         foreach (var a in World.QueryBox_1ECFC0(min, max, PairMask_309D78, 1, 0x8010, true, this, 0x40))
             if (a.Pickup is null) a.Touched_22FC98(0f, this);

@@ -63,10 +63,7 @@ public sealed partial class AgentLabWorld
             while (0.8f <= _pickupClock) _pickupClock = GameMath.Ps2Sub(_pickupClock, 0.8f);
         float frames = GameMath.Ps2Mul(_pickupClock, 60f);
         PickupFrame = GameMath.Trunc(frames);
-        PickupFrameFraction = frames - PickupFrame; // Amedo 2026-09-30
     }
-
-    public float PickupFrameFraction { get; private set; } // Amedo 2026-09-30
 
     public int NextPickupPhase()
     {

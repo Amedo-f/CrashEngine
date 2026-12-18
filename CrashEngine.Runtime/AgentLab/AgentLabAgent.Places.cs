@@ -50,6 +50,19 @@ public sealed partial class AgentLabAgent
         World.MarkOrderDirty();
     }
 
+    // 2026-12-18
+    internal void NodeSleep_58()
+    {
+        if (Pickup is { } pickup)
+        {
+            pickup.Sleep_11E648();
+            return;
+        }
+        if (AgentLabWorld.ChangingChunk_309C53) return;
+        if (Projectile is not null) ClearTrails();
+        else ReleaseParts_23CF38();
+    }
+
     // Amedo 2026-12-14
     private void HideAsleep()
     {
@@ -92,7 +105,7 @@ public sealed partial class AgentLabAgent
         DeleteLookAt_23DAE0();
         ReleasePerception_23DAA8();
         StopSound_23D4D8();
-        PacketEnded_23D8B0();
+        PacketEnded_23D8B0(false); // 2026-12-18
     }
 
     // Amedo
@@ -121,8 +134,10 @@ public sealed partial class AgentLabAgent
     private void ObjectNodeReset_22F460()
     {
         ResetRunners_23E370(); // 2026-12-03
-        ClearRoute_20EAD8();
-        PacketEnded_23D8B0();
+        _motion.Reset_20E750(); // 2026-12-15
+        if (HasWaypoints_124) ClearRoute_20EAD8(); // 2026-12-18 (0x22F494)
+        PacketEnded_23D8B0(false); // 2026-12-18
+        CharacterDisplacement = Vector3.Zero; // 2026-12-18
         _controller = null;
         ReleaseTrajectory_23DD80();
         ClearTrails();
@@ -144,7 +159,7 @@ public sealed partial class AgentLabAgent
     }
 
     // 2026-12-14
-    private void ReleaseStoredPlace_23E028() => _storedSpace = null;
+    private void ReleaseStoredPlace_23E028() => _storedPlace_F0 = null; // 2026-12-15
 
     // 2026-12-07
     internal InstancePlace PlaceOf_195398(WorldChunk chunk, uint flag)
@@ -241,7 +256,7 @@ public sealed partial class AgentLabAgent
     }
 
     // Amedo
-    private bool PlacePlacesInChunk_1982C0(InstancePlaces places, WorldChunk chunk)
+    private bool PlacePlacesInChunk_1982C0(InstancePlaces places, WorldChunk? chunk) // 2026-12-17
     {
         if (places.KeepLoaded_197E98(World) == 0) return false;
         if (places.FindIn_1982C0(World, chunk) is not { } found) return false;
@@ -250,7 +265,7 @@ public sealed partial class AgentLabAgent
         SetInformation(info);
         if (!ReferenceEquals(ChunkA0, chunk)) ChunkMakeGlobal_1F1B40();
         places.Chunk = info.Chunk;
-        Trace($"placed in {chunk.Name} at {info.Position}{(Global ?" (global until the next frame)" : " (already there: its place is where it stands)")}");
+        Trace($"placed in {chunk?.Name ?? "an unloaded chunk"} at {info.Position}{(Global ?" (global until the next frame)" : " (already there: its place is where it stands)")}");
         return true;
     }
 
@@ -279,7 +294,7 @@ public sealed partial class AgentLabAgent
     {
         var who = slot == 6 ? null : World.PlayerSlot_570((int)slot);
         if (who?.Places is not { } places) return;
-        who.PlacePlacesInChunk_1982C0(places, Chunk);
+        who.PlacePlacesInChunk_1982C0(places, ChunkA0); // 2026-12-17
     }
 
     // Amedo
