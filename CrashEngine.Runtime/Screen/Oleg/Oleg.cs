@@ -64,12 +64,12 @@ public sealed class CyclingScale : IWidgetScale
             elapsed -= Duration_08;
             Start_04 += Duration_08;
         }
-        float t = elapsed * Widget.SecondsPerTick / (Duration_08 * Widget.SecondsPerTick);
+        float t = GameMath.Ps2Div(GameMath.Ps2Mul(GameMath.CvtSW(elapsed), Widget.SecondsPerTick), GameMath.Ps2Mul(GameMath.CvtSW(Duration_08), Widget.SecondsPerTick)); // 2026-12-18
         if (t < 1f)
         {
-            float f = (count - 1) * t;
+            float f = GameMath.Ps2Mul(GameMath.CvtSW(count - 1), t); // 2026-12-18
             int i = GameMath.Trunc(f);
-            Value_10 = Samples_0C[i] + (Samples_0C[i + 1] - Samples_0C[i]) * (f - i);
+            Value_10 = GameMath.Ps2Add(Samples_0C[i], GameMath.Ps2Mul(GameMath.Ps2Sub(Samples_0C[i + 1], Samples_0C[i]), GameMath.Ps2Sub(f, GameMath.CvtSW(i)))); // 2026-12-18
         }
         else Value_10 = Samples_0C[count - 1];
         return true;
@@ -394,10 +394,10 @@ public sealed partial class Oleg : WidgetController
                 Progress_390.Wumpa = wumpa & 0x7F;
                 float interval = 0.15f;
                 if (!(WumpaPending_311 < 2))
-                    interval *= CrashEngine.Core.GameMath.SinCosVu0_2E4C30(1f / WumpaPending_311).Sin;
+                    interval = GameMath.Ps2Mul(interval, CrashEngine.Core.GameMath.SinCosVu0_2E4C30(GameMath.Ps2Div(1f, GameMath.CvtSW(WumpaPending_311))).Sin); // 2026-12-18
                 WumpaPending_311--;
                 Pulse_328.Duration_00 = interval;
-                WumpaTimer_324 = GameMath.Trunc(interval * Widget.TicksPerSecond);
+                WumpaTimer_324 = GameMath.Trunc(GameMath.Ps2Mul(interval, Widget.TicksPerSecond)); // 2026-12-18
                 Pulse_328.Count_0C++;
                 Show_259B20(Groups_08[WumpaGroup], GameMath.Trunc(Widget.TicksPerSecond * 0.1f), GameMath.Trunc(Widget.TicksPerSecond * 1.5f));
                 SetEffect_259A90(Groups_08[WumpaGroup], Pulse_328);
@@ -480,7 +480,7 @@ public sealed partial class Oleg : WidgetController
         }
         if (worm)
         {
-            int seconds = GameMath.Trunc(p.WormTicks_7C * Widget.SecondsPerTick);
+            int seconds = GameMath.Trunc(GameMath.Ps2Mul(GameMath.CvtSW(p.WormTicks_7C), Widget.SecondsPerTick)); // 2026-12-18
             int minutes = seconds / 60, rest = seconds - minutes * 60;
             var key = (p.WormCount, p.WormTotal);
             if (_wormKey != key)
@@ -506,7 +506,7 @@ public sealed partial class Oleg : WidgetController
             float gauge = wrestle.Gauge_161228();
             Gauge_40C8.Left_98 = Sprites_B4C[5];
             Gauge_40C8.Right_94 = Sprites_B4C[6];
-            Gauge_40C8.Value_88 = gauge - 0.5f;
+            Gauge_40C8.Value_88 = GameMath.Ps2Sub(gauge, 0.5f); // 2026-12-18
         }
         SetOff(Gauge_40C8, wrestle is null);
         PauseWumpa_2D44.Text_90 = wumpa;

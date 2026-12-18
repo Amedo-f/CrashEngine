@@ -23,7 +23,7 @@ public sealed partial class AgentLabWorld
     private readonly OlegClock _olegClock = new(); // Amedo
     private Action? _oneUpSound;
 
-    private static int Seconds(float s) => GameMath.Trunc(s * GameScreen.TicksPerSecond);
+    private static int Seconds(float s) => GameMath.Trunc(GameMath.Ps2Mul(s, GameScreen.TicksPerSecond)); // 2026-12-18
 
     // Amedo
     public void FadeoutScreen_1124D0(uint flags, float duration, float red, float green, float blue)
@@ -91,7 +91,7 @@ public sealed partial class AgentLabWorld
         var line = Oleg.TextLine_120C;
         line.Text_08 = text;
         line.StyleKey = styleKey;
-        line.Duration_2C = GameMath.Trunc(seconds * GameScreen.TicksPerSecond);
+        line.Duration_2C = GameMath.Trunc(GameMath.Ps2Mul(seconds, GameScreen.TicksPerSecond)); // 2026-12-18
         line.Colour_14 = Colour.Make_11BF30(colour.X, colour.Y, colour.Z);
         line.Position_18 = position;
         line.Scale_20 = new System.Numerics.Vector2(0.75f, 0.75f);
@@ -176,7 +176,7 @@ public sealed partial class AgentLabWorld
     public GameFont.Page? OgiIconForTest(ushort ogiId) => BossIcon_1711A8(ogiId);
 
     // Amedo
-    private void SetHudIcon_1711A8(int slot, ushort ogiId)
+    internal void SetHudIcon_1711A8(int slot, ushort ogiId) // 2026-12-18
     {
         if (ogiId == 0xFFFF)
         {

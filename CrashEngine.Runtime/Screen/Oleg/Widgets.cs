@@ -33,7 +33,8 @@ public sealed class WidgetMap
 public abstract class Widget
 {
     public const uint Pending = 0x100, Off = 0x200, AspectCorrected = 0x400;
-    public const float SecondsPerTick = 1f / 9000f, TicksPerSecond = 9000f;
+    public const float TicksPerSecond = 9000f;
+    public static readonly float SecondsPerTick = AnimationPlayback.SecondsPerClockUnit; // 2026-12-18
 
     public uint State_00;
     public Vector2 Anchor_04 = new(0.5f, 0.5f);
@@ -157,8 +158,8 @@ public abstract class Widget
     // Amedo
     private static float Quantised_255188(int elapsed, int fade)
     {
-        float t = elapsed * SecondsPerTick / (fade * SecondsPerTick);
-        return GameMath.Trunc(t * TicksPerSecond) * SecondsPerTick;
+        float t = GameMath.Ps2Div(GameMath.Ps2Mul(GameMath.CvtSW(elapsed), SecondsPerTick), GameMath.Ps2Mul(GameMath.CvtSW(fade), SecondsPerTick)); // 2026-12-18
+        return GameMath.Ps2Mul(GameMath.CvtSW(GameMath.Trunc(GameMath.Ps2Mul(t, TicksPerSecond))), SecondsPerTick); // 2026-12-18
     }
 
     // Amedo
@@ -187,7 +188,7 @@ public abstract class Widget
             case 4:
             {
                 Fade_10 = fade;
-                float scaled = GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.Ps2Mul(fade, SecondsPerTick), Progress_18), TicksPerSecond); // 2026-12-13
+                float scaled = GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.CvtSW(fade), SecondsPerTick), Progress_18), TicksPerSecond); // 2026-12-18
                 Hold_14 = hold;
                 State_00 = (State_00 & 0xFFFFFF0Fu) | ((fade != 0 ? 2u : 3u) << 4) | Pending;
                 Fade_10 = GameMath.Trunc(scaled); // 2026-12-13
@@ -212,7 +213,7 @@ public abstract class Widget
             case 2:
             {
                 Fade_10 = fade;
-                float scaled = GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.Ps2Mul(fade, SecondsPerTick), Progress_18), TicksPerSecond); // 2026-12-13
+                float scaled = GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.Ps2Mul(GameMath.CvtSW(fade), SecondsPerTick), Progress_18), TicksPerSecond); // 2026-12-18
                 Hold_14 = hold;
                 State_00 = (State_00 & 0xFFFFFF0Fu) | ((fade != 0 ? 4u : 1u) << 4) | Pending;
                 Fade_10 = GameMath.Trunc(scaled); // 2026-12-13
@@ -345,7 +346,7 @@ public class AnimatedWidget : Widget
     {
         HiddenColour_40 = ShownColour_44 = colour;
         ShownPosition_60 = position;
-        HiddenPosition_58 = position + offset;
+        HiddenPosition_58 = new Vector2(GameMath.Ps2Add(position.X, offset.X), GameMath.Ps2Add(position.Y, offset.Y)); // 2026-12-18
         ShownVector_80 = HiddenVector_78 = vector;
     }
 
@@ -385,8 +386,8 @@ public class AnimatedWidget : Widget
         HiddenColour_40 = ShownColour_44 = colour;
         ShownPosition_60 = min;
         ShownVector_80 = max;
-        HiddenPosition_58 = min + offset;
-        HiddenVector_78 = max + offset;
+        HiddenPosition_58 = new Vector2(GameMath.Ps2Add(min.X, offset.X), GameMath.Ps2Add(min.Y, offset.Y)); // 2026-12-18
+        HiddenVector_78 = new Vector2(GameMath.Ps2Add(max.X, offset.X), GameMath.Ps2Add(max.Y, offset.Y)); // 2026-12-18
     }
 
     // Amedo

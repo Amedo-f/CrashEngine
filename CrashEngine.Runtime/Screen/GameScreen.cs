@@ -216,7 +216,7 @@ public sealed partial class GameScreen // Amedo 2026-10-01
         return written;
     }
 
-    public static int Ticks(float seconds) => GameMath.Trunc(seconds * TicksPerSecond);
+    public static int Ticks(float seconds) => GameMath.Trunc(GameMath.Ps2Mul(seconds, TicksPerSecond)); // 2026-12-18
 
     public static int InstanceLine(uint subtype) => (int)(subtype < 11 ? subtype + 0x1E : subtype + 0x29); // Amedo 2026-10-01
 }

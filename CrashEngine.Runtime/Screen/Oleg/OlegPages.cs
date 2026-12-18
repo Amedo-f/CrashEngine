@@ -402,8 +402,8 @@ public sealed class SoundOptionsPage : OlegPage
     {
         var game = Oleg_3095C8.Game_3095C8;
         float effects = game?.SoundLevel_1E60A8(0) ?? 1f, music = game?.SoundLevel_1E60A8(2) ?? 1f;
-        Find_2573E0(EffectsItem)!.SetInt(col, GameMath.Trunc(effects * 10f + 0.5f));
-        Find_2573E0(MusicItem)!.SetInt(col, GameMath.Trunc(music * 10f + 0.5f));
+        Find_2573E0(EffectsItem)!.SetInt(col, GameMath.Trunc(GameMath.Ps2Add(GameMath.Ps2Mul(effects, 10f), 0.5f))); // 2026-12-18
+        Find_2573E0(MusicItem)!.SetInt(col, GameMath.Trunc(GameMath.Ps2Add(GameMath.Ps2Mul(music, 10f), 0.5f))); // 2026-12-18
         Find_2573E0(OutputItem)!.SetInt(col, game?.OutputMode_309AC8 ?? 1);
     }
 
@@ -415,7 +415,7 @@ public sealed class SoundOptionsPage : OlegPage
         int value;
         if (Item_25A238(Selected_0C[col])!.Id == MusicItem) music.GetInt(col, out value);
         else effects.GetInt(col, out value);
-        float level = value * 0.1f;
+        float level = GameMath.Ps2Mul(GameMath.CvtSW(value), 0.1f); // 2026-12-18
         if (Oleg_3095C8.Game_3095C8 is not { } game) return;
         game.SetSoundLevel_1E5FE8(level, 0);
         game.SetSoundLevel_1E5FE8(level, 1);
@@ -429,7 +429,7 @@ public sealed class SoundOptionsPage : OlegPage
         Find_2573E0(MusicItem)!.GetInt(col, out int m);
         Find_2573E0(OutputItem)!.GetInt(col, out int output);
         if (Oleg_3095C8.Game_3095C8 is not { } game) return;
-        float effects = e * 0.1f, music = m * 0.1f;
+        float effects = GameMath.Ps2Mul(GameMath.CvtSW(e), 0.1f), music = GameMath.Ps2Mul(GameMath.CvtSW(m), 0.1f); // 2026-12-18
         game.SetSoundLevel_1E5FE8(effects, 0);
         game.SetSoundLevel_1E5FE8(effects, 1);
         game.SetSoundLevel_1E5FE8(effects, 3);
@@ -450,10 +450,10 @@ public sealed class ScreenPositionPage : OlegPage
     {
         if (Oleg_3095C8.Game_3095C8 is not { } game) return;
         var p = game.ScreenOffset_309728;
-        if (input.Has_25BBA8(MenuInput.Left, false)) p.X -= 0.015f;
-        else if (input.Has_25BBA8(MenuInput.Right, false)) p.X += 0.015f;
-        if (input.Has_25BBA8(MenuInput.Up, false)) p.Y -= 0.03f;
-        else if (input.Has_25BBA8(MenuInput.Down, false)) p.Y += 0.03f;
+        if (input.Has_25BBA8(MenuInput.Left, false)) p.X = GameMath.Ps2Sub(p.X, 0.015f); // 2026-12-18
+        else if (input.Has_25BBA8(MenuInput.Right, false)) p.X = GameMath.Ps2Add(p.X, 0.015f); // 2026-12-18
+        if (input.Has_25BBA8(MenuInput.Up, false)) p.Y = GameMath.Ps2Sub(p.Y, 0.03f); // 2026-12-18
+        else if (input.Has_25BBA8(MenuInput.Down, false)) p.Y = GameMath.Ps2Add(p.Y, 0.03f); // 2026-12-18
         game.ScreenOffset_309728 = p;
     }
 

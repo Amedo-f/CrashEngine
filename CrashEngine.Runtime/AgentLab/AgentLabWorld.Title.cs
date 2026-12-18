@@ -255,7 +255,7 @@ public sealed partial class AgentLabWorld
             StartChunk_500 = TitleChunk_30BB00;
             float r = Rng.GetRandFloat_18C0B8();
             int picture = 3;
-            if (r < 1f) picture = GameMath.Trunc(r * 3f) + 1;
+            if (r < 1f) picture = GameMath.Trunc(GameMath.Ps2Mul(r, 3f)) + 1; // 2026-12-18
             uint high = (uint)(Oleg.Picture_318 >> 32);
             high = (high & 0xFFFE01FFu) | (((uint)picture & 0xFF) << 9);
             Oleg.Picture_318 = (Oleg.Picture_318 & 0xFFFFFFFFul) | ((ulong)high << 32);
@@ -296,7 +296,7 @@ public sealed partial class AgentLabWorld
     public bool RequestRandomMovie_17B8B0(int fadeTicks, int first, int last)
     {
         float r = Rng.GetRandFloat_18C0B8();
-        if (r < 1f) last = first + GameMath.Trunc((last - first + 1) * r);
+        if (r < 1f) last = first + GameMath.Trunc(GameMath.Ps2Mul(GameMath.CvtSW(last - first + 1), r)); // 2026-12-18
         RequestMovie_17B868(fadeTicks, last);
         return true;
     }
