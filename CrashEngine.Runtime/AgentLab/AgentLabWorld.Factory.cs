@@ -19,6 +19,13 @@ public sealed partial class AgentLabWorld
         return _characters_80[n] is { Destroyed: false, Released: false } kept ? kept : null;
     }
 
+    // 2026-12-17
+    public AgentLabAgent? PlayedSlot()
+    {
+        int slot = (int)(Progression >> 8) & 0xF;
+        return slot == 6 ? null : PlayerSlot_570(slot);
+    }
+
     // Amedo 2026-12-12
     private void ForgetCharacter_80(AgentLabAgent agent)
     {

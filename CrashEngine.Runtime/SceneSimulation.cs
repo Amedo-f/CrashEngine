@@ -225,6 +225,11 @@ public sealed partial class SceneSimulation
     {
         var agent = new AgentLabAgent(World, inst, ObjectOf(inst), entity.Get<AnimatedObject>()) { Chunk = chunk }; // Amedo 2026-12-01
         entity.Add(agent);
+        if ((inst.StateFlags & 0x40) != 0) // 2026-12-17
+        {
+            string home = World.StateChunkOf(inst.Section, chunk);
+            agent.SetStateSlot_16(home, World.NextPersistentFlagSlot_268060(home));
+        }
         var (position, rotation) = AgentLabAgent.InstanceRecordPlace_25D828(entity, inst); // 2026-12-07
         agent.MakePlace_25D828(position, rotation); // 2026-12-07
         if (NotChunkOwn_265F88(chunk, inst.Section)) agent.AddCreationFlags_25D828(0x2000); // 2026-12-07
@@ -327,6 +332,7 @@ public sealed partial class SceneSimulation
         c.StrafeTarget_124 = () => agent.Keys.Count > 0 ? agent.Keys[0] : null; // Amedo
         c.StartQuery = (most, unwanted, wanted, skipSelf) => world.StartQuery(most, unwanted, wanted, true, skipSelf ? agent : null); // Amedo 2026-12-07
         c.ChunkCells = () => agent.Chunk.Cells_160; // Amedo 2026-12-07
+        c.StickCamera_A0_10 = () => _chunkViewTurns ? agent.Chunk.CameraMatrix_10 : null; // Amedo 2026-12-17
         c.IsPlayer_13F518 = () => ReferenceEquals(world.Player, agent); // Amedo 2026-12-10
         c.InstanceBox = () => (agent.Cell.BoxMin_40, agent.Cell.BoxMax_50); // 2026-12-10
         c.Collect = owner => { if (owner is AgentLabAgent picked) picked.CollectBy(agent); }; // Amedo 2026-10-06
@@ -354,8 +360,8 @@ public sealed partial class SceneSimulation
         c.Alive = () => !agent.Destroyed; // Amedo 2026-10-05
         c.ClearInstanceFlags = (owner, bits) => { if (owner is AgentLabAgent a) a.ClearAgentFlags(bits); else if (owner is DynamicSceneryInstance d) d.AgentFlags &= ~bits; }; // Amedo 2026-10-06
         c.SetInstanceFlags = (owner, bits) => { if (owner is AgentLabAgent a) a.SetAgentFlags(bits); else if (owner is DynamicSceneryInstance d) d.AgentFlags |= bits; }; // Amedo 2026-10-06
-        c.HeldMatrix_11C = () => agent.Held11C is { } held ? held.GameMatrix : null;
-        c.SetHeldMatrix_11C = m => { if (agent.Held11C is { } held) held.GameMatrix = m; };
+        c.Held_11C = () => agent.Held11C; // Amedo 2026-12-17
+        c.HeldMoved_11C = held => (held as AgentLabAgent)?.PlaceMoved(); // Amedo 2026-12-17
         c.LookTarget = agent.CharacterLookTarget_130958; // Amedo 2026-10-02
         c.BodyOf = owner => (owner as AgentLabAgent)?.Component5; // Amedo 2026-10-06
         c.WakeBody = owner => (owner as AgentLabAgent)?.Wake_291308(); // Amedo 2026-10-06
@@ -411,7 +417,7 @@ public sealed partial class SceneSimulation
         c.GunHolder = () => world.GunHolder_30A5B0 = agent; // Amedo
         c.HullHits = agent.HullHits_136B70; // Amedo
         c.Progression = () => world.Progression; // Amedo
-        c.Clock = () => world.NowTicks; // Amedo
+        c.Clock = () => (int)agent.ContextClock_197618().Time_04; // 2026-12-15
         c.KindSetUp_134F18(); // Amedo
         c.SetKindBoxes_13C758(agent.ParamInt_2619D8(0)); // Amedo 2026-10-03
         if (agent.Anim is { } anim) anim.Controllers = c.Bones;
@@ -710,7 +716,8 @@ public sealed partial class SceneSimulation
         World.Video.Reset_29DD48(); // 2026-12-03
         World.ResetSound_1DFDD0(); // Amedo 2026-12-11
         World.Particles?.KillParticles_1B9AB0(); // Amedo
-        World.ResetChunks_2687E0(World.ResetKind); // 2026-12-04
+        World.ResetHudAndTriggers(); // Amedo 2026-12-17
+        World.ResetChunks_2687E0((uint)World.ResetKind < 2u); // 2026-12-17
         World.LoadChunkTriggers_26DDE8(); // Amedo
         World.UpdateGlobalInstances_198F90(); // 2026-12-04
         if (World.Player is not { Destroyed: false, Released: false }) BindPlayer(); // Amedo 2026-12-04

@@ -39,7 +39,6 @@ public sealed partial class SceneSimulation
             World.SetPlayer_30A5A8(target, c);
             if (!ReferenceEquals(World.RootChunk, target.Chunk)) MovePlayer_1954A8(target.Chunk);
             World.CutsceneCamera?.SwitchPlayerCamera_177A90(); // Amedo 2026-11-11
-            World.CutsceneCamera?.CameraFocusObject_10F2D8(null);
         }
         World.Progression = (World.Progression & ~(0xFu << shift)) | ((uint)slot & 0xF) << shift;
         _log?.Invoke($"[AgentLab {World.Now:0.00}s] switch character: slot {old} ({before?.Entity.Name ?? "-"}) -> slot {slot} ({target.Entity.Name}){(primary ? ", now the player" : ", second")} (0x177A90)");
@@ -123,8 +122,7 @@ public sealed partial class SceneSimulation
             e.Parent?.RemoveChild(e);
             home.AddChild(e);
         }
-        agent.CanChangeChunk_23D060(target); // Amedo
-        AgentLab.AgentLabWorld.MoveToChunk_1ED188(target, agent.Cell); // 2026-12-14
+        AgentLab.AgentLabWorld.MoveToChunk_1ED188(target, agent.Cell); // 2026-12-17
         agent.LeaveGlobal();
         SnapDisplay(e);
         if (agent.OwnCharacter is { } c && target.Collision is { } collision) c.CollisionWorld = collision;

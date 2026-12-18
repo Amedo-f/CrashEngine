@@ -100,7 +100,7 @@ public sealed partial class AgentLabWorld
         {
             float r = Rng.GetRandFloat_18C0B8();
             int picture = 3;
-            if (r < 1f) picture = GameMath.Trunc(r * 3f) + 1;
+            if (r < 1f) picture = GameMath.Trunc(GameMath.Ps2Mul(r, 3f)) + 1; // 2026-12-18
             uint high = (uint)(Oleg.Picture_318 >> 32);
             high = (high & 0xFFFE01FFu) | (((uint)picture & 0xFF) << 9);
             Oleg.Picture_318 = (Oleg.Picture_318 & 0xFFFFFFFFul) | ((ulong)high << 32);
@@ -162,7 +162,7 @@ public sealed partial class AgentLabWorld
 
     public void AddLives(int n, AgentLabAgent caller)
     {
-        if (n <= 0 && !ReferenceEquals(caller, Player)) return;
+        if (n <= 0 && !ReferenceEquals(caller, PlayedSlot())) return; // 2026-12-17
         ChangeLives_1712D8(n, fromWumpa: false); // Amedo 2026-10-01
         Log?.Invoke($"[AgentLab {Now:0.00}s] lives {(n < 0 ? "" : "+")}{n} -> {Lives}");
     }
@@ -405,14 +405,19 @@ public sealed partial class AgentLabWorld
         _orderDirty = true; // Amedo 2026-10-01
     }
 
-    // 2026-12-04
-    internal void ResetChunks_2687E0(int kind)
+    // Amedo 2026-12-17
+    internal void ResetHudAndTriggers()
     {
-        BottomShown = false; // Amedo
+        BottomShown = false;
         BottomHideTicks = 0;
         ResetTriggers();
+    }
+
+    // 2026-12-17
+    internal void ResetChunks_2687E0(bool kept)
+    {
         _lifeStates.Clear();
-        if (kind < 2) _keptStates.Clear();
+        if (kept) _keptStates.Clear();
         GlobalCounters.Clear(); // 2026-12-05
     }
 

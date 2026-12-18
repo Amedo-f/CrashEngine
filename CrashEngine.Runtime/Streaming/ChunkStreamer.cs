@@ -170,6 +170,7 @@ public sealed class ChunkStreamer
             if (!notWorse) r.Flags4 = (r.Flags4 & 0xFFFFFFF0) | (uint)(b & 0xF);
         }
         if (Mode == 0) return; // Amedo 2026-09-30
+        if (Mode == 5 && !r.WantsObjects && !r.WantsScenery) return; // 2026-12-17
         bool loaded = r.Links is { Count: > 0 }; // Amedo 2026-09-30
         bool queued = loaded; // Amedo
         if (r.Links is not { } links) links = NoLinks; // Amedo
@@ -177,11 +178,11 @@ public sealed class ChunkStreamer
         {
             int na = a != 0xF && link.Field != 0 ? a + 1 : 0xF;
             int nb = b != 0xF ? b + 1 : 0xF;
-            var target = (link.Target is { } held && Resources.Contains(held) ? held : null)
-                         ?? Find_2AA7F8(link.Path) ?? (Mode != 1 ? Create_2AA590(link.Path, 0xF) : null);
+            var held = link.Target is { } h && Resources.Contains(h) ? h : null; // Amedo
+            if (held is not null) link.Flags = (link.Flags & ~StreamLink.TargetPresent) | (held.SceneryLoaded ? StreamLink.TargetPresent : 0u); // 2026-12-17
+            link.Flags = (link.Flags & ~StreamLink.TargetReady) | (held?.ObjectsLoaded == true ? StreamLink.TargetReady : 0u); // 2026-12-17
+            var target = held ?? Find_2AA7F8(link.Path) ?? (Mode != 1 ? Create_2AA590(link.Path, 0xF) : null);
             link.Target = target;
-            link.Flags = (link.Flags & ~StreamLink.TargetPresent) | (target?.SceneryLoaded == true ? StreamLink.TargetPresent : 0u);
-            link.Flags = (link.Flags & ~StreamLink.TargetReady) | (target?.ObjectsLoaded == true ? StreamLink.TargetReady : 0u);
             if (target is null) { loaded = queued = false; continue; } // Amedo 2026-09-30
             if (link.Boxes.Count > 0 && !HasViewer) // Amedo 2026-11-16
             {

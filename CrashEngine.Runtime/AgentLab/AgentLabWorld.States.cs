@@ -11,19 +11,33 @@ public sealed partial class AgentLabWorld
 {
     private const uint StateFlagHasState = 0x40, StateFlagKept = 0x80;
     internal int CountedInstances_309D5C; // 2026-12-03
+    internal static int ScriptFlag_309560; // 2026-12-18
+    internal static byte TriggerRank_309D49 = 0xFF; // 2026-12-18
     private const uint StateCapacity = 0x100;
 
     private readonly HashSet<(string Chunk, uint Id)> _keptStates = new();
     private readonly HashSet<(string Chunk, uint Id)> _lifeStates = new();
     private readonly ConditionalWeakTable<BaseTwinSection, string> _stateChunks = new();
+    private readonly Dictionary<string, ushort> _flagSlots_24 = new(); // 2026-12-17
 
     private HashSet<(string Chunk, uint Id)>? StatesOf(AgentLabAgent agent, out (string Chunk, uint Id) key)
     {
-        var (section, id) = agent.StateSlot_16(); // Amedo
-        key = (_stateChunks.TryGetValue(section, out var chunk) ? chunk : StreamLink.Normalize(agent.Chunk.Name), id);
+        key = agent.StateSlot_16(); // 2026-12-17
         uint flags = agent.Instance.Source.StateFlags;
-        if ((flags & StateFlagHasState) == 0 || id >= StateCapacity) return null;
+        if ((flags & StateFlagHasState) == 0 || key.Id >= StateCapacity) return null;
         return (flags & StateFlagKept) != 0 ? _keptStates : _lifeStates;
+    }
+
+    // 2026-12-17
+    internal string StateChunkOf(BaseTwinSection section, WorldChunk chunk) =>
+        _stateChunks.TryGetValue(section, out var name) ? name : StreamLink.Normalize(chunk.Name);
+
+    // 2026-12-17
+    internal uint NextPersistentFlagSlot_268060(string chunk)
+    {
+        _flagSlots_24.TryGetValue(chunk, out ushort slot);
+        _flagSlots_24[chunk] = (ushort)(slot + 1);
+        return slot;
     }
 
     public void SetZoneState(AgentLabAgent agent, bool on)
@@ -55,6 +69,7 @@ public sealed partial class AgentLabWorld
     {
         string name = StreamLink.Normalize(chunk.Name);
         _lifeStates.RemoveWhere(s => s.Chunk == name);
+        _flagSlots_24.Remove(name); // 2026-12-17
     }
 
     // Amedo 2026-11-16
@@ -85,6 +100,8 @@ public sealed partial class AgentLabWorld
     internal void RestoreChunkStates_263B38(SaveStream stream)
     {
         _keptStates.Clear();
+        _lifeStates.Clear(); // 2026-12-17
+        _flagSlots_24.Clear(); // 2026-12-17
         int count = stream.ReadCount_8C();
         Span<byte> bits = stackalloc byte[0x20];
         for (int i = 0; i < count; i++)
@@ -94,6 +111,7 @@ public sealed partial class AgentLabWorld
             stream.ReadBytes_14(bits);
             for (uint id = 0; id < StateCapacity; id++)
                 if ((bits[(int)(id >> 3)] & (1 << (int)(id & 7))) != 0) _keptStates.Add((name, id));
+                else _keptStates.Remove((name, id)); // 2026-12-17
         }
     }
 }

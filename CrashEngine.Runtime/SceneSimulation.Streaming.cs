@@ -263,6 +263,7 @@ public sealed partial class SceneSimulation
         if (player && found.Target is { ObjectsLoaded: false } pending && _parsing.ContainsKey(pending.Name)) FinishNow(pending); // Amedo 2026-09-29
         if (found.Target is not { ObjectsLoaded: true, Tag: WorldChunk target })
         {
+            RefuseBodies_28D698(agent); // 2026-12-17
             RefuseUnloaded_13BEA0(agent);
             return null;
         }
@@ -276,6 +277,13 @@ public sealed partial class SceneSimulation
             _log?.Invoke($"[stream] character crossed {chunk.Name} -> {target.Name} at {agent.GamePosition} ({string.Join(", ", moving.Select(a => a.Entity.Name.Split("_act_").Last()))})"); // Amedo
         }
         return agent.Chunk;
+    }
+
+    // 2026-12-17
+    private static void RefuseBodies_28D698(AgentLabAgent agent)
+    {
+        if (agent.Component5 is { } body && !ReferenceEquals(body, agent.OwnCharacter?.Body5)) body.CanChangeChunk_28D698(false, default, agent.KeptPosition_C0);
+        agent.OwnCharacter?.Body5?.CanChangeChunk_28D698(false, default, agent.KeptPosition_C0);
     }
 
     // 2026-12-04
@@ -318,6 +326,12 @@ public sealed partial class SceneSimulation
     {
         if (InstancesOf(target) is not { } home) return;
         Transfer_197650(player, obj, target, home, moving);
+        if (!_chunkViewTurns) // Amedo 2026-12-17
+        {
+            character.CameraRight = GameMath.TransformVector3ThroughLink_1E9A60(character.CameraRight, 0f, obj, false);
+            character.CameraUp = GameMath.TransformVector3ThroughLink_1E9A60(character.CameraUp, 0f, obj, false);
+            character.CameraForward = GameMath.TransformVector3ThroughLink_1E9A60(character.CameraForward, 0f, obj, false);
+        }
         World.SetRoot(target);
         _crossedThisTick = true; // Amedo 2026-09-29
         if (target.Collision is { } collision) character.CollisionWorld = collision;
