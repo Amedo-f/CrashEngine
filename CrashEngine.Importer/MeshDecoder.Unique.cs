@@ -32,9 +32,8 @@ public static partial class MeshDecoder
         if (!tables.Objects.TryGetValue(objectId, out var source)) { log = $"ObjectId 0x{objectId:X4} not found"; return null; }
 
         var clone = CloneItem(source);
-        var globalObjSec = CodeSection(tables.GlobalSource, Constants.CODE_GAME_OBJECTS_SECTION);
         ushort id;
-        do id = NewCodeLocalId(objSec); while (tables.Objects.ContainsKey(id) || globalObjSec?.ContainsItem(id) == true);
+        id = NewGameObjectId(objSec, tables); // Amedo 2026-12-20
         clone.SetID(id);
         objSec.AddItem(clone);
         tables.Objects[id] = clone;
@@ -304,7 +303,7 @@ public static partial class MeshDecoder
             if (!tables.OGIs.TryGetValue(oldOgi, out var srcOgi)) continue;
             var ogi = CloneItem(srcOgi);
             ushort ogiId;
-            do ogiId = NewCodeLocalId(ogiSec); while (tables.OGIs.ContainsKey(ogiId));
+            ogiId = NewGameOgiId(ogiSec, tables); // Amedo 2026-12-20
             ogi.SetID(ogiId);
 
             for (int r = 0; r < ogi.RigidModelIds.Count; r++)

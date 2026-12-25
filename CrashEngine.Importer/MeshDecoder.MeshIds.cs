@@ -161,13 +161,15 @@ public static partial class MeshDecoder
         if (objSec is null || ogiSec is null || rmSec is null || modelSec is null || gfx is null)
         { log = "chunk is missing a required CODE/GRAPHICS section"; return null; }
 
+        foreach (var kv in BuildModelLookup(gfx)) tables.Models.TryAdd(kv.Key, kv.Value); // Amedo 2026-12-20
+
         var materialsById = BuildMaterialLookup(gfx);
         if (tables.GlobalSource?.GetItem<PS2AnyGraphicsSection>((uint)Constants.LEVEL_GRAPHICS_SECTION) is { } globalGfx) // Amedo
             foreach (var kv in BuildMaterialLookup(globalGfx)) materialsById.TryAdd(kv.Key, kv.Value);
 
         var newObj  = CloneItem(srcObj);
         uint newObjId;
-        do newObjId = NewCodeLocalId(objSec); while (tables.Objects.ContainsKey(newObjId)); // Amedo
+        newObjId = NewGameObjectId(objSec, tables); // Amedo 2026-12-20
         newObj.SetID(newObjId);
 
         var rmIdMap = new Dictionary<uint, uint>();
@@ -181,7 +183,7 @@ public static partial class MeshDecoder
 
             var newOgi = CloneItem(srcOgi);
             ushort newOgiId;
-            do newOgiId = NewCodeLocalId(ogiSec); while (tables.OGIs.ContainsKey(newOgiId)); // Amedo
+            newOgiId = NewGameOgiId(ogiSec, tables); // Amedo 2026-12-20
             newOgi.SetID(newOgiId);
 
             for (int r = 0; r < newOgi.RigidModelIds.Count; r++)
@@ -223,6 +225,7 @@ public static partial class MeshDecoder
             ogiSec.AddItem(newOgi);
             tables.OGIs[newOgiId] = newOgi;
             newObj.OGISlots[i] = newOgiId;
+            ReplaceRefOgi(newObj, oldOgiId, newOgiId); // Amedo 2026-12-20
         }
 
         if (!anyMesh)

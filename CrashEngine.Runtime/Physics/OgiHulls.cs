@@ -29,6 +29,13 @@ public static class OgiHulls
 
     private static readonly ConditionalWeakTable<PS2AnyOGI, GameOgi> Games = new(); // Amedo 2026-12-07
 
+    // Amedo 2026-12-20
+    public static void Forget(PS2AnyOGI ogi)
+    {
+        Local.Remove(ogi);
+        Games.Remove(ogi);
+    }
+
     // Amedo 2026-12-07
     public static GameOgi Game(PS2AnyOGI ogi) => Games.GetValue(ogi, o =>
     {

@@ -45,7 +45,6 @@ public static partial class MeshDecoder
 
         var globalCode   = globalRm2?.GetItem<BaseTwinSection>((uint)Constants.LEVEL_CODE_SECTION);
         var globalOgiSec = globalCode?.GetItem<BaseTwinSection>((uint)Constants.CODE_OGIS_SECTION);
-        var globalObjSec = globalCode?.GetItem<BaseTwinSection>((uint)Constants.CODE_GAME_OBJECTS_SECTION);
         var globalAnimSec = globalCode?.GetItem<BaseTwinSection>((uint)Constants.CODE_ANIMATIONS_SECTION);
         var globalGfx    = globalRm2?.GetItem<PS2AnyGraphicsSection>((uint)Constants.LEVEL_GRAPHICS_SECTION);
         var globalMatSec = globalGfx?.GetItem<BaseTwinSection>((uint)Constants.GRAPHICS_MATERIALS_SECTION);
@@ -186,8 +185,7 @@ public static partial class MeshDecoder
         ogi.SkinInverseBindMatrices = new List<TwinMat4>();
         foreach (var j in joints)
             ogi.SkinInverseBindMatrices.Add(ToTwinMat4(Matrix4x4.Invert(rest[j.Index], out var inv) ? inv : Matrix4x4.Identity));
-        uint ogiId = 0;
-        while (destOgiSec.ContainsItem(ogiId) || (globalOgiSec?.ContainsItem(ogiId) ?? false)) ogiId++;
+        uint ogiId = NewGameOgiId(destOgiSec, destTables); // Amedo 2026-12-20
         ogi.SetID(ogiId);
         destOgiSec.AddItem(ogi);
         destTables.OGIs[ogiId] = ogi;
@@ -206,8 +204,7 @@ public static partial class MeshDecoder
             nextAnim++;
         }
 
-        uint objId = 0;
-        while (destObjSec.ContainsItem(objId) || (globalObjSec?.ContainsItem(objId) ?? false)) objId++;
+        uint objId = NewGameObjectId(destObjSec, destTables); // Amedo 2026-12-20
         var obj = new PS2AnyObject
         {
             Type = Twinsanity.TwinsanityInterchange.Interfaces.Items.RM.Code.ITwinObject.ObjectType.GenericObject,
@@ -216,6 +213,8 @@ public static partial class MeshDecoder
         };
         if (animIds.Count == 0) { obj.OGISlots.Add((ushort)ogiId); obj.AnimationSlots.Add(0xFFFF); }
         foreach (var a in animIds) { obj.OGISlots.Add((ushort)ogiId); obj.AnimationSlots.Add(a); }
+        obj.RefOGIs.Add((ushort)ogiId); // Amedo 2026-12-20
+        obj.RefAnimations.AddRange(animIds); // Amedo 2026-12-20
         obj.SetID(objId);
         destObjSec.AddItem(obj);
         destTables.Objects[objId] = obj;

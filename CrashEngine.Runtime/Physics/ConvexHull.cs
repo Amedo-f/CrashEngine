@@ -29,6 +29,34 @@ public sealed class ConvexHull
         FaceVerts = b.UnkBytes2.ToArray(),
     };
 
+    // Amedo 2026-12-20
+    public TwinBoundingBoxBuilder ToBuilder()
+    {
+        static Twinsanity.TwinsanityInterchange.Common.Vector4 V(float x, float y, float z, float w) => new(x, y, z, w);
+        var b = new TwinBoundingBoxBuilder();
+        b.BoundingBoxPoints.AddRange(Points.Select(p => V(p.X, p.Y, p.Z, 1f)));
+        b.UnkVectors1.AddRange(Faces.Select(f => V(f.X, f.Y, f.Z, f.W)));
+        b.UnkVectors2.AddRange(EdgeDirs.Select(d => V(d.X, d.Y, d.Z, 1f)));
+        b.UnkVectors3.AddRange(Normals.Select(n => V(n.X, n.Y, n.Z, 1f)));
+        b.UnkShorts.AddRange(Edges.Select(e => (ushort)(e.A | e.B << 8)));
+        b.UnkBytes1.AddRange(FaceStart);
+        b.UnkBytes2.AddRange(FaceVerts);
+        return b;
+    }
+
+    // 2026-12-24
+    public ConvexHull HullCopy_1FFE50() => new()
+    {
+        Points    = (Vector3[])Points.Clone(),
+        Faces     = (Vector4[])Faces.Clone(),
+        EdgeDirs  = (Vector3[])EdgeDirs.Clone(),
+        Normals   = (Vector3[])Normals.Clone(),
+        Edges     = ((byte A, byte B)[])Edges.Clone(),
+        FaceStart = (byte[])FaceStart.Clone(),
+        FaceVerts = (byte[])FaceVerts.Clone(),
+        Surface   = Surface,
+    };
+
     private const float OnHullPlane = 5e-05f;
     private const float LengthEpsilon = 2.4999998e-09f;
 

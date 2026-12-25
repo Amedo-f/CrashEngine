@@ -210,9 +210,12 @@ public sealed partial class GameScene : Scene
             var touched = MeshDecoder.BakeInstanceScale(gl, chunkSource.MeshTables, privateObjId.Value, scale);
             if (touched.Count == 0) continue;
 
+            RecordBakedScale(chunkSource, data.ObjectId, (ushort)privateObjId.Value, scale); // Amedo 2026-12-20
+            ushort scaledFrom = data.ObjectId; // Amedo 2026-12-20
             data.ObjectId = (ushort)privateObjId.Value;
             data.Source.ObjectId = (ushort)privateObjId.Value;
             MeshDecoder.BuildMeshForInstance(gl, chunkSource.MeshTables, e);
+            CarryObjectCollision(chunkSource, scaledFrom, data.ObjectId, e); // Amedo 2026-12-20
 
             _browser.Log($"Baked scale ({scale.X:F2}, {scale.Y:F2}, {scale.Z:F2}) into {e.Name}'s own private mesh " +
                          $"copy (ObjectId 0x{privateObjId.Value:X4}, RigidModel id(s): " +
@@ -222,6 +225,9 @@ public sealed partial class GameScene : Scene
             e.Transform.Scale = Vector3.One;
             e.Transform.LocalMatrix = Matrix4x4.CreateFromQuaternion(rot) * Matrix4x4.CreateTranslation(pos);
         }
+        WriteBakedScales(chunkRoot, chunkSource); // Amedo 2026-12-20
+        RefreshObjectCollision(chunkRoot, chunkSource); // Amedo 2026-12-20
+        WriteObjectCollision(chunkRoot, chunkSource); // Amedo 2026-12-20
     }
 
     private void SyncParticleEmitters(Entity chunkRoot)

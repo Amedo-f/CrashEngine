@@ -285,7 +285,7 @@ public static partial class MeshDecoder // Amedo 2026-10-05
         if (ogiSec is null) { log = "chunk has no OGIs section"; return false; }
 
         var newOgi = CloneItem(targetOgi);
-        ushort newId = NewCodeLocalId(ogiSec);
+        ushort newId = NewGameOgiId(ogiSec, tables); // Amedo 2026-12-20
         newOgi.SetID(newId);
         newOgi.SkinID      = sourceOgi.SkinID;
         newOgi.BlendSkinID = sourceOgi.BlendSkinID;
@@ -295,6 +295,7 @@ public static partial class MeshDecoder // Amedo 2026-10-05
         ushort oldId = (ushort)targetOgi.GetID();
         for (int i = 0; i < targetObj.OGISlots.Count; i++)
             if (targetObj.OGISlots[i] == oldId) targetObj.OGISlots[i] = newId;
+        ReplaceRefOgi(targetObj, oldId, newId); // Amedo 2026-12-20
 
         originalOgiId = oldId;
         clonedOgiId   = newId;
@@ -327,6 +328,7 @@ public static partial class MeshDecoder // Amedo 2026-10-05
 
         for (int i = 0; i < targetObj.OGISlots.Count; i++)
             if (targetObj.OGISlots[i] == from) targetObj.OGISlots[i] = to;
+        ReplaceRefOgi(targetObj, from, to); // Amedo 2026-12-20
         return true;
     }
 

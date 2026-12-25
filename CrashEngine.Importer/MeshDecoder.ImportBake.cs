@@ -232,14 +232,12 @@ public static partial class MeshDecoder
     private static uint AddImportedObject(RmTables tables, BaseTwinSection ogiSec, BaseTwinSection objSec,
         BaseTwinSection? globalOgiSec, BaseTwinSection? globalObjSec, PS2AnyOGI ogi, string namePrefix, out uint ogiId)
     {
-        ogiId = 0;
-        while (ogiSec.ContainsItem(ogiId) || (globalOgiSec?.ContainsItem(ogiId) ?? false)) ogiId++;
+        ogiId = NewGameOgiId(ogiSec, tables); // Amedo 2026-12-20
         ogi.SetID(ogiId);
         ogiSec.AddItem(ogi);
         tables.OGIs[ogiId] = ogi;
 
-        uint objId = 0;
-        while (objSec.ContainsItem(objId) || (globalObjSec?.ContainsItem(objId) ?? false)) objId++;
+        uint objId = NewGameObjectId(objSec, tables); // Amedo 2026-12-20
         var obj = new PS2AnyObject
         {
             Type = Twinsanity.TwinsanityInterchange.Interfaces.Items.RM.Code.ITwinObject.ObjectType.GenericObject,
@@ -247,6 +245,7 @@ public static partial class MeshDecoder
             BehaviourPack = new Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code.AgentLab.PS2BehaviourCommandPack(),
         };
         obj.OGISlots.Add((ushort)ogiId);
+        obj.RefOGIs.Add((ushort)ogiId); // Amedo 2026-12-20
         obj.AnimationSlots.Add(0xFFFF);
         obj.SetID(objId);
         objSec.AddItem(obj);
@@ -300,6 +299,7 @@ public static partial class MeshDecoder
             uint newModelId = NewGraphicsLocalId(dest.Models);
             model.SetID(newModelId);
             dest.Models.AddItem(model);
+            destTables.Models[newModelId] = model; // Amedo 2026-12-20
             rec.ModelIds.Add(newModelId);
 
             var rm = new PS2AnyRigidModel { Model = newModelId };

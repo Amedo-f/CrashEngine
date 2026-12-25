@@ -23,6 +23,7 @@ public sealed partial class GameScene : Scene
         DrawInspectorChunkTransform(e);
 
         DrawCollisionSection(e);
+        DrawObjectCollisionSection(e); // Amedo 2026-12-20
         DrawArraySection(e);
 
         var mr = e.Get<CrashEngine.Importer.MeshRenderer>();

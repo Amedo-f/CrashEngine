@@ -62,7 +62,7 @@ public sealed partial class GameScene
                 if (e.Get<CollisionShapeMarker>() is not null && seen.Add(e)) _collisionOutlined.Add(e);
     }
 
-    private bool CollisionOverlayActive => _workspace == Workspace.Scene && !PlayFullView && _camera is not null;
+    private bool CollisionOverlayActive => _workspace == Workspace.Scene && SceneToolsOn && _camera is not null; // Amedo 2026-12-21
 
     private void DrawCollisionOutlines()
     {
@@ -70,13 +70,13 @@ public sealed partial class GameScene
         RefreshCollisionOutlines();
         if (_collisionOutlined.Count == 0) return;
         int w = ViewW, h = ViewH;
-        var draw = ImGui.GetForegroundDrawList();
-        draw.PushClipRect(ViewOrigin, ViewOrigin + new Vector2(w, h));
+        var draw = ImGui.GetBackgroundDrawList(); // Amedo 2026-12-20
+        ClipToView(draw); // Amedo 2026-12-20
         int budget = CollisionOutlineEdgeLimit;
         foreach (var e in _collisionOutlined)
             if (e.Parent is not null)
                 foreach (var (a, b) in CollisionShapeEdges(e, ref budget))
-                    if (WorldToScreen(a, w, h, out var sa) && WorldToScreen(b, w, h, out var sb)) draw.AddLine(sa, sb, CollisionOutlineColor, 1.5f);
+                    if (LineToScreen(a, b, w, h, out var sa, out var sb)) draw.AddLine(sa, sb, CollisionOutlineColor, 1.5f); // Amedo 2026-12-20
         (Entity? Entity, int Face) hot = _collisionDrag is { } drag ? (drag.Entity, drag.Face)
             : HoveredCollisionHandle(Input.MousePosition, w, h) is { } hover ? (hover.Entity, hover.Face) : (null, -1);
         foreach (var handle in VisibleCollisionHandles())

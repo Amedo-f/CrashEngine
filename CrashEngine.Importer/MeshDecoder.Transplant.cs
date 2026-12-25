@@ -28,6 +28,38 @@ public static partial class MeshDecoder
         return clone;
     }
 
+    // Amedo 2026-12-20
+    private const ushort FirstFreeObjectId = 0x48C, ObjectTableSize = 1500;
+    private const ushort FirstFreeOgiId = 0x47D, OgiTableSize = 1500;
+
+    private static ushort NewGameObjectId(BaseTwinSection objSec, RmTables tables) =>
+        NewGameCodeId(objSec, FirstFreeObjectId, ObjectTableSize,
+            id => tables.Objects.ContainsKey(id) || CodeSection(tables.GlobalSource, Constants.CODE_GAME_OBJECTS_SECTION)?.ContainsItem(id) == true);
+
+    private static ushort NewGameOgiId(BaseTwinSection ogiSec, RmTables tables) =>
+        NewGameCodeId(ogiSec, FirstFreeOgiId, OgiTableSize,
+            id => tables.OGIs.ContainsKey(id) || CodeSection(tables.GlobalSource, Constants.CODE_OGIS_SECTION)?.ContainsItem(id) == true);
+
+    private static ushort NewGameCodeId(BaseTwinSection section, ushort first, ushort tableSize, Func<ushort, bool> taken)
+    {
+        int span = tableSize - first;
+        int start = IdRandom.Next(span);
+        for (int k = 0; k < span; k++)
+        {
+            ushort id = (ushort)(first + (start + k) % span);
+            if (!section.ContainsItem(id) && !taken(id)) return id;
+        }
+        throw new InvalidOperationException($"no free id left between 0x{first:X} and 0x{tableSize - 1:X}: the original game's table holds {tableSize}.");
+    }
+
+    // Amedo 2026-12-20
+    private static void ReplaceRefOgi(PS2AnyObject obj, ushort oldOgiId, ushort newOgiId)
+    {
+        int at = obj.RefOGIs.IndexOf(oldOgiId);
+        if (at >= 0) obj.RefOGIs[at] = newOgiId;
+        else if (!obj.RefOGIs.Contains(newOgiId)) obj.RefOGIs.Add(newOgiId);
+    }
+
     private static ushort NewCodeLocalId(BaseTwinSection section)
     {
         var rng = IdRandom; // Amedo 2026-11-05
