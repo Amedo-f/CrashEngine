@@ -7,6 +7,74 @@ namespace CrashLauncher;
 
 public sealed partial class GameScene : Scene
 {
+    // Amedo 2026-12-20
+    private sealed class ShownEuler
+    {
+        public Vector3 Deg;
+        public Quaternion Q;
+        public readonly List<(Vector3 Deg, Quaternion Q)> Seen = new();
+
+        public void Show(Vector3 deg, Quaternion q)
+        {
+            if (!SameRotation(Q, q))
+            {
+                Seen.Add((Deg, Q));
+                if (Seen.Count > MostSeenEulers) Seen.RemoveAt(0);
+            }
+            (Deg, Q) = (deg, q);
+        }
+    }
+
+    private const int MostSeenEulers = 1024;
+
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Entity, ShownEuler> _shownEuler = new();
+
+    private static bool SameRotation(Quaternion a, Quaternion b) => MathF.Abs(Quaternion.Dot(a, b)) > 0.999999f;
+
+    private Vector3 ShownEulerOf(Entity e, Quaternion q, Vector3 canonicalDeg)
+    {
+        if (!_shownEuler.TryGetValue(e, out var shown))
+        {
+            _shownEuler.AddOrUpdate(e, new ShownEuler { Deg = canonicalDeg, Q = q });
+            return canonicalDeg;
+        }
+        if (SameRotation(shown.Q, q)) return shown.Deg;
+        int seen = shown.Seen.FindLastIndex(s => SameRotation(s.Q, q));
+        shown.Show(seen >= 0 ? shown.Seen[seen].Deg : EulerNear(q, shown.Deg), q);
+        return shown.Deg;
+    }
+
+    private void TypedEuler(Entity e, Vector3 deg, Quaternion q)
+    {
+        if (_shownEuler.TryGetValue(e, out var shown)) shown.Show(deg, q);
+        else _shownEuler.AddOrUpdate(e, new ShownEuler { Deg = deg, Q = q });
+    }
+
+    private static Vector3 EulerNear(Quaternion q, Vector3 nearDeg)
+    {
+        const float ToDeg = 180f / MathF.PI;
+        var m = Matrix4x4.CreateFromQuaternion(q);
+        var a = MatrixToEulerXYZ(m) * ToDeg;
+        var candidates = new List<Vector3> { a, new(a.X + 180f, 180f - a.Y, a.Z + 180f) };
+        if (MathF.Abs(m.M13) > 0.9999f && Matrix4x4.Invert(Matrix4x4.CreateRotationX(nearDeg.X / ToDeg) * Matrix4x4.CreateRotationY(a.Y / ToDeg), out var inv))
+        {
+            var rz = inv * m;
+            candidates.Add(new Vector3(nearDeg.X, a.Y, MathF.Atan2(rz.M12, rz.M11) * ToDeg));
+        }
+        Vector3 best = a;
+        float bestDist = float.MaxValue;
+        foreach (var c in candidates)
+        {
+            var w = new Vector3(Wrap(c.X, nearDeg.X), Wrap(c.Y, nearDeg.Y), Wrap(c.Z, nearDeg.Z));
+            if (MathF.Abs(Quaternion.Dot(EulerXYZToQuaternion(w / ToDeg), q)) < 0.9999f) continue;
+            float dist = Vector3.DistanceSquared(w, nearDeg);
+            if (dist < bestDist) { bestDist = dist; best = w; }
+        }
+        return best;
+
+        static float Wrap(float v, float near) => v + 360f * MathF.Round((near - v) / 360f);
+    }
+
     private void DrawInspectorTransform(Entity e)
     {
         ImGui.Separator();
@@ -30,16 +98,22 @@ public sealed partial class GameScene : Scene
             bool haveRot = true;
             Vector3 scaleForRot = Vector3.One, posForRot = Vector3.Zero;
             Vector3 eulerDeg;
+            Quaternion shownQ = Quaternion.Identity;
             if (lmForRot is { } mRot)
             {
                 if (Matrix4x4.Decompose(mRot, out scaleForRot, out var rotQ, out posForRot))
+                {
+                    shownQ = rotQ;
                     eulerDeg = MatrixToEulerXYZ(Matrix4x4.CreateFromQuaternion(rotQ)) * (180f / MathF.PI);
+                }
                 else { haveRot = false; eulerDeg = Vector3.Zero; }
             }
             else
             {
+                shownQ = e.Transform.Rotation;
                 eulerDeg = MatrixToEulerXYZ(Matrix4x4.CreateFromQuaternion(e.Transform.Rotation)) * (180f / MathF.PI);
             }
+            if (haveRot) eulerDeg = ShownEulerOf(e, shownQ, eulerDeg); // Amedo 2026-12-20
 
             ImGui.BeginDisabled(!haveRot);
             ImGui.SetNextItemWidth(-1f);
@@ -47,6 +121,7 @@ public sealed partial class GameScene : Scene
             if (rotChanged)
             {
                 var newQuat = EulerXYZToQuaternion(eulerDeg * (MathF.PI / 180f));
+                TypedEuler(e, eulerDeg, newQuat); // Amedo 2026-12-20
                 if (lmForRot is not null)
                 {
                     e.Transform.LocalMatrix = Matrix4x4.CreateScale(scaleForRot)
@@ -57,10 +132,12 @@ public sealed partial class GameScene : Scene
             }
             ImGui.EndDisabled();
 
-            var scale = lmForRot is not null ? scaleForRot : e.Transform.Scale;
+            var baked = BakedScaleOf(e); // Amedo 2026-12-20
+            var scale = (lmForRot is not null ? scaleForRot : e.Transform.Scale) * baked;
 
             void ApplyScale(Vector3 newScale)
             {
+                newScale /= baked; // Amedo 2026-12-20
                 if (lmForRot is not null)
                 {
                     var rotQ2 = Matrix4x4.Decompose(lmForRot.Value, out _, out var q2, out _) ? q2 : Quaternion.Identity;

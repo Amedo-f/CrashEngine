@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using CrashEngine.Importer;
 using CrashEngine.Install;
 using CrashEngine.Platform;
@@ -147,10 +148,40 @@ public sealed partial class GameScene
         });
     }
 
+    private const string BuiltProjectFolder = "build"; // Amedo 2026-12-21
+    private static readonly string[] BuiltProjectParts = // Amedo 2026-12-21
+        ["SavedChunks", "SavedChunks_NewGame", "Modern", "Modern_NewGame", Path.Combine("HD", "Textures"), Path.Combine("HD_NewGame", "Textures"),
+         Path.Combine("HD", "Skins"), Path.Combine("HD_NewGame", "Skins"), "Language"]; // Amedo 2026-12-23
+
+    // Amedo 2026-12-21
+    private void CopyProjectInto(string outDir, string projectRoot)
+    {
+        var project = Path.Combine(outDir, BuiltProjectFolder);
+        Directory.CreateDirectory(project);
+        foreach (var old in Directory.GetFiles(project, "*.tson")) File.Delete(old);
+        string? disc = null;
+        foreach (var tson in Directory.GetFiles(projectRoot, "*.tson"))
+        {
+            var json = JsonNode.Parse(File.ReadAllText(tson))!.AsObject();
+            if (disc is null && json["DiscContentPathPS2"] is JsonValue d && d.TryGetValue(out string? path) && Directory.Exists(path)) disc = path;
+            json.Remove("DiscContentPathPS2");
+            File.WriteAllText(Path.Combine(project, Path.GetFileName(tson)), json.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        }
+        int copied = FolderMirror.Copy(disc ?? Path.Combine(projectRoot, "disc", "ps2"), Path.Combine(project, "disc", "ps2"));
+        foreach (var part in BuiltProjectParts)
+        {
+            var from = Path.Combine(projectRoot, part);
+            if (Directory.Exists(from)) copied += FolderMirror.Copy(from, Path.Combine(project, part));
+            else FolderMirror.Remove(Path.Combine(project, part));
+        }
+        _browser.Log($"Build to PC: the project is copied into {project} ({copied} file(s) changed since the last build).");
+    }
+
     // Amedo
     private void WriteGameConfig(string outDir, string projectRoot, string? level)
     {
-        var config = new Dictionary<string, object> { ["project"] = Path.GetFullPath(projectRoot), ["windowed"] = false, ["volume"] = 1.0 };
+        CopyProjectInto(outDir, projectRoot); // Amedo 2026-12-21
+        var config = new Dictionary<string, object> { ["project"] = BuiltProjectFolder, ["windowed"] = false, ["volume"] = 1.0 }; // Amedo 2026-12-21
         if (!string.IsNullOrEmpty(level)) config["level"] = Path.ChangeExtension(level, null);
         File.WriteAllText(Path.Combine(outDir, "game.json"), JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true }));
         string projectGraphics = Path.Combine(projectRoot, "graphics.json"), builtGraphics = Path.Combine(outDir, "graphics.json"); // Amedo
