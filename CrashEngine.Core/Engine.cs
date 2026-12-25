@@ -439,15 +439,8 @@ public sealed partial class Engine
         SceneWidth = ViewWidth;
         SceneHeight = ViewHeight;
         SceneSamples = 1;
-        if (SceneHeld?.Invoke() != true || ReuseScene?.Invoke(_gl) != true)
-        {
-            bool offscreen = BeginScene?.Invoke(_gl) == true;
-            if (!offscreen && SceneViewport is { } view) // Amedo
-                _gl.Viewport(view.X, Height - view.Y - view.H, (uint)view.W, (uint)view.H);
-            using (PerfStats.Measure(PerfSection.Render)) _activeScene?.Render(_gl); // Amedo 2026-09-28
-            if (offscreen) EndScene?.Invoke(_gl); // Amedo
-            else if (SceneViewport is not null) _gl.Viewport(0, 0, (uint)Width, (uint)Height); // Amedo
-        }
+        if (SceneHeld?.Invoke() != true || ReuseScene?.Invoke(_gl) != true) RenderScene(); // Amedo 2026-12-21
+        ExtraSceneViews?.Invoke(); // Amedo 2026-12-21
 
         if (!Gles) _gl.PolygonMode(GLEnum.FrontAndBack, GLEnum.Fill); // Amedo 2026-10-26
 
@@ -464,6 +457,54 @@ public sealed partial class Engine
         PerfStats.FrameMode = FrameModeName; // Amedo 2026-09-29
         PerfStats.FrameBudgetMs = FrameBudgetMs;
         PerfStats.EndFrame();
+    }
+
+    // Amedo 2026-12-21
+    private void RenderScene()
+    {
+        bool offscreen = BeginScene?.Invoke(_gl) == true;
+        bool clip = !offscreen && SceneSlot != 0 && SceneViewport is not null;
+        if (!offscreen && SceneViewport is { } view) // Amedo
+        {
+            int y = Height - view.Y - view.H;
+            _gl.Viewport(view.X, y, (uint)view.W, (uint)view.H);
+            if (clip)
+            {
+                _gl.Enable(EnableCap.ScissorTest);
+                _gl.Scissor(view.X, y, (uint)view.W, (uint)view.H);
+            }
+        }
+        using (PerfStats.Measure(PerfSection.Render)) _activeScene?.Render(_gl); // Amedo 2026-09-28
+        if (clip) _gl.Disable(EnableCap.ScissorTest);
+        if (offscreen) EndScene?.Invoke(_gl); // Amedo
+        else if (SceneViewport is not null) _gl.Viewport(0, 0, (uint)Width, (uint)Height); // Amedo
+    }
+
+    // Amedo 2026-12-21
+    public static Action? ExtraSceneViews { get; set; }
+    public int SceneSlot { get; private set; }
+
+    // Amedo 2026-12-21
+    public void RenderSceneView((int X, int Y, int W, int H) view, int slot)
+    {
+        if (slot < 1 || view.W < 1 || view.H < 1) return;
+        var main = SceneViewport;
+        SceneViewport = view;
+        SceneSlot = slot;
+        SceneFramebuffer = TargetFramebuffer;
+        SceneWidth = view.W;
+        SceneHeight = view.H;
+        SceneSamples = 1;
+        try { RenderScene(); }
+        finally
+        {
+            SceneViewport = main;
+            SceneSlot = 0;
+            SceneFramebuffer = TargetFramebuffer;
+            SceneWidth = ViewWidth;
+            SceneHeight = ViewHeight;
+            SceneSamples = 1;
+        }
     }
 
     // Amedo 2026-10-27

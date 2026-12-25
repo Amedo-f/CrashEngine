@@ -140,7 +140,7 @@ public sealed partial class GameScene
     // Amedo 2026-09-21
     private void DrawSelectedSphereRings(float radius, System.Numerics.Vector4 color, float thickness)
     {
-        if (_selected is null || _camera is null || ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopup)) return;
+        if (!SceneToolsOn || _selected is null || _camera is null || ImGui.IsPopupOpen("", ImGuiPopupFlags.AnyPopup)) return; // Amedo 2026-12-21
         var center = _selected.Transform.World.Translation;
         int sw = ViewW, sh = ViewH; // Amedo
         var dl = ImGui.GetBackgroundDrawList();

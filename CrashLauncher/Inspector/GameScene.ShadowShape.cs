@@ -271,6 +271,7 @@ public sealed partial class GameScene
     // Amedo
     private void DrawShadowShapeOverlay(Entity e, PS2AnyOGI? ogi, GameShadowShape shape)
     {
+        if (!SceneToolsOn) return; // Amedo 2026-12-21
         var world = e.Transform.World;
         Dictionary<int, Matrix4x4>? pose = null;
         var react = new Dictionary<int, int>();

@@ -9,7 +9,6 @@ namespace CrashLauncher;
 // Amedo 2026-10-06
 public sealed partial class GameScene
 {
-    private const float EjectBack = 3.2f, EjectUp = 1.1f;
     private bool _showGameCameraModel = true;
     private GameCameraOverlay? _gameCameraOverlay;
     private uint _gameCameraLabelZone = uint.MaxValue;
@@ -29,7 +28,7 @@ public sealed partial class GameScene
     private void UpdateGameCameraOverlay()
     {
         if (_gameCameraOverlay is not { } overlay) return;
-        overlay.Visible = Simulating && !_simGameCamera && _showGameCameraModel && _simulation?.GameCamera is not null;
+        overlay.Visible = Simulating && !_mainGameCamera && _showGameCameraModel && _simulation?.GameCamera is not null; // Amedo 2026-12-21
         if (overlay.LoadError is { } error && !_gameCameraErrorLogged)
         {
             _gameCameraErrorLogged = true;
@@ -37,22 +36,27 @@ public sealed partial class GameScene
         }
     }
 
-    private void SetSimGameCamera(bool on)
+    private (Vector3 Position, Vector3 Forward, Vector3? Orbit, float OrbitDistance, bool Ortho, float OrthoHeight)? _sceneCameraSaved; // Amedo 2026-12-21
+
+    // Amedo 2026-12-21
+    private void SaveSceneCamera()
     {
-        _simGameCamera = on;
-        if (!on) EjectGameCamera();
+        if (_camera is null || _camera.External) return;
+        _sceneCameraSaved = (_camera.Transform.Position, _camera.Forward, _camera.OrbitTarget, _camera.OrbitDistance, _camera.Orthographic, _camera.OrthoHeight);
     }
 
-    private void EjectGameCamera()
+    // Amedo 2026-12-21
+    private bool RestoreSceneCamera()
     {
-        if (_camera is null) return;
-        if (_simulation is { } sim && sim.GameCameraView(out var eye, out var forward, out var up, out _))
-        {
-            var right = Vector3.Normalize(Vector3.Cross(forward, up));
-            var u = Vector3.Cross(right, forward);
-            _camera.SetExternal(eye - forward * EjectBack + u * EjectUp, forward, up, _camera.Fov, _camera.Near, _camera.Far);
-        }
+        if (_camera is null || _sceneCameraSaved is not { } s) return false;
+        _sceneCameraSaved = null;
+        _camera.SetExternal(s.Position, s.Forward, Vector3.UnitY, _camera.Fov, _camera.Near, _camera.Far);
         _camera.External = false;
+        _camera.OrbitTarget = s.Orbit;
+        _camera.OrbitDistance = s.OrbitDistance;
+        _camera.Orthographic = s.Ortho;
+        _camera.OrthoHeight = s.OrthoHeight;
+        return true;
     }
 
     private void DrawGameCameraLabel(SceneSimulation sim)
@@ -72,6 +76,6 @@ public sealed partial class GameScene
         var min = at - new Vector2(size.X * 0.5f + 6f, size.Y + 10f);
         var dl = ImGui.GetBackgroundDrawList();
         dl.AddRectFilled(min, min + size + new Vector2(12f, 8f), ImGui.GetColorU32(new Vector4(0.05f, 0.08f, 0.16f, 0.72f)), 4f);
-        dl.AddText(min + new Vector2(6f, 4f), ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.95f)), _gameCameraLabel);
+        dl.AddText(min + new Vector2(6f, 4f), ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.95f)), RtlText.Visual(_gameCameraLabel)); // Amedo 2026-12-23
     }
 }

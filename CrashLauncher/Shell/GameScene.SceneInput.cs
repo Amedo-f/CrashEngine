@@ -50,7 +50,7 @@ public sealed partial class GameScene : Scene
 	{
 		if (_gizmoRenderer != null)
 		{
-			_gizmoRenderer.Visible = _selected != null && !_choosingDuplicateDirection && _gizmoMode == GizmoMode.Move && !PlayFullView;
+			_gizmoRenderer.Visible = _selected != null && !_choosingDuplicateDirection && _gizmoMode == GizmoMode.Move && SceneToolsOn; // Amedo 2026-12-21
 			if (_selected != null)
 			{
 				_gizmoRenderer.GizmoPos = GizmoPivot();
@@ -75,7 +75,7 @@ public sealed partial class GameScene : Scene
 			for (int i = 0; i < worldLightingSettings.ArrowRenderers.Count && i < worldLightingSettings.Directional.Count; i++)
 			{
 				GizmoRenderer gizmoRenderer = worldLightingSettings.ArrowRenderers[i];
-				gizmoRenderer.Visible = !PlayFullView;
+				gizmoRenderer.Visible = SceneToolsOn; // Amedo 2026-12-21
 				gizmoRenderer.GizmoPos = translation;
 				gizmoRenderer.GizmoScale = gizmoScale;
 				gizmoRenderer.GizmoRot = RotationBetween(System.Numerics.Vector3.UnitX, worldLightingSettings.Directional[i].Direction);
@@ -102,7 +102,7 @@ public sealed partial class GameScene : Scene
 		int width = ViewW; // Amedo
 		int height = ViewH;
 		System.Numerics.Vector2 mousePosition = Input.MousePosition;
-		bool flag5 = !flag && !ImGui.GetIO().WantCaptureMouse && !PlayFullView && MouseInView(mousePosition); // Amedo
+		bool flag5 = !flag && !ImGui.GetIO().WantCaptureMouse && SceneToolsOn && MouseInView(mousePosition); // Amedo 2026-12-21
 		_gizmoHover = ((!(_selected != null && flag5) || _choosingDuplicateDirection) ? (-1) : ((_gizmoMode == GizmoMode.Move) ? GetGizmoHoverAxis(mousePosition, width, height) : GetRotateHoverAxis(mousePosition, width, height)));
 		_dupGizmoHover = ((_choosingDuplicateDirection && flag5) ? GetDuplicateHoverDir(mousePosition, width, height) : (-1));
 		if (flag3 && flag5)
@@ -241,12 +241,12 @@ public sealed partial class GameScene : Scene
 			{
 				BeginDuplicatePick();
 			}
-			else if (!_choosingDuplicateDirection && Input.KeyDown(Key.D) && !Input.KeyHeld(Key.A))
+			else if (!_choosingDuplicateDirection && !_projectScenesFocused && Input.KeyDown(Key.D) && !Input.KeyHeld(Key.A)) // Amedo 2026-12-20
 			{
 				DuplicateSelected(_lastDuplicateDirection);
 			}
 		}
-		if (!TextTyping && Input.KeyDown(Key.Delete)) // Amedo 2026-11-19
+		if (!TextTyping && !_projectScenesFocused && Input.KeyDown(Key.Delete)) // Amedo 2026-11-19
 		{
 			if (_selectedFaces.Count > 0) { if (_showCollision) DeleteSelectedCollisionFaces(); } // Amedo 2026-12-02
 			else DeleteSelected();

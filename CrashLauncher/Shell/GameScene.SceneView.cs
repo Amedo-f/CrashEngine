@@ -12,8 +12,11 @@ public sealed partial class GameScene
     [DllImport("cimgui", CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr igDockBuilderGetCentralNode(uint nodeId);
 
-    private const int DockNodePosOffset = 72;
-    private const int DockNodeSizeOffset = 80;
+    [DllImport("cimgui", CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr igDockBuilderGetNode(uint nodeId); // Amedo 2026-12-21
+
+    [DllImport("cimgui", CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr igDockNodeGetRootNode(IntPtr node); // Amedo 2026-12-21
 
     private static int ViewW => Engine.Instance.ViewWidth;
     private static int ViewH => Engine.Instance.ViewHeight;
@@ -24,29 +27,6 @@ public sealed partial class GameScene
     {
         var o = ViewOrigin;
         return mouse.X >= o.X && mouse.Y >= o.Y && mouse.X < o.X + ViewW && mouse.Y < o.Y + ViewH;
-    }
-
-    // Amedo
-    private static unsafe void UpdateSceneViewport(uint dockSpaceId, float stripHeight)
-    {
-        var engine = Engine.Instance;
-        IntPtr node = igDockBuilderGetCentralNode(dockSpaceId);
-        if (node == IntPtr.Zero)
-        {
-            engine.SceneViewport = null;
-            _workspaceStrip = null;
-            return;
-        }
-        var pos = *(Vector2*)((byte*)node + DockNodePosOffset);
-        var size = *(Vector2*)((byte*)node + DockNodeSizeOffset);
-        int x = (int)MathF.Round(pos.X), y = (int)MathF.Round(pos.Y);
-        int w = (int)MathF.Round(size.X), h = (int)MathF.Round(size.Y);
-        int tab = (int)stripHeight;
-        bool sane = w >= 16 && h >= 16 + tab && x >= 0 && y >= 0 && x + w <= engine.Width + 1 && y + h <= engine.Height + 1;
-        bool full = x == 0 && y == 0 && w == engine.Width && h == engine.Height;
-        w = Math.Min(w, engine.Width - x);
-        _workspaceStrip = sane && !full ? new Vector3(x, y, w) : null;
-        engine.SceneViewport = sane && !full ? (x, y + tab, w, Math.Min(h, engine.Height - y) - tab) : null;
     }
 
 	private bool WorldToScreen(System.Numerics.Vector3 world, int sw, int sh, out System.Numerics.Vector2 screen)
@@ -66,6 +46,23 @@ public sealed partial class GameScene
 	}
 
 	private const float ViewNearW = 0.01f; // Amedo 2026-12-11
+
+	// Amedo 2026-12-20
+	private bool LineToScreen(System.Numerics.Vector3 a, System.Numerics.Vector3 b, int sw, int sh, out System.Numerics.Vector2 sa, out System.Numerics.Vector2 sb)
+	{
+		sa = sb = System.Numerics.Vector2.Zero;
+		if (_camera == null) return false;
+		var viewProj = _camera.View * _camera.Projection;
+		var ca = System.Numerics.Vector4.Transform(new System.Numerics.Vector4(a, 1f), viewProj);
+		var cb = System.Numerics.Vector4.Transform(new System.Numerics.Vector4(b, 1f), viewProj);
+		bool aIn = ca.W > ViewNearW, bIn = cb.W > ViewNearW;
+		if (!aIn && !bIn) return false;
+		if (!aIn) ca = System.Numerics.Vector4.Lerp(ca, cb, (ViewNearW - ca.W) / (cb.W - ca.W));
+		else if (!bIn) cb = System.Numerics.Vector4.Lerp(ca, cb, (ViewNearW - ca.W) / (cb.W - ca.W));
+		sa = ClipToScreen(ca, sw, sh);
+		sb = ClipToScreen(cb, sw, sh);
+		return true;
+	}
 
 	// Amedo 2026-12-11
 	private static System.Numerics.Vector2 ClipToScreen(System.Numerics.Vector4 c, int sw, int sh) =>

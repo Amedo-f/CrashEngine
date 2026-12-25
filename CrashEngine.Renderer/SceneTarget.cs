@@ -91,15 +91,36 @@ public sealed class SceneTarget : IDisposable
     private readonly ShaderProgram _present;
     private readonly uint _vao;
     private readonly int _maxSamples, _maxSize;
-    private uint _fbo, _color, _depth, _msFbo, _msColor, _msDepth;
-    private int _width, _height, _samples;
     private float _gamma = 1f;
     private float _sharpen; // Amedo
     private bool _failed;
-    private bool _tiled;
 
-    public int Width => _width;
-    public int Height => _height;
+    // Amedo 2026-12-21
+    private sealed class Picture
+    {
+        public uint Fbo, Color, Depth, MsFbo, MsColor, MsDepth;
+        public int Width, Height, Samples;
+        public bool Tiled;
+        public long LastUsed;
+    }
+
+    private Picture?[] _pictures = [new()]; // Amedo 2026-12-21
+    private long _uses;
+    private const long ForgetUnusedAfter = 600;
+
+    // Amedo 2026-12-21
+    private Picture Current
+    {
+        get
+        {
+            int slot = Math.Max(0, Engine.Instance.SceneSlot);
+            if (slot >= _pictures.Length) Array.Resize(ref _pictures, slot + 1);
+            return _pictures[slot] ??= new Picture();
+        }
+    }
+
+    public int Width => Current.Width;
+    public int Height => Current.Height;
 
     private SceneTarget(GL gl)
     {
@@ -198,8 +219,9 @@ public sealed class SceneTarget : IDisposable
             _heldFrames = 0;
             return false;
         }
-        if (!ReuseHeldFrames || _heldFrames < 2 || _fbo == 0) return false;
-        if (!Wanted(out int w, out int h, out int samples) || w != _width || h != _height || samples != _samples) return false;
+        var p = Current; // Amedo 2026-12-21
+        if (!ReuseHeldFrames || _heldFrames < 2 || p.Fbo == 0) return false;
+        if (!Wanted(out int w, out int h, out int samples) || w != p.Width || h != p.Height || samples != p.Samples) return false;
         if (!Same(KeyFor(w, h, samples), _lastKey)) return false;
         Present(gl);
         return true;
@@ -211,9 +233,12 @@ public sealed class SceneTarget : IDisposable
         var settings = GraphicsSettings.Current;
         var engine = Engine.Instance;
         if (!Ensure(gl, w, h, samples)) return false;
+        var p = Current; // Amedo 2026-12-21
+        p.LastUsed = ++_uses;
+        if (engine.SceneSlot == 0) ForgetUnusedPictures(gl);
         _gamma = settings.Gamma;
         _sharpen = settings.SharpenAmount; // Amedo
-        uint fbo = samples > 1 && !_tiled ? _msFbo : _fbo;
+        uint fbo = samples > 1 && !p.Tiled ? p.MsFbo : p.Fbo;
         engine.SceneFramebuffer = fbo;
         engine.SceneWidth = w;
         engine.SceneHeight = h;
@@ -232,32 +257,39 @@ public sealed class SceneTarget : IDisposable
 
     public void ResumeAfterOffscreen(GL gl)
     {
-        if (_tiled && Engine.Instance.SceneFramebuffer == _fbo) Clear(gl);
+        var p = Current; // Amedo 2026-12-21
+        if (p.Tiled && Engine.Instance.SceneFramebuffer == p.Fbo) Clear(gl);
     }
 
     private void End(GL gl)
     {
-        int w = _width, h = _height;
-        if (_samples > 1 && !_tiled)
+        var p = Current; // Amedo 2026-12-21
+        int w = p.Width, h = p.Height;
+        bool resolve = p.Samples > 1 && !p.Tiled;
+        if (resolve)
         {
-            gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _msFbo);
-            gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, _fbo);
+            gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, p.MsFbo);
+            gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, p.Fbo);
             gl.BlitFramebuffer(0, 0, w, h, 0, 0, w, h, ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
         }
-        if (GlCaps.InvalidateFramebuffer) Discard(gl, _samples > 1 && !_tiled ? _msFbo : _fbo, color: _samples > 1 && !_tiled);
-        var key = KeyFor(w, h, _samples);
-        bool held = Engine.SceneHeld?.Invoke() == true;
-        bool same = Same(key, _lastKey);
-        if (held && _heldFrames >= 2 && !same && ReuseHeldFrames) Console.WriteLine($"[SceneTarget] held picture drawn again: {Changed(_lastKey, key)}");
-        _heldFrames = !held ? 0 : same ? _heldFrames + 1 : 1;
-        _lastKey = key;
+        if (GlCaps.InvalidateFramebuffer) Discard(gl, resolve ? p.MsFbo : p.Fbo, color: resolve);
+        if (Engine.Instance.SceneSlot == 0) // Amedo 2026-12-21
+        {
+            var key = KeyFor(w, h, p.Samples);
+            bool held = Engine.SceneHeld?.Invoke() == true;
+            bool same = Same(key, _lastKey);
+            if (held && _heldFrames >= 2 && !same && ReuseHeldFrames) Console.WriteLine($"[SceneTarget] held picture drawn again: {Changed(_lastKey, key)}");
+            _heldFrames = !held ? 0 : same ? _heldFrames + 1 : 1;
+            _lastKey = key;
+        }
         Present(gl);
     }
 
     private void Present(GL gl)
     {
         var engine = Engine.Instance;
-        int w = _width, h = _height;
+        var p = Current; // Amedo 2026-12-21
+        int w = p.Width, h = p.Height;
         gl.BindFramebuffer(FramebufferTarget.Framebuffer, engine.TargetFramebuffer);
         if (GlCaps.InvalidateFramebuffer && engine.TargetFramebuffer == 0)
             gl.InvalidateFramebuffer(FramebufferTarget.Framebuffer, [InvalidateFramebufferAttachment.Depth, InvalidateFramebufferAttachment.Stencil]);
@@ -280,7 +312,7 @@ public sealed class SceneTarget : IDisposable
         _present.Set("InvGamma", 1f / _gamma);
         _present.Set("Sharpen", _sharpen); // Amedo
         gl.ActiveTexture(TextureUnit.Texture0);
-        gl.BindTexture(TextureTarget.Texture2D, _color);
+        gl.BindTexture(TextureTarget.Texture2D, p.Color); // Amedo 2026-12-21
         GlState.VertexArray(gl, _vao);
         GlState.SendLater(gl);
         gl.DrawArrays(PrimitiveType.Triangles, 0, 3);
@@ -301,17 +333,18 @@ public sealed class SceneTarget : IDisposable
 
     private unsafe bool Ensure(GL gl, int w, int h, int samples)
     {
-        if (_fbo != 0 && _width == w && _height == h && _samples == samples) return true;
-        if (_fbo != 0)
+        var p = Current; // Amedo 2026-12-21
+        if (p.Fbo != 0 && p.Width == w && p.Height == h && p.Samples == samples) return true;
+        if (p.Fbo != 0)
         {
-            gl.DeleteFramebuffer(_fbo);
-            gl.DeleteTexture(_color);
-            gl.DeleteRenderbuffer(_depth);
+            gl.DeleteFramebuffer(p.Fbo);
+            gl.DeleteTexture(p.Color);
+            gl.DeleteRenderbuffer(p.Depth);
         }
-        _fbo = gl.GenFramebuffer();
-        _color = gl.GenTexture();
-        _depth = gl.GenRenderbuffer();
-        gl.BindTexture(TextureTarget.Texture2D, _color);
+        p.Fbo = gl.GenFramebuffer();
+        p.Color = gl.GenTexture();
+        p.Depth = gl.GenRenderbuffer();
+        gl.BindTexture(TextureTarget.Texture2D, p.Color);
         gl.TexImage2D(TextureTarget.Texture2D, 0, InternalFormat.Rgba8, (uint)w, (uint)h, 0, PixelFormat.Rgba, PixelType.UnsignedByte, null);
         gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
         gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
@@ -320,40 +353,70 @@ public sealed class SceneTarget : IDisposable
         gl.BindTexture(TextureTarget.Texture2D, 0);
         GlState.ForgetTextures();
         bool tiled = samples > 1 && GlCaps.TiledMsaa;
-        gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer, _depth);
+        gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer, p.Depth);
         if (tiled) GlesExtensions.RenderbufferStorageMultisample((uint)RenderbufferTarget.Renderbuffer, samples, (uint)InternalFormat.Depth24Stencil8, w, h);
         else gl.RenderbufferStorage(RenderbufferTarget.Renderbuffer, InternalFormat.Depth24Stencil8, (uint)w, (uint)h);
-        gl.BindFramebuffer(FramebufferTarget.Framebuffer, _fbo);
-        if (tiled) GlesExtensions.FramebufferTexture2DMultisample((uint)FramebufferTarget.Framebuffer, (uint)FramebufferAttachment.ColorAttachment0, (uint)TextureTarget.Texture2D, _color, 0, samples);
-        else gl.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, TextureTarget.Texture2D, _color, 0);
-        gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthStencilAttachment, RenderbufferTarget.Renderbuffer, _depth);
+        gl.BindFramebuffer(FramebufferTarget.Framebuffer, p.Fbo);
+        if (tiled) GlesExtensions.FramebufferTexture2DMultisample((uint)FramebufferTarget.Framebuffer, (uint)FramebufferAttachment.ColorAttachment0, (uint)TextureTarget.Texture2D, p.Color, 0, samples);
+        else gl.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, TextureTarget.Texture2D, p.Color, 0);
+        gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthStencilAttachment, RenderbufferTarget.Renderbuffer, p.Depth);
         bool ok = gl.CheckFramebufferStatus(FramebufferTarget.Framebuffer) == GLEnum.FramebufferComplete;
         if (ok && samples > 1 && !tiled)
         {
-            if (_msFbo == 0)
+            if (p.MsFbo == 0)
             {
-                _msFbo = gl.GenFramebuffer();
-                _msColor = gl.GenRenderbuffer();
-                _msDepth = gl.GenRenderbuffer();
+                p.MsFbo = gl.GenFramebuffer();
+                p.MsColor = gl.GenRenderbuffer();
+                p.MsDepth = gl.GenRenderbuffer();
             }
-            gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer, _msColor);
+            gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer, p.MsColor);
             gl.RenderbufferStorageMultisample(RenderbufferTarget.Renderbuffer, (uint)samples, InternalFormat.Rgba8, (uint)w, (uint)h);
-            gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer, _msDepth);
+            gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer, p.MsDepth);
             gl.RenderbufferStorageMultisample(RenderbufferTarget.Renderbuffer, (uint)samples, InternalFormat.Depth24Stencil8, (uint)w, (uint)h);
-            gl.BindFramebuffer(FramebufferTarget.Framebuffer, _msFbo);
-            gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, RenderbufferTarget.Renderbuffer, _msColor);
-            gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthStencilAttachment, RenderbufferTarget.Renderbuffer, _msDepth);
+            gl.BindFramebuffer(FramebufferTarget.Framebuffer, p.MsFbo);
+            gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, RenderbufferTarget.Renderbuffer, p.MsColor);
+            gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthStencilAttachment, RenderbufferTarget.Renderbuffer, p.MsDepth);
             ok = gl.CheckFramebufferStatus(FramebufferTarget.Framebuffer) == GLEnum.FramebufferComplete;
         }
         gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer, 0);
         gl.BindFramebuffer(FramebufferTarget.Framebuffer, Engine.Instance.TargetFramebuffer);
-        _width = w;
-        _height = h;
-        _samples = samples;
-        _tiled = tiled;
+        p.Width = w;
+        p.Height = h;
+        p.Samples = samples;
+        p.Tiled = tiled;
         Console.WriteLine($"[SceneTarget] scene {w}x{h}, MSAA {samples}x{(tiled ? " (tiled)" : "")}{(ok ? "" : " - incomplete, drawing straight to the screen")}");
         if (!ok) _failed = true;
         return ok;
+    }
+
+    // Amedo 2026-12-21
+    private void ForgetUnusedPictures(GL gl)
+    {
+        for (int i = 1; i < _pictures.Length; i++)
+            if (_pictures[i] is { Fbo: not 0 } p && _uses - p.LastUsed > ForgetUnusedAfter)
+            {
+                Free(gl, p);
+                _pictures[i] = null;
+            }
+    }
+
+    // Amedo 2026-12-21
+    private static void Free(GL gl, Picture p)
+    {
+        if (p.Fbo != 0)
+        {
+            gl.DeleteFramebuffer(p.Fbo);
+            gl.DeleteTexture(p.Color);
+            gl.DeleteRenderbuffer(p.Depth);
+            GlState.ForgetTextures();
+        }
+        if (p.MsFbo != 0)
+        {
+            gl.DeleteFramebuffer(p.MsFbo);
+            gl.DeleteRenderbuffer(p.MsColor);
+            gl.DeleteRenderbuffer(p.MsDepth);
+        }
+        p.Fbo = p.MsFbo = 0;
     }
 
     private static void Discard(GL gl, uint fbo, bool color)
@@ -365,20 +428,8 @@ public sealed class SceneTarget : IDisposable
 
     public void Dispose()
     {
-        if (_fbo != 0)
-        {
-            _gl.DeleteFramebuffer(_fbo);
-            _gl.DeleteTexture(_color);
-            _gl.DeleteRenderbuffer(_depth);
-            GlState.ForgetTextures();
-        }
-        if (_msFbo != 0)
-        {
-            _gl.DeleteFramebuffer(_msFbo);
-            _gl.DeleteRenderbuffer(_msColor);
-            _gl.DeleteRenderbuffer(_msDepth);
-        }
-        _fbo = _msFbo = 0;
+        foreach (var p in _pictures) // Amedo 2026-12-21
+            if (p is not null) Free(_gl, p);
         _gl.DeleteVertexArray(_vao);
         _present.Dispose();
         if (Instance == this)

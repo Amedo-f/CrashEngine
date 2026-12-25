@@ -104,9 +104,11 @@ public sealed partial class GameScene
     // Amedo
     private void DrawGameObjectMenu()
     {
-        if (ImGui.MenuItem("Cube")) _pendingSpawn = true;
+        foreach (var shape in Enum.GetValues<Shape>()) // Amedo 2026-12-20
+            if (ImGui.MenuItem(shape.ToString())) _pendingShape = shape;
         ImGui.Separator();
         if (ImGui.MenuItem("Crash (full, with scripts)...")) _windowChrome.Show("##crashpicker", ref _showCrashPicker); // Amedo 2026-12-11
+        if (ImGui.MenuItem("DJ (level music)")) AddDj(); // Amedo 2026-12-20
         if (ImGui.MenuItem("Object (full, from another level)..."))
         {
             _objectTransplantLevelFilter = "";
@@ -190,6 +192,8 @@ public sealed partial class GameScene
             bool shadows = GameShadowPass.ShowShadows;
             if (MenuToggle("Game Shadows", ref shadows)) GameShadowPass.ShowShadows = shadows;
             DrawSunShadowsMenu(); // Amedo
+            bool modern = GraphicsSettings.Current.ModernMaterials; // Amedo 2026-12-23
+            if (MenuToggle("Modern Materials (PC)", ref modern)) GraphicsSettings.Set(GraphicsSettings.Current with { ModernMaterials = modern });
         }
         ImGui.Separator();
         DrawIdleFrameRateMenu(); // Amedo 2026-11-29

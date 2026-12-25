@@ -33,6 +33,7 @@ public static partial class SunShadowPass
     private static readonly Matrix4x4[] _viewProjection = new Matrix4x4[Cascades + 1];
     private static Vector4 _texels;
     private static int _frame, _settingsVersion = -1;
+    private static int _lastSlot; // Amedo 2026-12-21
     private static Scene? _lastScene;
 
     private static TwinShaderProgram[] _programs = [];
@@ -184,6 +185,9 @@ public static partial class SunShadowPass
 
         var settings = GraphicsSettings.Current;
         bool all = _lastScene != scene || _settingsVersion != GraphicsSettings.Version;
+        int slot = Engine.Instance.SceneSlot; // Amedo 2026-12-21
+        all |= slot != _lastSlot;
+        _lastSlot = slot;
         _lastScene = scene;
         _settingsVersion = GraphicsSettings.Version;
         _frame++;
@@ -360,6 +364,15 @@ public static partial class SunShadowPass
         var flat = new Vector3(dir.X, 0f, dir.Z);
         flat = GameMath.LengthSquared(flat) > 1e-12f ? GameMath.Normalize(flat) : Vector3.UnitZ;
         return GameMath.Normalize(flat * MathF.Sqrt(1f - MinSunHeight * MinSunHeight) + Vector3.UnitY * MinSunHeight);
+    }
+
+    // Amedo 2026-12-23
+    public static void SetArrays(TwinShaderProgram sh)
+    {
+        if (!Active) return;
+        sh.SetMatrixArray("SunViewProj", _viewProjection);
+        sh.SetVector4Array("PointPosRange", _pointPosRange);
+        sh.SetVector4Array("PointColor", _pointColor);
     }
 
     public static void EnableSampling(TwinShaderProgram sh, bool on) =>

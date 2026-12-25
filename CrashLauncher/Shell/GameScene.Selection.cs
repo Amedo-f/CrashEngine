@@ -147,7 +147,7 @@ public sealed partial class GameScene : Scene
     {
         foreach (var reset in _pulseResetters) reset(1f);
         _pulseResetters.Clear();
-        if (_selectedSet.Count == 0 || PlayFullView) return; // Amedo 2026-09-28
+        if (_selectedSet.Count == 0 || !SceneToolsOn) return; // Amedo 2026-12-21
 
         float pulse = 1f + MathF.Sin(EngineTime.Total * 4.5f) * 0.3f;
 

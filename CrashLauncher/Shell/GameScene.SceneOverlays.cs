@@ -84,7 +84,7 @@ public sealed partial class GameScene : Scene
 				{
 					uint col2 = (_selectedSet.Contains(cube.Ent) ? 4286644223u : 4289374890u);
 					float x = ImGui.CalcTextSize(cube.Label).X;
-					backgroundDrawList.AddText(screen6 - new System.Numerics.Vector2(x * 0.5f, 0f), col2, cube.Label);
+					backgroundDrawList.AddText(screen6 - new System.Numerics.Vector2(x * 0.5f, 0f), col2, RtlText.Visual(cube.Label)); // Amedo 2026-12-23
 				}
 			}
 		}

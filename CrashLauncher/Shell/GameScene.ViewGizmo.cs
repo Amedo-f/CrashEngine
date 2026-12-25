@@ -102,7 +102,7 @@ public sealed partial class GameScene
 
 	private void DrawViewGizmo()
 	{
-		if (_camera is null || Simulating || _camera.External) return;
+		if (_camera is null || Simulating || _camera.External || !SceneToolsOn) return; // Amedo 2026-12-21
 		const float size = 96f, radius = 33f, dot = 9f;
 		float right = ViewOrigin.X + ViewW; // Amedo
 		float top = ViewOrigin.Y + 8f;

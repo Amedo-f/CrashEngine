@@ -37,6 +37,7 @@ public sealed partial class GameScene : Scene
 			string text2 = text;
 			ImGui.TextColored(new System.Numerics.Vector4(1f, 0.85f, 0.2f, 1f), "  |  GLUE MODE (axis: " + text2 + ") — click target, X/Y/Z=lock axis, Esc=cancel");
 		}
+		DrawTopBarPlay(width); // Amedo 2026-12-21
 		ImGui.SameLine((float)width - 430f);
 		bool animUndo = _workspace == Workspace.Animation; // Amedo 2026-10-04
 		bool noUndo = _workspace == Workspace.Particles; // Amedo 2026-12-11

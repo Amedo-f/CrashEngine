@@ -17,11 +17,10 @@ public sealed partial class GameScene
     private bool _playMaximized = true;
     private float _gameControlsWidth;
 
-    private float StripHeight => WorkspaceTabHeight * (_workspace == Workspace.Scene ? 2f : 1f);
-
+    // Amedo 2026-12-21
     private void DrawGameViewToolbar(Vector2 origin, float width)
     {
-        float rowY = origin.Y + WorkspaceTabHeight;
+        float rowY = origin.Y;
         var dl = ImGui.GetWindowDrawList();
         dl.AddRectFilled(new Vector2(origin.X, rowY), new Vector2(origin.X + width, rowY + WorkspaceTabHeight), ImGui.GetColorU32(ImGuiCol.TabActive));
         ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(ImGui.GetStyle().FramePadding.X, 2f));
@@ -36,7 +35,7 @@ public sealed partial class GameScene
             ImGui.EndCombo();
         }
         ImGui.SameLine();
-        if (SimulatorActive) DrawSimulatorToolbarItems();
+        if (_simulatorOn) DrawSimulatorToolbarItems(); // Amedo 2026-12-21
         else
         {
             ImGui.SetNextItemWidth(120f);
@@ -48,11 +47,6 @@ public sealed partial class GameScene
             }
         }
         float leftEnd = ImGui.GetItemRectMax().X;
-        if (_simulation is { } sim)
-        {
-            ImGui.SameLine(0f, 16f);
-            DrawPlayStatus(sim);
-        }
 
         ImGui.SetCursorScreenPos(new Vector2(MathF.Max(leftEnd + 16f, origin.X + width - _gameControlsWidth - 6f), y));
         ImGui.BeginGroup();
@@ -60,6 +54,7 @@ public sealed partial class GameScene
         ImGui.EndGroup();
         _gameControlsWidth = ImGui.GetItemRectSize().X;
         ImGui.PopStyleVar();
+        ImGui.SetCursorScreenPos(new Vector2(origin.X, rowY + WorkspaceTabHeight)); // Amedo 2026-12-21
     }
 
     private void DrawGameViewControls()
@@ -71,15 +66,8 @@ public sealed partial class GameScene
         ImGui.SetNextItemWidth(70f);
         if (ImGui.SliderFloat("##simvolume", ref _simVolume, 0f, 1.5f, "%.2f") && _simulation is { } sim) sim.Volume = _simVolume;
         ImGui.SameLine();
-        if (ToolbarToggle("Game Camera##simgamecam", ref _simGameCamera,
-                "Views the scene through the game's own camera behind Crash (follow, camera zones, walls, right stick, L1/R1 recenter).\n" +
-                "Off (or F7) flies the free camera: it starts just behind the game camera. Crash's controls then\n" +
-                "follow this free camera (forward = where you look), while the game camera keeps working as in the game\n" +
-                "and still decides what wakes up and where sounds are heard from."))
-            SetSimGameCamera(_simGameCamera);
-        ImGui.SameLine();
         ToolbarToggle("Camera Gizmo##simshowcam", ref _showGameCameraModel,
-            "With the free camera: shows the game camera as a 3D model following Crash, its view cone (FOV),\n" +
+            "In the Scene tab while playing (F7 switches Scene and Game): shows the game camera as a 3D model following Crash, its view cone (FOV),\n" +
             "the point it looks at, the camera zone it uses (green) and the other zones Crash is in (grey),\n" +
             "plus the path it took. Editor only: never in the game, the ISO or Build to PC.");
         ImGui.SameLine();
@@ -128,30 +116,15 @@ public sealed partial class GameScene
         return clicked;
     }
 
-    private static void DrawPlayStatus(SceneSimulation sim)
+    // Amedo 2026-12-21
+    private (int X, int Y, int W, int H) FitGameArea((int X, int Y, int W, int H) area)
     {
-        ImGui.TextDisabled($"AgentLab {sim.World.Agents.Count} agents, t = {sim.World.Now:0.0}s");
-        if (sim.World.PlayerCharacter is { } pc) // Amedo 2026-09-28
-        {
-            ImGui.SameLine();
-            ImGui.TextDisabled($"| hp {pc.HitPoints} lives {sim.World.Lives}{(pc.Dead ? " (dead)" : pc.Invincible ? " (invincible)" : "")}");
-        }
-    }
-
-    private void FitGameViewport()
-    {
-        if (SimulatorActive)
-        {
-            FitSimulatorViewport();
-            return;
-        }
+        if (_simulatorOn && SimDevice is not null) return FitSimulatorArea(area);
         float ratio = GameAspects[_gameAspect].Ratio;
-        if (_workspace != Workspace.Scene || ratio <= 0f) return;
-        var engine = Engine.Instance;
-        var area = engine.SceneViewport ?? (0, 0, engine.Width, engine.Height);
+        if (ratio <= 0f) return area;
         int w = area.W, h = area.H;
         if (w > h * ratio) w = (int)MathF.Round(h * ratio);
         else h = (int)MathF.Round(w / ratio);
-        engine.SceneViewport = (area.X + (area.W - w) / 2, area.Y + (area.H - h) / 2, Math.Max(16, w), Math.Max(16, h));
+        return (area.X + (area.W - w) / 2, area.Y + (area.H - h) / 2, Math.Max(16, w), Math.Max(16, h));
     }
 }

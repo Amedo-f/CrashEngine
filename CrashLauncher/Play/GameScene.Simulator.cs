@@ -47,7 +47,7 @@ public sealed partial class GameScene
         }
     }
 
-    private bool SimulatorActive => _simulatorOn && _workspace == Workspace.Scene;
+    private bool SimulatorActive => _simulatorOn && GameViewShown && _gameScreen is not null && SimDevice is not null; // Amedo 2026-12-21
 
     private (int W, int H) SimScreenPixels(SimulatorDevice d) => _simPortrait ? (d.Width, d.Height) : (d.Height, d.Width);
 
@@ -83,19 +83,18 @@ public sealed partial class GameScene
         ToolbarToggle("Safe Area##simsafe", ref _simSafeArea, "Outlines the part of the screen the camera cutout and the system bars leave free.");
     }
 
-    private void FitSimulatorViewport()
+    // Amedo 2026-12-21
+    private (int X, int Y, int W, int H) FitSimulatorArea((int X, int Y, int W, int H) area)
     {
-        if (!SimulatorActive || SimDevice is not { } device) return;
-        var engine = Engine.Instance;
-        var area = engine.SceneViewport ?? (0, 0, engine.Width, engine.Height);
+        if (SimDevice is not { } device) return area;
         var (pw, ph) = SimScreenPixels(device);
         float fit = MathF.Min((area.W - 2f * SimMargin) / pw, (area.H - 2f * SimMargin) / ph);
         _simShownScale = MathF.Max(0.01f, _simFit ? fit : MathF.Min(_simScale, fit));
         int w = Math.Max(16, (int)MathF.Round(pw * _simShownScale)), h = Math.Max(16, (int)MathF.Round(ph * _simShownScale));
         int x = area.X + (area.W - w) / 2, y = area.Y + (area.H - h) / 2;
-        engine.SceneViewport = (x, y, w, h);
         _simMin = new Vector2(x, y);
         _simSize = new Vector2(w, h);
+        return (x, y, w, h);
     }
 
     private void DrawSimulatorOverlay()
@@ -131,7 +130,22 @@ public sealed partial class GameScene
         }
 
         if (_simTouchPad is { } pad) (_simOverlay ??= new TouchOverlay(InputFolder)).Draw(dl, pad, _simMin, _simSize);
-        if (Simulating) CaptureSimulatorTouch();
+        if (Simulating && PlayFullView) CaptureSimulatorTouch();
+        else if (Simulating && _simViewTouch is { } touch) _simTouches.Add((1L, touch)); // Amedo 2026-12-21
+        _simViewTouch = null;
+    }
+
+    private Vector2? _simViewTouch; // Amedo 2026-12-21
+
+    // Amedo 2026-12-21
+    private void CaptureSimulatorTouchInView()
+    {
+        if (!Simulating || !SimulatorActive) return;
+        var back = ImGui.GetCursorScreenPos();
+        ImGui.SetCursorScreenPos(_simMin);
+        ImGui.InvisibleButton("##simscreen", Vector2.Max(_simSize, Vector2.One));
+        _simViewTouch = ImGui.IsItemActive() ? ImGui.GetMousePos() - _simMin : null;
+        ImGui.SetCursorScreenPos(back);
     }
 
     private void CaptureSimulatorTouch()

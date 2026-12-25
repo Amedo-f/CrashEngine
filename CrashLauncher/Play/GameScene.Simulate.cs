@@ -27,7 +27,7 @@ public sealed partial class GameScene
     private void DrawPerfWindow(SceneSimulation sim)
     {
         float frameBudget = PerfStats.FrameBudgetMs; // Amedo 2026-09-29
-        ImGui.SetNextWindowPos(new System.Numerics.Vector2(ViewOrigin.X + ViewW - 8f, ViewOrigin.Y + 8f), ImGuiCond.Always, new System.Numerics.Vector2(1f, 0f)); // Amedo
+        ImGui.SetNextWindowPos(new System.Numerics.Vector2(GameOrigin.X + GameSize.X - 8f, GameOrigin.Y + 8f), ImGuiCond.Always, new System.Numerics.Vector2(1f, 0f)); // Amedo 2026-12-21
         ImGui.SetNextWindowBgAlpha(0.45f);
         ImGui.Begin("##perfwindow", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings |
                                     ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoInputs);
@@ -66,7 +66,11 @@ public sealed partial class GameScene
     {
         if (!Simulating || ImGui.GetIO().WantCaptureKeyboard) return;
         if (Input.KeyDown(Key.Tab)) _playPanels = !_playPanels;
-        if (Input.KeyDown(Key.F7)) SetSimGameCamera(!_simGameCamera); // Amedo 2026-10-06
+        if (Input.KeyDown(Key.F7)) // Amedo 2026-12-21
+        {
+            if (PlayFullView) _fullViewFreeCamera = !_fullViewFreeCamera;
+            else ShowViewTab(_viewTab == ViewTab.Game ? ViewTab.Scene : ViewTab.Game);
+        }
     }
 
     // Amedo 2026-09-28
@@ -122,6 +126,9 @@ public sealed partial class GameScene
         int seedAtStart = CrashEngine.Core.GameRandom.Shared.RandomSeed_30A458; // Amedo 2026-12-06
         _simulation = chunkRoot is null ? null : StartSimOn(chunkRoot, settings, sharedSource); // Amedo
         if (_simulation is null) { _browser.Log("Play Scene: no level loaded."); return; }
+        _playPanels = !_playMaximized; // Amedo 2026-12-21
+        _fullViewFreeCamera = false;
+        SyncGameCameraWithView();
         if (fromStart) // Amedo
         {
             if (settings.BootStraight) _simulation.World.BootToTitle(PlayLevelName);
@@ -137,7 +144,6 @@ public sealed partial class GameScene
         }
         RememberStartupChunks(); // Amedo 2026-10-02
         BeginPlayEdits(); // Amedo 2026-11-30
-        _playPanels = !_playMaximized; // Amedo 2026-10-26
         _simulation.Volume = _simVolume; // Amedo 2026-09-28
         _simulation.Muted = !_simSound;
         if (_simulation.StartAudio() is { } audioError) _browser.Log("Play Scene: sound output unavailable: " + audioError);
@@ -166,7 +172,8 @@ public sealed partial class GameScene
     {
         if (_simulation is not { } sim) return;
         _simulation = null;
-        if (_camera is not null) _camera.External = false; // Amedo 2026-09-28
+        SyncGameCameraWithView(); // Amedo 2026-12-21
+        _gameViewNoCamera = false;
         if (_simPipeline is not null) _simPipeline.NoCamera = false; // Amedo 2026-12-04
         _simPipeline = null;
         sim.Stop();
@@ -269,6 +276,9 @@ public sealed partial class GameScene
     protected override void OnDestroy()
     {
         CancelModernScenery(); // Amedo 2026-11-22
+        if (ReferenceEquals(CrashEngine.Core.Scene.RenderFilter, _gameViewFilter)) CrashEngine.Core.Scene.RenderFilter = null; // Amedo 2026-12-21
+        if (ReferenceEquals(Engine.ExtraSceneViews, _extraViewsHook)) Engine.ExtraSceneViews = null;
+        FreeViewPictures();
         if (!_releaseGpu) return;
         _releaseGpu = false;
         CrashEngine.Renderer.RenderPipeline.SkydomeDraws.Clear();
@@ -332,6 +342,7 @@ public sealed partial class GameScene
         UpdateGameCameraOverlay(); // Amedo 2026-10-06
         if (_simulation is not { } sim) return;
         if (_leavePlayOpen) return; // Amedo 2026-09-28
+        SyncGameCameraWithView(); // Amedo 2026-12-21
         if (_camera is not null && !_simGameCamera) // Amedo 2026-10-06
         {
             var ev = _camera.View;
@@ -339,7 +350,7 @@ public sealed partial class GameScene
                                  -new System.Numerics.Vector3(ev.M13, ev.M23, ev.M33));
         }
         else sim.ClearControlCamera();
-        if (_camera is not null && !sim.ViewFromGameCamera(_camera.Aspect)) // Amedo 2026-10-06
+        if (_camera is not null && !sim.ViewFromGameCamera(GameAspect)) // Amedo 2026-12-21
         {
             sim.SetViewer(_camera.View * _camera.Projection, _camera.Transform.Position); // Amedo 2026-09-27
             var v = _camera.View;
@@ -366,14 +377,16 @@ public sealed partial class GameScene
         sim.GameViewBars = _simGameCamera; // Amedo
         _simPipeline ??= FindFirst<CrashEngine.Renderer.RenderPipeline>(); // Amedo 2026-12-04
         bool noCamera = _simGameCamera && sim.NoActiveCamera; // Amedo 2026-12-04
-        if (_simPipeline is not null) _simPipeline.NoCamera = noCamera;
+        _gameViewNoCamera = noCamera; // Amedo 2026-12-21
+        _gameViewReady = false;
+        if (_simPipeline is not null) _simPipeline.NoCamera = noCamera && _mainGameCamera; // Amedo 2026-12-21
         if (!_simGameCamera || sim.GameCamera is not { } gameCam || !sim.GameCameraView(out var eye, out var forward, out var up, out float fov))
         {
             if (!noCamera) _camera.External = false; // Amedo 2026-12-04
             return;
         }
-        var (shownFov, shift) = sim.PresentGameView(fov, _camera.Aspect); // Amedo
-        _camera.SetExternal(eye, forward, up, shownFov, gameCam.Near, gameCam.Far, shift);
+        var (shownFov, shift) = sim.PresentGameView(fov, GameAspect); // Amedo 2026-12-21
+        ShowGameCamera(eye, forward, up, shownFov, gameCam.Near, gameCam.Far, shift); // Amedo 2026-12-21
     }
 
     // Amedo 2026-09-27
@@ -433,9 +446,11 @@ public sealed partial class GameScene
         DrawSimulationScreen(sim);
         if (!DrawStopButton()) return;
         ImGui.SameLine();
-        DrawGameViewControls(); // Amedo 2026-10-26
+        bool gameCamera = !_fullViewFreeCamera; // Amedo 2026-12-21
+        if (ToolbarToggle("Game Camera##fullgamecam", ref gameCamera,
+                "On: the game camera. Off: a free editor camera, and Crash's controls follow it (F7 switches too).")) _fullViewFreeCamera = !gameCamera;
         ImGui.SameLine();
-        DrawPlayStatus(sim);
+        DrawGameViewControls(); // Amedo 2026-10-26
     }
 
     // Amedo 2026-10-26
@@ -465,11 +480,11 @@ public sealed partial class GameScene
     // Amedo 2026-10-26
     private void DrawSimulationScreen(SceneSimulation sim)
     {
-        var viewSize = new System.Numerics.Vector2(ViewW, ViewH); // Amedo
-        sim.DrawScreen(ImGui.GetBackgroundDrawList(), ViewOrigin, viewSize); // Amedo 2026-09-30
-        DrawGameCameraLabel(sim); // Amedo 2026-10-06
+        var viewSize = GameSize; // Amedo 2026-12-21
+        var origin = GameOrigin;
+        sim.DrawScreen(ImGui.GetBackgroundDrawList(), origin, viewSize); // Amedo 2026-12-21
         if (sim.World.FadeAlpha > 0f) // Amedo 2026-09-28
-            ImGui.GetBackgroundDrawList().AddRectFilled(ViewOrigin, ViewOrigin + viewSize, // Amedo
+            ImGui.GetBackgroundDrawList().AddRectFilled(origin, origin + viewSize, // Amedo 2026-12-21
                 ImGui.GetColorU32(new System.Numerics.Vector4(0f, 0f, 0f, sim.World.FadeAlpha)));
         if (_simPerf) DrawPerfWindow(sim);
     }

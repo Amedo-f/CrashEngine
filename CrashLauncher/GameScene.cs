@@ -49,7 +49,7 @@ public sealed partial class GameScene : Scene
     private readonly List<Entity> _importedRoots = new List<Entity>();
     private readonly List<Entity> _pendingDelImports = new List<Entity>();
     private int _cubeCount = 0;
-    private bool _pendingSpawn;
+    private Shape? _pendingShape; // Amedo 2026-12-20
     private bool _pendingSpawnCollisionBox;
     private bool _pendingSpawnCollisionCylinder;
     private bool _pendingSpawnCollisionPlane;
@@ -159,6 +159,7 @@ public sealed partial class GameScene : Scene
 			_camera.Far = 20000f;
 			renderPipeline.Camera = _camera;
 			AddRoot(entity2);
+			Engine.ExtraSceneViews = _extraViewsHook = RenderGameView; // Amedo 2026-12-21
 			Entity entity3 = new Entity("Player");
 			_player = entity3.Add(new PlayerProxy());
 			AddRoot(entity3);
@@ -192,6 +193,8 @@ public sealed partial class GameScene : Scene
 		RecordSelectionChangeIfAny(); // Amedo 2026-09-20
 		if (SyncSelectionOrder()) _collisionOutlinesDirty = true; // Amedo 2026-11-19
 		UpdateSimulation(); // Amedo 2026-09-26
+		UpdateGameView(); // Amedo 2026-12-21
+		ApplyViewRenderFilter(); // Amedo 2026-12-21
 		UpdateBehaviourWatch(); // Amedo 2026-11-18
 
 		if (_pendingOpenLevelPath is not null)
@@ -229,7 +232,7 @@ public sealed partial class GameScene : Scene
 		UpdateEscapeAndGlueKeys();
 		UpdateSceneMouse();
 		UpdateShortcutKeys();
-		if (_workspace == Workspace.Scene && !PlayFullView)
+		if (_workspace == Workspace.Scene && SceneToolsOn) // Amedo 2026-12-21
 		{
 			UpdateAiPathLines(); // Amedo 2026-11-15
 			UpdatePositionPins(); // Amedo 2026-11-15
@@ -288,10 +291,10 @@ public sealed partial class GameScene : Scene
 			_importedRoots.Remove(pendingDelImport);
 		}
 		_pendingDelImports.Clear();
-		if (_pendingSpawn)
+		if (_pendingShape is { } shape) // Amedo 2026-12-20
 		{
-			_pendingSpawn = false;
-			AddRealCube();
+			_pendingShape = null;
+			AddShape(shape);
 		}
 		if (_pendingSpawnCollisionBox)
 		{
@@ -340,8 +343,7 @@ public sealed partial class GameScene : Scene
 		DrawToast(); // Amedo 2026-11-22
 		if (PlayFullView) // Amedo 2026-09-28
 		{
-			Engine.Instance.SceneViewport = null;
-			FitGameViewport(); // Amedo 2026-10-26
+			PlaceFullGameView(); // Amedo 2026-12-21
 			DrawPlayOverlay();
 			DrawSimulatorOverlay(); // Amedo 2026-10-26
 			return;
@@ -378,18 +380,17 @@ public sealed partial class GameScene : Scene
 		ImGui.Begin("##dockhost", ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoBringToFrontOnFocus | ImGuiWindowFlags.NoNavFocus);
 		ImGui.PopStyleVar(3);
 		uint iD = ImGui.GetID("MainDockSpace");
-		ImGui.DockSpace(iD, System.Numerics.Vector2.Zero, ImGuiDockNodeFlags.PassthruCentralNode);
-		UpdateSceneViewport(iD, StripHeight); // Amedo 2026-10-26
-		FitGameViewport(); // Amedo 2026-10-26
+		ImGui.DockSpace(iD, System.Numerics.Vector2.Zero, ImGuiDockNodeFlags.None); // Amedo 2026-12-21
 		ImGui.End();
-		DrawWorkspaceTabs(); // Amedo 2026-10-26
-		if (_simulation is { } sim) DrawSimulationScreen(sim); // Amedo 2026-10-26
+		DrawViewWindows(iD); // Amedo 2026-12-21
+		if (_simulation is { } sim && GameScreenOn) DrawSimulationScreen(sim); // Amedo 2026-12-21
 		DrawSimulatorOverlay(); // Amedo 2026-10-26
 		ClipToView(ImGui.GetBackgroundDrawList()); // Amedo 2026-12-11
+		if (_simulation is { } playing && SceneToolsOn) DrawGameCameraLabel(playing); // Amedo 2026-12-21
 		DrawHierarchyPanel(y);
 		DrawInspectorPanel(width, y);
 
-		DrawSceneOverlays();
+		if (SceneToolsOn) DrawSceneOverlays(); // Amedo 2026-12-21
 		if (_workspace == Workspace.Scene) // Amedo 2026-10-04
 		{
 		DrawConsolePanel(width, height);
@@ -400,7 +401,7 @@ public sealed partial class GameScene : Scene
 		else if (_workspace == Workspace.Animation) DrawAnimationWorkspace(); // Amedo 2026-12-11
 		else DrawParticleWorkspace(); // Amedo 2026-12-11
 		DrawViewGizmo(); // Amedo 2026-10-04
-		if (_workspace != Workspace.Particles) DrawGizmoModeButtons(); // Amedo 2026-12-11
+		if (_workspace != Workspace.Particles && SceneToolsOn) DrawGizmoModeButtons(); // Amedo 2026-12-21
 		DrawCollisionOutlines(); // Amedo 2026-11-19
 		ImGui.GetBackgroundDrawList().PopClipRect(); // Amedo 2026-12-11
 		_windowChrome.DrawEffects();

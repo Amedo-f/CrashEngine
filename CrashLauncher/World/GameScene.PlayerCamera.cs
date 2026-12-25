@@ -73,7 +73,6 @@ public sealed partial class GameScene : Scene
             _playerCameraMoved = false;
             _playerCameraPlaced = null;
         }
-        if (!root.Active) return;
         var crash = PlayerCameraCrash(chunkRoot);
         _playerCamera.Active = crash is not null && !Simulating;
         if (crash is null || !_playerCamera.Active) return;
@@ -133,7 +132,7 @@ public sealed partial class GameScene : Scene
 
     private void DrawPlayerCameraLine()
     {
-        if (_selected is null || !_selected.Has<PlayerCameraMarker>() || !PlayerCameraWorldLine(out var eye, out var target)) return;
+        if (!SceneToolsOn || _selected is null || !_selected.Has<PlayerCameraMarker>() || !PlayerCameraWorldLine(out var eye, out var target)) return; // Amedo 2026-12-21
         if (!WorldToScreen(eye, ViewW, ViewH, out var a) || !WorldToScreen(target, ViewW, ViewH, out var b)) return;
         var dl = ImGui.GetBackgroundDrawList();
         uint col = ImGui.GetColorU32(GameCameraOverlay.TargetColor);
