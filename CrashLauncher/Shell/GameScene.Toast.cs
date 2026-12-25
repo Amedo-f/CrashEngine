@@ -17,7 +17,7 @@ public sealed partial class GameScene
 
     private void ShowToast(string text)
     {
-        _toastText = text;
+        _toastText = RtlText.Visual(text); // Amedo 2026-12-23
         _toastStart = ImGui.GetTime();
     }
 

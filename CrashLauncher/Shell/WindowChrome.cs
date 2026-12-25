@@ -160,7 +160,7 @@ public sealed class WindowChrome
             drawList.AddRect(min, max, border, 4f);
             var textSize = ImGui.CalcTextSize(flight.State.Title);
             if (textSize.X + 12f < max.X - min.X && textSize.Y <= bar)
-                drawList.AddText(new Vector2(min.X + 6f, min.Y + (bar - textSize.Y) * 0.5f), ImGui.GetColorU32(ImGuiCol.Text), flight.State.Title);
+                drawList.AddText(new Vector2(min.X + 6f, min.Y + (bar - textSize.Y) * 0.5f), ImGui.GetColorU32(ImGuiCol.Text), RtlText.Visual(flight.State.Title)); // Amedo 2026-12-23
         }
     }
 

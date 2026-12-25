@@ -155,7 +155,7 @@ public sealed partial class GameScene
         if (!seen.Add(page) || page.GetType() == typeof(MenuPage)) return;
         string title = page.TitleString.Length > 0 ? page.TitleString : page.GetType().Name.Replace("Page", "");
         string name = string.Join(' ', title.Replace('~', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => char.ToUpperInvariant(w[0]) + w[1..]));
-        _menuScreens.Add(new UiMenuScreen($"{widgetKey}/{page.GetType().Name}/{page.TitleText}", RtlText.Visual(name + suffix), depth, widget, page, group));
+        _menuScreens.Add(new UiMenuScreen($"{widgetKey}/{page.GetType().Name}/{page.TitleText}", name + suffix, depth, widget, page, group)); // Amedo 2026-12-23
         foreach (var item in page.Items_3C)
             if (item.Linked_0C is { } linked) AddUiMenuPage(widget, linked, group, widgetKey, depth + 1, seen);
         foreach (var field in page.GetType().GetFields(BindingFlags.Public | BindingFlags.Instance))

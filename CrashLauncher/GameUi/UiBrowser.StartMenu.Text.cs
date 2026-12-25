@@ -20,7 +20,7 @@ public sealed partial class GameScene
     {
         ImGui.TextDisabled($"Line {line} in Code.txt");
         ImGui.PushTextWrapPos(0f);
-        ImGui.TextDisabled($"Original: {RtlText.Visual((OriginalTexts().CodeTexts?[line] ?? "").Replace('~', ' '))}");
+        ImGui.TextDisabled($"Original: {(OriginalTexts().CodeTexts?[line] ?? "").Replace('~', ' ')}"); // Amedo 2026-12-23
         if (_menuOleg is { } oleg && UiMenuTextUses(oleg).TryGetValue(line, out int uses) && uses > 1)
             ImGui.TextColored(UiMenuWarning, $"{uses} menu texts use this line. Changing it changes all of them.");
         ImGui.PopTextWrapPos();

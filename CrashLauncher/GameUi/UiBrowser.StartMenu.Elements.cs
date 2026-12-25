@@ -140,7 +140,7 @@ public sealed partial class GameScene
                 element.Text = label.Text_90;
                 break;
         }
-        element.Name = string.IsNullOrWhiteSpace(element.Text) ? owner.GetType().Name : RtlText.Visual(element.Text!.Replace('~', ' '));
+        element.Name = string.IsNullOrWhiteSpace(element.Text) ? owner.GetType().Name : element.Text!.Replace('~', ' '); // Amedo 2026-12-23
         return element;
     }
 

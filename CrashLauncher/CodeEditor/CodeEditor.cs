@@ -140,7 +140,12 @@ public sealed partial class CodeEditor
             float x0 = origin.X + textX0;
             if (Errors.Exists(e => e.Line == li)) draw.AddRectFilled(new Vector2(winPos.X, y), new Vector2(winPos.X + winSize.X, y + lineH), Palette.ErrorLine); // Amedo 2026-11-18
             else if (focused && li == _caret.Line && !hasSel) draw.AddRectFilled(new Vector2(winPos.X, y), new Vector2(winPos.X + winSize.X, y + lineH), Palette.CurrentLine);
-            if (hasSel && li >= selA.Line && li <= selB.Line)
+            if (hasSel && li >= selA.Line && li <= selB.Line && Ordered(line, font) is { } ordered) // Amedo 2026-12-23
+            {
+                ordered.Mark(draw, new Vector2(x0, y), lineH, li == selA.Line ? selA.Col : 0, li == selB.Line ? selB.Col : line.Length, Palette.Selection);
+                if (li != selB.Line) draw.AddRectFilled(new Vector2(x0 + ordered.Width, y), new Vector2(x0 + ordered.Width + charW * 0.5f, y + lineH), Palette.Selection);
+            }
+            else if (hasSel && li >= selA.Line && li <= selB.Line)
             {
                 float sx = li == selA.Line ? x0 + ColumnX(line, selA.Col, font) : x0;
                 float ex = li == selB.Line ? x0 + ColumnX(line, selB.Col, font) : x0 + ColumnX(line, line.Length, font) + charW * 0.5f;
@@ -217,8 +222,35 @@ public sealed partial class CodeEditor
         if (at < line.Length) DrawRun(draw, font, line, at, line.Length, x0, y, Palette[TokenKind.Text]);
     }
 
+    // Amedo 2026-12-23
+    private RtlLine? Ordered(string line, ImFontPtr font) =>
+        RtlText.HasRtl(line) ? RtlLine.Of(line, font, ImGui.GetFontSize(), Cuts, font.GetCharAdvance('M') * TabSize) : null;
+
+    // Amedo 2026-12-23
+    private IEnumerable<int> Cuts(string line)
+    {
+        var tokens = new List<Token>();
+        Language?.Tokenize(line, tokens);
+        return tokens.SelectMany(t => new[] { t.Start, t.Start + t.Length });
+    }
+
+    // Amedo 2026-12-23
+    private static void DrawOrderedRun(ImDrawListPtr draw, RtlLine line, int from, int to, float x0, float y, uint colour)
+    {
+        bool Shown(int k) => line.Source(k) >= from && line.Source(k) < to && line.Visual[k] is not ('\t' or '\r');
+        for (int k = 0; k < line.Visual.Length; k++)
+        {
+            if (!Shown(k)) continue;
+            int end = k + 1;
+            while (end < line.Visual.Length && Shown(end)) end++;
+            draw.AddText(new Vector2(x0 + line.X(k), y), colour, line.Visual[k..end]);
+            k = end;
+        }
+    }
+
     private void DrawRun(ImDrawListPtr draw, ImFontPtr font, string line, int from, int to, float x0, float y, uint colour)
     {
+        if (Ordered(line, font) is { } ordered) { DrawOrderedRun(draw, ordered, from, to, x0, y, colour); return; } // Amedo 2026-12-23
         float x = x0 + ColumnX(line, from, font);
         int start = from;
         for (int i = from; i < to; i++)
@@ -234,6 +266,7 @@ public sealed partial class CodeEditor
     // x of the caret before character `col`: a tab goes to the next tab stop, other characters by their own advance
     private float ColumnX(string line, int col, ImFontPtr font)
     {
+        if (Ordered(line, font) is { } ordered) return ordered.CaretX(col); // Amedo 2026-12-23
         float charW = font.GetCharAdvance('M');
         float x = 0f;
         col = Math.Min(col, line.Length);
@@ -248,6 +281,7 @@ public sealed partial class CodeEditor
 
     private int ColumnAt(string line, float x, ImFontPtr font)
     {
+        if (Ordered(line, font) is { } ordered) return ordered.CaretAt(x); // Amedo 2026-12-23
         for (int i = 0; i < line.Length; i++)
         {
             float a = ColumnX(line, i, font), b = ColumnX(line, i + 1, font);

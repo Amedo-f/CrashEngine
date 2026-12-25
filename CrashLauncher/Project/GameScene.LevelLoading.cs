@@ -140,8 +140,8 @@ public sealed partial class GameScene
         var center = vp.WorkPos + vp.WorkSize * 0.5f;
         var bar = new Vector2(MathF.Floor(center.X - width * 0.5f), MathF.Floor(center.Y));
         var dl = ImGui.GetWindowDrawList();
-        dl.AddText(bar - new Vector2(0f, 46f), ImGui.GetColorU32(ImGuiCol.Text), $"Opening {GamePaths.FileNameWithoutExtension(_rm2)}");
-        dl.AddText(bar - new Vector2(0f, 24f), ImGui.GetColorU32(ImGuiCol.TextDisabled), load.Step);
+        dl.AddText(bar - new Vector2(0f, 46f), ImGui.GetColorU32(ImGuiCol.Text), RtlText.Visual($"Opening {GamePaths.FileNameWithoutExtension(_rm2)}")); // Amedo 2026-12-23
+        dl.AddText(bar - new Vector2(0f, 24f), ImGui.GetColorU32(ImGuiCol.TextDisabled), RtlText.Visual(load.Step)); // Amedo 2026-12-23
         dl.AddRectFilled(bar, bar + new Vector2(width, barHeight), ImGui.GetColorU32(new Vector4(0.25f, 0.25f, 0.28f, 1f)));
         uint fill = ImGui.GetColorU32(new Vector4(0.97f, 0.55f, 0.12f, 1f));
         if (load.Progress is { } done)

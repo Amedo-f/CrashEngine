@@ -95,6 +95,7 @@ public sealed class SplashScene : Scene
     private static void DrawText(ImDrawListPtr dl, ImFontPtr? baked, float size, Vector2 pos, uint color, string text, bool alignRight = false)
     {
         var font = baked ?? ImGui.GetFont();
+        text = RtlText.Visual(text); // Amedo 2026-12-23
         if (alignRight) pos.X -= font.CalcTextSizeA(size, float.MaxValue, 0f, text).X;
         dl.AddText(font, size, pos, color, text);
     }

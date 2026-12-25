@@ -21,6 +21,11 @@
     <Compile Include="..\CrashLauncher\EditorTheme.cs" Link="Shared\EditorTheme.cs" />
     <Compile Include="..\CrashLauncher\EditorFonts.cs" Link="Shared\EditorFonts.cs" />
     <Compile Include="..\CrashLauncher\Shell\ImGuiFileBrowser.cs" Link="Shared\ImGuiFileBrowser.cs" />
+    <Compile Include="..\CrashLauncher\Shell\EditorGui.cs" Link="Shared\EditorGui.cs" />
+    <Compile Include="..\CrashLauncher\Shell\EditorGui.Forward.cs" Link="Shared\EditorGui.Forward.cs" />
+    <Compile Include="..\CrashLauncher\Shell\RtlText.cs" Link="Shared\RtlText.cs" />
+    <Compile Include="..\CrashLauncher\Shell\RtlLine.cs" Link="Shared\RtlLine.cs" />
+    <Compile Include="..\CrashLauncher\Shell\RtlInput.cs" Link="Shared\RtlInput.cs" />
     <None Include="Assets\Icons\*.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

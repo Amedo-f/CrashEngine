@@ -66,7 +66,7 @@ public sealed partial class GameScene
             Min = new Vector2(float.MaxValue),
             Max = new Vector2(float.MinValue),
         };
-        element.Name = RtlText.Visual(element.Text.Replace('~', ' '));
+        element.Name = element.Text.Replace('~', ' '); // Amedo 2026-12-23
         foreach (var item in overlay.Items) Grow(element, item);
         return element;
     }

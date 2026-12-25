@@ -181,7 +181,7 @@ public sealed partial class GameScene
         {
             ImGui.Separator();
             int current = GameScreen.InstanceLine(inst.Source.ParamList3[0]);
-            static string Short(string s) => RtlText.Visual(s.Length > 42 ? s[..42] + "..." : s);
+            static string Short(string s) => s.Length > 42 ? s[..42] + "..." : s; // Amedo 2026-12-23
             ImGui.SetNextItemWidth(-1f);
             if (ImGui.BeginCombo("##textline", $"Show line {current}: {Short(texts[current])}"))
             {

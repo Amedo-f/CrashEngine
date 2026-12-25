@@ -8,6 +8,8 @@ namespace CrashLauncher;
 // Amedo 2026-10-01
 public static class RtlText
 {
+    private const int CacheLimit = 2048; // Amedo 2026-12-23
+    private static readonly Dictionary<string, string> Texts = new(), Labels = new(); // Amedo 2026-12-23
     private static readonly Dictionary<char, (char Isolated, char Final, char Initial, char Medial)> Forms = Build();
 
     private static Dictionary<char, (char, char, char, char)> Build()
@@ -45,24 +47,109 @@ public static class RtlText
         _ => '\0',
     };
 
+    // Amedo 2026-12-23
+    private static char Mirror(char c) => c switch
+    {
+        '(' => ')', ')' => '(', '[' => ']', ']' => '[', '{' => '}', '}' => '{', '<' => '>', '>' => '<', '«' => '»', '»' => '«',
+        _ => c,
+    };
+
     public static bool HasRtl(string s)
     {
+        if (!s.AsSpan().ContainsAnyInRange('\u0590', '\uFEFF')) return false; // Amedo 2026-12-23
         foreach (char c in s) if (Bidi.IsRtl(c)) return true;
         return false;
     }
 
-    public static string Visual(string logical) => Visual(logical, null);
-
-    public static string Visual(string logical, List<int>? sources)
+    // Amedo 2026-12-23
+    public static bool RightToLeft(string text)
     {
-        if (!HasRtl(logical))
+        if (IsPath(text) || NameEnd(text, 0) < text.Length) return false;
+        foreach (char c in text)
         {
-            if (sources is not null) { sources.Clear(); for (int i = 0; i < logical.Length; i++) sources.Add(i); }
-            return logical;
+            if (Bidi.IsRtl(c)) return true;
+            if (char.IsLetter(c)) return false;
         }
-        var shaped = new StringBuilder(logical.Length);
-        var shapedSources = new List<int>(logical.Length);
+        return false;
+    }
+
+    // Amedo 2026-12-23
+    public static string Visual(string logical)
+    {
+        if (!HasRtl(logical)) return logical;
+        if (Texts.TryGetValue(logical, out var visual)) return visual;
+        if (Texts.Count >= CacheLimit) Texts.Clear();
+        return Texts[logical] = Visual(logical, null);
+    }
+
+    // Amedo 2026-12-23
+    public static string Label(string label)
+    {
+        if (!HasRtl(label)) return label;
+        if (Labels.TryGetValue(label, out var visual)) return visual;
+        if (Labels.Count >= CacheLimit) Labels.Clear();
+        int id = label.IndexOf("##", StringComparison.Ordinal);
+        return Labels[label] = id < 0 ? Visual(label) : Visual(label[..id]) + label[id..];
+    }
+
+    private static bool IsPath(string text) => text.Contains('\\') || text.StartsWith('/'); // Amedo 2026-12-23
+
+    // Amedo 2026-12-23
+    private static int NameEnd(string text, int from)
+    {
+        int dot = text.LastIndexOf('.');
+        if (dot <= from || text.Length - dot is < 2 or > 6 || !char.IsAsciiLetter(text[dot + 1])) return text.Length;
+        for (int i = dot + 2; i < text.Length; i++) if (!char.IsAsciiLetterOrDigit(text[i])) return text.Length;
+        return dot;
+    }
+
+    // Amedo 2026-12-23
+    public static string Code(string line, IEnumerable<int> cuts, List<int> sources, List<bool> directions)
+    {
+        sources.Clear();
+        directions.Clear();
+        var visual = new StringBuilder(line.Length);
+        int start = 0;
+        foreach (int cut in cuts.Append(line.Length))
+        {
+            Append(line, start, cut, true, visual, sources, directions);
+            start = Math.Max(start, cut);
+        }
+        return visual.ToString();
+    }
+
+    // Amedo 2026-12-23
+    public static string Visual(string logical, List<int>? sources, List<bool>? directions = null)
+    {
+        sources?.Clear();
+        directions?.Clear();
+        var visual = new StringBuilder(logical.Length);
+        void Plain(int from, int to)
+        {
+            for (int i = from; i < to; i++) { visual.Append(logical[i]); sources?.Add(i); directions?.Add(false); }
+        }
+        if (!HasRtl(logical)) { Plain(0, logical.Length); return logical; }
+        int start = 0;
+        bool path = IsPath(logical);
         for (int i = 0; i < logical.Length; i++)
+        {
+            if (logical[i] != '\n' && !(path && logical[i] is '\\' or '/')) continue;
+            Append(logical, start, i, false, visual, sources, directions);
+            Plain(i, i + 1);
+            start = i + 1;
+        }
+        int end = NameEnd(logical, start);
+        Append(logical, start, end, false, visual, sources, directions);
+        Plain(end, logical.Length);
+        return visual.ToString();
+    }
+
+    private static void Append(string logical, int start, int end, bool leftToRight, StringBuilder visual, List<int>? sources, List<bool>? directions)
+    {
+        if (end <= start) return;
+        var shaped = new StringBuilder(end - start);
+        var shapedSources = new List<int>(end - start);
+        for (int i = start; i < end; i++)
         {
             char c = logical[i];
             if (!Forms.TryGetValue(c, out var forms))
@@ -72,11 +159,11 @@ public static class RtlText
                 continue;
             }
             int p = i - 1;
-            while (p >= 0 && Transparent(logical[p])) p--;
+            while (p >= start && Transparent(logical[p])) p--;
             int n = i + 1;
-            while (n < logical.Length && Transparent(logical[n])) n++;
-            bool back = p >= 0 && JoinsForward(logical[p]) && JoinsBack(c);
-            if (c == 'ل' && n < logical.Length && LamAlef(logical[n], back) is var ligature && ligature != '\0')
+            while (n < end && Transparent(logical[n])) n++;
+            bool back = p >= start && JoinsForward(logical[p]) && JoinsBack(c);
+            if (c == 'ل' && n < end && LamAlef(logical[n], back) is var ligature && ligature != '\0')
             {
                 shaped.Append(ligature);
                 shapedSources.Add(i);
@@ -84,7 +171,7 @@ public static class RtlText
                 i = n;
                 continue;
             }
-            bool forward = n < logical.Length && JoinsForward(c) && JoinsBack(logical[n]);
+            bool forward = n < end && JoinsForward(c) && JoinsBack(logical[n]);
             char form = back && forward && forms.Medial != '\0' ? forms.Medial
                 : back && forms.Final != '\0' ? forms.Final
                 : forward && forms.Initial != '\0' ? forms.Initial
@@ -94,33 +181,111 @@ public static class RtlText
         }
 
         var text = shaped.ToString();
-        var runs = new List<(int Start, int Length, bool Rtl)>();
-        bool paragraphRtl = Bidi.Runs(text, 0, text.Length, runs);
-        var visual = new StringBuilder(text.Length);
-        sources?.Clear();
-        for (int r = 0; r < runs.Count; r++)
+        var levels = Levels(text, leftToRight);
+        var order = Order(text, levels);
+        foreach (int k in order)
         {
-            var (start, length, rtl) = runs[paragraphRtl ? runs.Count - 1 - r : r];
-            if (!rtl)
+            bool rtl = levels[k] == 1;
+            visual.Append(rtl ? Mirror(text[k]) : text[k]);
+            sources?.Add(shapedSources[k]);
+            directions?.Add(rtl);
+        }
+    }
+
+    // Amedo 2026-12-23
+    private static int[] Levels(string text, bool leftToRight)
+    {
+        int paragraph = 0;
+        if (!leftToRight)
+            foreach (char c in text)
             {
-                for (int k = start; k < start + length; k++) { visual.Append(text[k]); sources?.Add(shapedSources[k]); }
-                continue;
+                if (Bidi.IsRtl(c)) { paragraph = 1; break; }
+                if (char.IsLetter(c)) break;
             }
-            int end = start + length;
-            while (end > start)
+        int latin = paragraph == 1 ? 2 : 0;
+        var levels = new int[text.Length];
+        var right = new bool[text.Length];
+        var afterArabic = new bool[text.Length];
+        bool afterRtl = paragraph == 1, arabic = false;
+        for (int k = 0; k < text.Length; k++)
+        {
+            char c = text[k];
+            if (Bidi.IsRtl(c)) (levels[k], right[k], afterRtl, arabic) = (1, true, true, true);
+            else if (char.IsDigit(c)) (levels[k], right[k]) = (afterRtl ? 2 : latin, afterRtl);
+            else if (char.IsLetter(c)) (levels[k], afterRtl, arabic) = (latin, false, false);
+            else levels[k] = -1;
+            afterArabic[k] = arabic;
+        }
+        for (int k = 1; k < text.Length - 1; k++)
+            if ((text[k] is '.' or ',' or ':' or '/' || text[k] == '-' && !afterArabic[k]) && char.IsDigit(text[k - 1]) && char.IsDigit(text[k + 1]))
+                (levels[k], right[k]) = (levels[k - 1], right[k - 1]);
+        foreach (var (open, close) in BracketPairs(text))
+        {
+            bool along = false, against = false;
+            for (int k = open + 1; k < close; k++)
+                if (levels[k] >= 0) { if (right[k] == (paragraph == 1)) along = true; else against = true; }
+            if (!along && !against) continue;
+            int strong = open - 1;
+            while (strong >= 0 && levels[strong] < 0) strong--;
+            bool before = strong < 0 ? paragraph == 1 : right[strong];
+            bool rtl = along ? paragraph == 1 : before;
+            (levels[open], right[open]) = (levels[close], right[close]) = (rtl ? 1 : latin, rtl);
+        }
+        for (int k = 0; k < text.Length; k++)
+        {
+            if (levels[k] >= 0) continue;
+            int next = k;
+            while (next < text.Length && levels[next] < 0) next++;
+            bool before = k == 0 ? paragraph == 1 : right[k - 1];
+            bool after = next == text.Length ? paragraph == 1 : right[next];
+            int level = before != after ? paragraph : before ? 1 : latin;
+            for (; k < next; k++) (levels[k], right[k]) = (level, level == 1);
+            k = next - 1;
+        }
+        return levels;
+    }
+
+    // Amedo 2026-12-23
+    private static IEnumerable<(int Open, int Close)> BracketPairs(string text)
+    {
+        var pairs = new List<(int Open, int Close)>();
+        var open = new Stack<int>();
+        for (int k = 0; k < text.Length; k++)
+        {
+            if (text[k] is '(' or '[' or '{') open.Push(k);
+            else if (text[k] is ')' or ']' or '}' && open.Any(o => text[o] == Mirror(text[k])))
             {
-                int clusterStart = end - 1;
-                while (clusterStart > start && Transparent(text[clusterStart])) clusterStart--;
-                for (int k = clusterStart; k < end; k++)
-                {
-                    char c = text[k];
-                    visual.Append(c == '(' ? ')' : c == ')' ? '(' : c);
-                    sources?.Add(shapedSources[k]);
-                }
-                end = clusterStart;
+                while (text[open.Peek()] != Mirror(text[k])) open.Pop();
+                pairs.Add((open.Pop(), k));
             }
         }
-        return visual.ToString();
+        return pairs.OrderBy(p => p.Open);
+    }
+
+    // Amedo 2026-12-23
+    private static int[] Order(string text, int[] levels)
+    {
+        var order = new int[text.Length];
+        for (int k = 0; k < order.Length; k++) order[k] = k;
+        for (int level = 2; level >= 1; level--)
+            for (int k = 0; k < order.Length; k++)
+            {
+                if (levels[order[k]] < level) continue;
+                int end = k + 1;
+                while (end < order.Length && levels[order[end]] >= level) end++;
+                Array.Reverse(order, k, end - k);
+                k = end;
+            }
+        for (int k = 0; k < order.Length; k++)
+        {
+            if (levels[order[k]] != 1 || !Transparent(text[order[k]])) continue;
+            int end = k + 1;
+            while (end < order.Length && levels[order[end]] == 1 && Transparent(text[order[end]])) end++;
+            if (end < order.Length && levels[order[end]] == 1) end++;
+            Array.Reverse(order, k, end - k);
+            k = end - 1;
+        }
+        return order;
     }
 }
 
@@ -136,7 +301,6 @@ public static class RtlTextBox
     private static uint _active;
     private static int _activeFrame;
     private static readonly Dictionary<uint, State> States = new();
-    private static readonly List<int> Sources = new();
 
     public static bool Active => _active != 0 && ImGui.GetFrameCount() - _activeFrame <= 1;
 
@@ -214,17 +378,15 @@ public static class RtlTextBox
         uint colour = ImGui.GetColorU32(ImGuiCol.Text);
         foreach (var line in lines)
         {
-            var visual = RtlText.Visual(line, Sources);
-            float width = ImGui.CalcTextSize(visual).X;
-            bool rtl = RtlText.HasRtl(line);
-            float x = rtl ? max.X - style.FramePadding.X - width : min.X + style.FramePadding.X;
-            list.AddText(new Vector2(x, y), colour, visual);
+            var row = RtlLine.Of(line, ImGui.GetFont(), ImGui.GetFontSize()); // Amedo 2026-12-23
+            float x = RtlText.HasRtl(line) ? max.X - style.FramePadding.X - row.Width : min.X + style.FramePadding.X;
+            list.AddText(new Vector2(x, y), colour, row.Visual);
 
             if (active && ImGui.IsMouseClicked(ImGuiMouseButton.Left) && hovered && ImGui.GetMousePos().Y >= y && ImGui.GetMousePos().Y < y + lineHeight)
-                state.Caret = offset + CaretFromX(line, visual, x, ImGui.GetMousePos().X);
+                state.Caret = offset + row.CaretAt(ImGui.GetMousePos().X - x);
             if (active && state.Caret >= offset && state.Caret <= offset + line.Length)
             {
-                float cx = CaretX(line, visual, x, state.Caret - offset, rtl);
+                float cx = x + row.CaretX(state.Caret - offset);
                 if ((int)(ImGui.GetTime() * 2.0) % 2 == 0) list.AddLine(new Vector2(cx, y), new Vector2(cx, y + lineHeight), colour, 1.5f);
             }
             offset += line.Length + 1;
@@ -239,35 +401,5 @@ public static class RtlTextBox
         start = caret > 0 ? text.LastIndexOf('\n', caret - 1) + 1 : 0;
         end = text.IndexOf('\n', caret);
         if (end < 0) end = text.Length;
-    }
-
-    private static float PrefixWidth(string visual, int count) => count <= 0 ? 0f : ImGui.CalcTextSize(visual[..Math.Min(count, visual.Length)]).X;
-
-    private static float CaretX(string line, string visual, float x, int caret, bool rtlLine)
-    {
-        if (visual.Length == 0) return x;
-        for (int k = 0; k < visual.Length; k++)
-        {
-            int source = Sources[k];
-            bool rtl = Bidi.IsRtl(visual[k]);
-            if (source == caret) return x + PrefixWidth(visual, rtl ? k + 1 : k);
-        }
-        return caret >= line.Length ? (rtlLine ? x : x + PrefixWidth(visual, visual.Length)) : x;
-    }
-
-    private static int CaretFromX(string line, string visual, float x, float mouseX)
-    {
-        if (visual.Length == 0) return 0;
-        int best = 0;
-        float bestDistance = float.MaxValue;
-        for (int k = 0; k <= visual.Length; k++)
-        {
-            float d = MathF.Abs(x + PrefixWidth(visual, k) - mouseX);
-            if (d >= bestDistance) continue;
-            bestDistance = d;
-            if (k < visual.Length) best = Bidi.IsRtl(visual[k]) ? Sources[k] + 1 : Sources[k];
-            else best = Bidi.IsRtl(visual[k - 1]) ? Sources[k - 1] : Sources[k - 1] + 1;
-        }
-        return Math.Clamp(best, 0, line.Length);
     }
 }
