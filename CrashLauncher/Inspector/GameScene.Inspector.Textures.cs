@@ -18,6 +18,11 @@ public sealed partial class GameScene : Scene
     private void ImportTextureOverMaterial(Material mat)
     {
         if (mat.Albedo is null) { _browser.Log("Import Texture: this material has no texture to replace."); return; }
+        if (SkinOf(mat) is { } skin) // Amedo 2026-12-23
+        {
+            ImportMap(skin, "Color Map", (rgba, w, h) => HdMaps.WritePicture(Engine.Instance.GL, skin.Files + ".png", rgba, w, h), mat);
+            return;
+        }
 
         var chunkRoot   = Roots.FirstOrDefault(r => r.Has<ChunkSource>());
         var chunkSource = chunkRoot?.Get<ChunkSource>();
@@ -32,7 +37,7 @@ public sealed partial class GameScene : Scene
 
         ShowOpenFileDialog("Import Texture", "Images\0*.png;*.jpg;*.jpeg;*.bmp;*.tga\0All Files\0*.*\0\0", path =>
         {
-        if (path is null) return;
+        if (path is null || ImportWithLayout(mat, path)) return; // Amedo 2026-12-23
 
         try
         {
@@ -70,6 +75,7 @@ public sealed partial class GameScene : Scene
             string? key = ChunkImporter.SaveHd(texObj, img.Data, img.Width, img.Height); // Amedo
             if (key is not null) mat.Albedo.UpdateHighRes(img.Data, (uint)img.Width, (uint)img.Height, (uint)dw, (uint)dh);
             else mat.Albedo.UpdateData(rgba, (uint)dw, (uint)dh);
+            if (key is not null) HdMaps.Replaced(Engine.Instance.GL, mat.Albedo, key, keepMaps: true); // Amedo 2026-12-23
 
             _browser.Log($"Imported texture → Texture {id:X8} ({img.Width}x{img.Height}): PS2 {dw}x{dh}, PC {(key is not null ? $"{img.Width}x{img.Height}" : $"{dw}x{dh}")}, format {texObj.TextureFormat}" + // Amedo 2026-10-02
                          (fromGlobal ? "  [shared/global object — will also write Startup\\Default.rm2 on Save Chunk]" : ""));
@@ -81,12 +87,17 @@ public sealed partial class GameScene : Scene
     private void ResetTextureToOriginal(Material mat)
     {
         if (mat.Albedo is null) { _browser.Log("Reset Texture: nothing to reset (no texture bound)."); return; }
+        if (SkinOf(mat) is { } skin) ResetSkin(skin); // Amedo 2026-12-23
+        else ResetGamePicture(mat.Albedo);
+    }
 
+    private void ResetGamePicture(Texture2D shown) // Amedo 2026-12-23
+    {
         var chunkRoot   = Roots.FirstOrDefault(r => r.Has<ChunkSource>());
         var chunkSource = chunkRoot?.Get<ChunkSource>();
         if (chunkSource is null) return;
 
-        if (!TraceTextureId(chunkSource, mat.Albedo, out uint id, out bool isScenery, out bool isGlobal))
+        if (!TraceTextureId(chunkSource, shown, out uint id, out bool isScenery, out bool isGlobal))
         { _browser.Log("Reset Texture: couldn't trace this texture back to a source id."); return; }
 
         var texObj = FindTextureById(chunkSource, id, isScenery, isGlobal, out var source);
@@ -118,10 +129,16 @@ public sealed partial class GameScene : Scene
             }
             if (freshTex is null) { _browser.Log($"Reset Texture: original texture {id:X8} not found on disc."); return; }
 
+            bool changed; // Amedo 2026-12-23
             using (var buf = new MemoryStream())
             {
                 using (var bw = new BinaryWriter(buf, System.Text.Encoding.Default, leaveOpen: true))
                     freshTex.Write(bw);
+                using (var now = new MemoryStream()) // Amedo 2026-12-23
+                {
+                    using (var bw = new BinaryWriter(now, System.Text.Encoding.Default, leaveOpen: true)) texObj.Write(bw);
+                    changed = !now.ToArray().AsSpan().SequenceEqual(buf.ToArray());
+                }
                 buf.Position = 0;
                 using var br = new BinaryReader(buf);
                 texObj.Read(br, (int)buf.Length);
@@ -136,9 +153,10 @@ public sealed partial class GameScene : Scene
             {
                 rgba[idx++] = c.R; rgba[idx++] = c.G; rgba[idx++] = c.B; rgba[idx++] = c.A;
             }
-            mat.Albedo.UpdateData(rgba, (uint)w, (uint)h);
+            shown.UpdateData(rgba, (uint)w, (uint)h);
+            HdMaps.Replaced(Engine.Instance.GL, shown, ChunkImporter.TextureKey(rgba, w, h), keepMaps: false); // Amedo 2026-12-23
 
-            if (fromGlobal) chunkSource.GlobalRm2Dirty = true;
+            if (fromGlobal && changed) chunkSource.GlobalRm2Dirty = true; // Amedo 2026-12-23
             _browser.Log($"Reset texture {id:X8} to its original disc data ({w}x{h}).");
         }
         catch (Exception ex) { _browser.Log($"Reset Texture failed: {ex.Message}"); }

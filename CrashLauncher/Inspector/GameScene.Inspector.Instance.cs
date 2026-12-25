@@ -364,6 +364,8 @@ public sealed partial class GameScene : Scene
                 var spd = firstMat.UvScrollSpeed;
                 if (spd.X != 0f || spd.Y != 0f)
                     ImGui.TextDisabled($"UV Scroll: {spd.X:F4} , {spd.Y:F4} /s");
+
+                DrawMaterialMaps(childRenderers.Where(r => ShownUnder(r.Entity, e)).Select(r => r.Material), "inst"); // Amedo 2026-12-23
             }
         }
     }

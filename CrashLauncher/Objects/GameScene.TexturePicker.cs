@@ -226,6 +226,8 @@ public sealed partial class GameScene : Scene
             destTex.FromBitmap(colors, dw, destTex.TexFun, destTex.TextureFormat);
             if (fromGlobal) chunkSource.GlobalRm2Dirty = true;
             mat.Albedo.UpdateData(rgba, (uint)dw, (uint)dh);
+            if (ChunkImporter.DecodeRgba(destTex, out int kw, out int kh) is { } stored) // Amedo 2026-12-23
+                HdMaps.Replaced(Engine.Instance.GL, mat.Albedo, ChunkImporter.TextureKey(stored, kw, kh), keepMaps: false);
 
             _browser.Log($"Import From Level: copied texture {sourceId:X8} ({sw}x{sh}) from '{levelPath}' → " +
                           $"{destId:X8} ({dw}x{dh}), format {destTex.TextureFormat}" +

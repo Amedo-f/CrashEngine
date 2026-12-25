@@ -44,8 +44,7 @@ public sealed partial class GameScene : Scene
                         float tw     = th * aspect;
                         ImGui.Image((nint)tex.GlId, new Vector2(tw, th), new Vector2(0f, 1f), new Vector2(1f, 0f));
 
-                        if (ImGui.Button("Import Texture...##mrimport", new Vector2(-1f, 0f)))
-                            ImportTextureOverMaterial(mat);
+                        DrawMaterialMaps([mat], "mr"); // Amedo 2026-12-23
 
                         if (ImGui.Button("Import From Level...##mrimportlevel", new Vector2(-1f, 0f)))
                         {
@@ -60,6 +59,7 @@ public sealed partial class GameScene : Scene
                     else
                     {
                         ImGui.TextColored(new Vector4(1f, 0.4f, 0.4f, 1f), "Texture: none");
+                        if (mat.OwnMaps is { } own) DrawSurface(own); // Amedo 2026-12-24
                     }
 
                     if (e.Parent?.Get<SceneryTile>() is not null)
