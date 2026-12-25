@@ -28,7 +28,8 @@ public sealed class Texture2D : IDisposable, IGpuResource // Amedo 2026-09-29
 
     private uint _uploadW, _uploadH; // Amedo 2026-10-02
     private bool _mipmaps;
-    public string? SourceKey { get; init; }
+    public string? SourceKey { get; set; }
+    public ModernMaps? Modern { get; set; } // Amedo 2026-12-23
     public bool HighRes => _uploadW != Width || _uploadH != Height;
     public string HdLabel => HighRes ? $" (HD {_uploadW}x{_uploadH})" : "";
 
@@ -215,6 +216,17 @@ public sealed class Texture2D : IDisposable, IGpuResource // Amedo 2026-09-29
         var wrap = _clamp ? TextureWrapMode.ClampToEdge : TextureWrapMode.Repeat;
         _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)wrap);
         _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)wrap);
+        if (_sharp && !Engine.Instance.Gles) _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureLodBias, -0.5f); // Amedo 2026-12-23
+    }
+
+    private bool _sharp; // Amedo 2026-12-23
+
+    // Amedo 2026-12-23
+    public Texture2D Sharp()
+    {
+        _sharp = true;
+        ClampToEdge();
+        return this;
     }
 
     // Amedo 2026-09-29
@@ -266,10 +278,10 @@ public sealed class Texture2D : IDisposable, IGpuResource // Amedo 2026-09-29
     }
 
     // Amedo 2026-11-18
-    public static Texture2D FromStream(GL gl, Stream stream)
+    public static Texture2D FromStream(GL gl, Stream stream, bool mipmaps = false) // Amedo 2026-12-23
     {
         var img = ImageResult.FromStream(stream, ColorComponents.RedGreenBlueAlpha);
-        return new Texture2D(gl, img.Data, (uint)img.Width, (uint)img.Height);
+        return new Texture2D(gl, img.Data, (uint)img.Width, (uint)img.Height, (uint)img.Width, (uint)img.Height, mipmaps); // Amedo 2026-12-23
     }
 
     // Amedo 2026-09-22

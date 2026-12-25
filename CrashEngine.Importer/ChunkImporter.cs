@@ -357,9 +357,8 @@ public static class ChunkImporter
                 DumpTexture(dump, key, rgba, w, h);
                 HdLog?.Invoke($"[texdump] {key} id {tex.GetID():X8} format {tex.TextureFormat}");
             }
-            if (HdTextureDir is { } dir && LoadHd(dir, key, w, h) is { } hd)
-                return new Texture2D(gl, hd.Rgba, (uint)hd.W, (uint)hd.H, (uint)w, (uint)h, true) { SourceKey = key };
-            return new Texture2D(gl, rgba, (uint)w, (uint)h, gameMips ? GameMips(tex) : null) { SourceKey = key }; // Amedo
+            if (HdTextureDir is { } dir && HdMaps.Color(gl, dir, key, w, h) is { } hd) return hd; // Amedo 2026-12-23
+            return new Texture2D(gl, rgba, (uint)w, (uint)h, gameMips ? GameMips(tex) : null) { SourceKey = key, Modern = HdTextureDir is { } maps ? HdMaps.For(gl, maps, key) : null }; // Amedo 2026-12-23
         }
         catch (Exception ex)
         {
@@ -423,8 +422,10 @@ public static class ChunkImporter
         if (HdTextureDir is not { } dir || DecodeRgba(tex, out int sw, out int sh) is not { } small) return null;
         string key = TextureKey(small, sw, sh);
         Directory.CreateDirectory(dir);
-        using (var fs = File.Create(Path.Combine(dir, key + ".png")))
+        string path = Path.Combine(dir, key + ".png"); // Amedo 2026-12-23
+        using (var fs = File.Create(path))
             new StbImageWriteSharp.ImageWriter().WritePng(rgba, w, h, StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha, fs);
+        HdMaps.Wrote(path); // Amedo 2026-12-23
         return key;
     }
 

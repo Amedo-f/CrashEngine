@@ -126,7 +126,7 @@ public sealed class ModernSceneryRoot : Component
         if (encoded.Length > 0)
         {
             using var stream = new MemoryStream(encoded);
-            texture = Texture2D.FromStream(_gl, stream);
+            texture = Texture2D.FromStream(_gl, stream, true); // Amedo 2026-12-23
         }
         else texture = Texture2D.White(_gl);
         _textures.Add(texture);
@@ -145,8 +145,11 @@ public sealed class ModernSceneryRoot : Component
         _waiting.Clear(); // Amedo 2026-11-22
     }
 
+    private Texture2D? MapAt(int index) => index >= 0 && index < _textureSlots.Length ? TextureAt(index) : null; // Amedo 2026-12-23
+
     private Material ToMaterial(ModernMaterial m) => new()
     {
+        OwnMaps = HdMaps.OfModel(m, MapAt, File), // Amedo 2026-12-24
         Name = m.Name,
         Albedo = m.BaseColorTexture >= 0 && m.BaseColorTexture < _textureSlots.Length ? TextureAt(m.BaseColorTexture) : null, // Amedo 2026-11-22
         BaseColor = m.BaseColor,

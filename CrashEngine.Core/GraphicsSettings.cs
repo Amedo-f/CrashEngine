@@ -47,6 +47,7 @@ public sealed record GraphicsSettings
     public int EditorIdleFps { get; init; } // Amedo 2026-11-29
     public static readonly int[] EditorIdleFpsChoices = { 0, 30, 15 }; // Amedo 2026-11-29
     public bool ShowFrameRate { get; init; } // Amedo 2026-12-14
+    public bool ModernMaterials { get; init; } = true; // Amedo 2026-12-23
 
     // Amedo 2026-10-27
     public sealed record QualityPreset(string Name, int PixelLimit, int Msaa, TextureFiltering Filtering);

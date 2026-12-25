@@ -60,6 +60,7 @@ public sealed partial class GameScene : Scene
 		_pristineRm2ForRecovery = null;
 		_pristineRm2RecoveryFailed = false;
 		ChunkImporter.HdTextureDir = Path.Combine(ModeDir("HD"), "Textures"); // Amedo 2026-10-02
+		HdMaps.Forget(); // Amedo 2026-12-23
 		CrashEngine.Renderer.SmoothNormalCache.Directory = Path.Combine(ModeDir("Cache"), "SmoothNormals"); // Amedo
 		DropPlayHost();
 	}
@@ -120,6 +121,8 @@ public sealed partial class GameScene : Scene
 	private void FinishLevelLoad(GL gl, RenderPipeline pipeline, bool useShadowDir, LevelParts parts, CollisionTileMatch? tiles)
 	{
 		ForgetInspectorMemo(); // Amedo 2026-11-29
+		_bakedScales.Clear(); // Amedo 2026-12-20
+		_objectColliders.Clear(); // Amedo 2026-12-20
 		Entity entity = parts.Root;
 		AttachModernLooks(entity); // Amedo 2026-11-18
 		AttachModernScenery(entity); // Amedo 2026-11-22

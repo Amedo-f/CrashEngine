@@ -1,3 +1,4 @@
+using CrashEngine.Core;
 using CrashEngine.Renderer;
 using Silk.NET.OpenGL;
 using SysVec2 = System.Numerics.Vector2;
@@ -9,6 +10,7 @@ using Twinsanity.TwinsanityInterchange.Implementations.Base;
 using Twinsanity.TwinsanityInterchange.Implementations.PS2;
 using Twinsanity.TwinsanityInterchange.Common;
 using Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.Graphics;
+using Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2.Code;
 using Twinsanity.TwinsanityInterchange.Interfaces.Items;
 
 namespace CrashEngine.Importer;
@@ -44,6 +46,7 @@ public static partial class MeshDecoder
             var localCenter = triVerts.Aggregate(SysVec3.Zero, (a, v) => a + v.Position) / triVerts.Length;
 
             var mat = BuildTwinMaterial(tex, shader, sub);
+            HdMaps.Dress(gl, mat, HdMaps.ApplyUv(triVerts)); // Amedo 2026-12-23
             mat.LocalCenter    = localCenter;
             mat.BoundingRadius = triVerts.Max(v => SysVec3.Distance(v.Position, localCenter));
             parts.Add((triVerts, idxArray, mat)); // Amedo
@@ -57,7 +60,18 @@ public static partial class MeshDecoder
     private static void SmoothTogether(GL gl, List<(GpuMesh.Vertex[] Verts, uint[] Idx, Material Mat)> parts, List<(GpuMesh, Material)> result)
     {
         GpuMesh.SmoothNormals(parts.ConvertAll(p => p.Verts), parts.ConvertAll(p => p.Idx));
-        foreach (var (verts, idx, mat) in parts) result.Add((GpuMesh.FromOwned(gl, verts, idx), mat));
+        var ups = FurUps.For(parts.Select(p => p.Verts), parts.Select(p => p.Idx), parts.Exists(p => p.Mat.Modern?.Fur is not null)); // Amedo 2026-12-24
+        for (int i = 0; i < parts.Count; i++)
+        {
+            var surface = GpuMesh.KeepVertices ? null : parts[i].Mat.Modern?.Surface; // Amedo 2026-12-25
+            var flow = surface is SurfaceKind.Water or SurfaceKind.Foam ? GpuMesh.FlowOf(parts[i].Verts, parts[i].Idx, surface == SurfaceKind.Foam ? GpuMesh.ToShore : parts[i].Mat.UvScrollSpeed) : null;
+            var span = surface == SurfaceKind.Foam ? GpuMesh.SpanOf(parts[i].Verts, parts[i].Idx) : SysVec2.Zero;
+            var mesh = GpuMesh.FromOwned(gl, parts[i].Verts, parts[i].Idx);
+            mesh.TakeFurUps(ups, i);
+            mesh.TakeWaterFlow(flow); // Amedo 2026-12-25
+            if (span != SysVec2.Zero) mesh.TakeFoamSpan(span);
+            result.Add((mesh, parts[i].Mat));
+        }
     }
 
     // Amedo
@@ -147,6 +161,7 @@ public static partial class MeshDecoder
             var triVerts = BuildTriangleListVerts(sub);
             var gpuMesh = entry[si].Item1;
             if (triVerts.Length != gpuMesh.VertexCount) continue; // Amedo
+            HdMaps.ApplyUv(triVerts); // Amedo 2026-12-23
             gpuMesh.UpdateVertices(gl, triVerts);
         }
     }
@@ -163,6 +178,7 @@ public static partial class MeshDecoder
             var triVerts = BuildTriangleListVerts(sub);
             var gpuMesh = entry[si].Item1;
             if (triVerts.Length != gpuMesh.VertexCount) continue; // Amedo
+            HdMaps.ApplyUv(triVerts); // Amedo 2026-12-23
             gpuMesh.UpdateVertices(gl, triVerts);
         }
     }
@@ -227,6 +243,7 @@ public static partial class MeshDecoder
             var idx = Enumerable.Range(0, tri.Count).Select(k => (uint)k).ToArray();
             var triArray = tri.ToArray(); // Amedo
             var mat = BuildTwinMaterial(tex, shader);
+            HdMaps.Dress(gl, mat, HdMaps.ApplyUv(triArray)); // Amedo 2026-12-23
             var localCenter = tri.Aggregate(SysVec3.Zero, (a, v) => a + v.Position) / tri.Count;
             mat.LocalCenter    = localCenter;
             mat.BoundingRadius = tri.Max(v => SysVec3.Distance(v.Position, localCenter));
@@ -271,10 +288,63 @@ public static partial class MeshDecoder
             }
             Mesh.UpdateVertices(gl, _scratch);
         }
+
+        // Amedo 2026-12-23
+        public void TakeUvs()
+        {
+            if (Mesh.RaycastVertices is not { } now) return;
+            for (int i = 0; i < _base.Length; i++) _base[i].UV = now[i].UV;
+        }
+    }
+
+    // Amedo 2026-12-23
+    public static (List<(GpuMesh Mesh, Material Mat)> Parts, HashSet<MorphMesh> Faces) LoadedParts(IEnumerable<Entity> roots)
+    {
+        var parts = new List<(GpuMesh Mesh, Material Mat)>();
+        var faces = new HashSet<MorphMesh>(ReferenceEqualityComparer.Instance);
+        var shapes = new HashSet<Entity>(ReferenceEqualityComparer.Instance);
+        void Shape(AnimatedObject.SlotGroup? group)
+        {
+            if (group?.MeshRoot is not { } root || !shapes.Add(root)) return;
+            faces.UnionWith(group.MorphMeshes);
+            Take(root);
+        }
+        void Take(Entity top)
+        {
+            foreach (var e in AllEntities(top))
+            {
+                if (e.Get<MeshRenderer>() is { Mesh: { } mesh, Material: { } mat }) parts.Add((mesh, mat));
+                if (e.Get<AnimatedObject>() is { } animated)
+                {
+                    foreach (var group in animated.Groups.Concat(animated.ModelGroups)) Shape(group);
+                    Shape(animated.DefaultGroup);
+                }
+                if (e.Get<ChunkSource>() is not { } source) continue;
+                if (source.MeshTables is RmTables tables)
+                    parts.AddRange(tables.ModelGpu.Values.Concat(tables.SkinGpu.Values).Concat(tables.BlendSkinGpu.Values).SelectMany(p => p));
+                if (source.SceneryTables is SceneryTables scenery) parts.AddRange(scenery.MeshById.Values.SelectMany(p => p));
+            }
+        }
+        foreach (var root in roots) Take(root);
+        parts.AddRange(faces.Select(f => (f.Mesh, f.Mat)));
+        return (parts, faces);
+    }
+
+    // Amedo 2026-12-23
+    public static HdMaps.Relaid Relayout(GL gl, IEnumerable<Entity> roots, IReadOnlySet<string> keys)
+    {
+        var (parts, faces) = LoadedParts(roots);
+        var done = HdMaps.Relayout(gl, parts, faces.Select(f => f.Mesh).ToHashSet<GpuMesh>(ReferenceEqualityComparer.Instance), keys);
+        foreach (var face in faces) face.TakeUvs();
+        MorphCache.Clear();
+        return done;
     }
 
     // Amedo 2026-10-02
-    private sealed record MorphData(int SubIndex, GpuMesh.Vertex[] Base, uint[] Index, SysVec3[][] Shapes, SysVec3 Center, float Radius);
+    private sealed record MorphData(int SubIndex, GpuMesh.Vertex[] Base, uint[] Index, SysVec3[][] Shapes, SysVec3 Center, float Radius, string? HdSkin) // Amedo 2026-12-23
+    {
+        public FurUps? Ups { get; set; } // Amedo 2026-12-24
+    }
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Twinsanity.TwinsanityInterchange.Interfaces.Items.ITwinBlendSkin, List<MorphData>> MorphCache = new();
 
     public static List<MorphMesh> DecodeBlendSkinMorph(GL gl,
@@ -288,7 +358,9 @@ public static partial class MeshDecoder
                 ? subMats[Math.Min(d.SubIndex, subMats.Count - 1)]
                 : (null, null);
             var gpu = new GpuMesh(gl, d.Base, d.Index);
+            gpu.TakeFurUps(d.Ups, result.Count); // Amedo 2026-12-24
             var mat = BuildTwinMaterial(tex, shader);
+            HdMaps.Dress(gl, mat, d.HdSkin); // Amedo 2026-12-23
             mat.LocalCenter    = d.Center;
             mat.BoundingRadius = d.Radius;
             result.Add(new MorphMesh(gpu, mat, d.Base, d.Shapes));
@@ -351,9 +423,11 @@ public static partial class MeshDecoder
             for (int s = 0; s < MaxMorphShapes; s++)
                 shapeArrays[s] = shapeLists[s].Any(v => v != SysVec3.Zero) ? shapeLists[s].ToArray() : Array.Empty<SysVec3>();
 
-            result.Add(new MorphData(si, baseVerts, idx, shapeArrays, localCenter, radius)); // Amedo 2026-10-02
+            result.Add(new MorphData(si, baseVerts, idx, shapeArrays, localCenter, radius, HdMaps.ApplyUv(baseVerts))); // Amedo 2026-12-23
         }
         GpuMesh.SmoothNormals(result.ConvertAll(d => d.Base), result.ConvertAll(d => d.Index)); // Amedo
+        var ups = FurUps.For(result.Select(d => d.Base), result.Select(d => d.Index), result.Exists(d => d.HdSkin is not null)); // Amedo 2026-12-24
+        foreach (var d in result) d.Ups = ups;
         return result;
     }
 
@@ -396,6 +470,7 @@ public static partial class MeshDecoder
             var localCenter = tri.Aggregate(SysVec3.Zero, (a, v) => a + v.Position) / tri.Count;
 
             var mat = BuildTwinMaterial(tex, shader);
+            HdMaps.Dress(gl, mat, HdMaps.ApplyUv(triArray)); // Amedo 2026-12-23
             mat.LocalCenter    = localCenter;
             mat.BoundingRadius = tri.Max(v => SysVec3.Distance(v.Position, localCenter));
             parts.Add((triArray, idx, mat)); // Amedo

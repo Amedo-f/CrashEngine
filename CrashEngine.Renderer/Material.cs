@@ -56,6 +56,11 @@ public sealed class Material
     public string    ShaderType      { get; set; } = "";
 
     public object?   SourceShader    { get; set; }
+    public ModernMaps? OwnMaps       { get; set; } // Amedo 2026-12-23
+    public Texture2D? GamePicture    { get; set; } // Amedo 2026-12-23
+
+    // Amedo 2026-12-23
+    public ModernMaps? Modern => (OwnMaps ?? Albedo?.Modern) is { Any: true } maps && EnvMap <= 0.5f && GraphicsSettings.Current.ModernMaterials ? maps : null;
 
     public object?   SourceSubModel  { get; set; }
 
