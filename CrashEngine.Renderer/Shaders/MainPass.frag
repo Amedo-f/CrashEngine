@@ -34,6 +34,17 @@ uniform int PointCount;
 uniform vec4 PointPosRange[4];
 uniform vec4 PointColor[4];
 layout (binding = 9) uniform samplerCubeArrayShadow PointMap;
+// Amedo 2026-12-24
+#ifdef FUR_DEPTH
+#define MODERN_FUR
+#endif
+#ifdef MODERN_FUR
+#define MODERN_MATERIAL
+#endif
+#include "Includes/WaterKind.glsl"
+#include "Includes/ModernMaterial.glsl"
+#include "Includes/FurPixel.glsl"
+#include "Includes/WaterPixel.glsl"
 
 // Amedo: the level's point lights, the game's falloff (f = 25 / (d^2 + 25), Radius * f^exp * dot(N, d * f)),
 // each one shadowed by its cube map; returns the light that reaches p, `blocked` = the part its shadow takes away
@@ -173,6 +184,16 @@ vec4 GameTexture(highp vec2 uv)
 
 void main()
 {
+#ifdef MODERN_FUR
+    FurHair fur = ReadFur(); // Amedo 2026-12-24
+#endif
+#ifdef FUR_DEPTH
+    if (FurGap(fur))
+    {
+        discard;
+        return;
+    }
+#endif
     // Amedo
 #ifdef LEAN_PIXELS
     vec3 faceNormal = vec3(0.0);
@@ -190,8 +211,24 @@ void main()
     uvs.y = mix(uvs.y, 1.0 - uvs.y, FlipY);
     vec4 textureColor = mix(vec4(1.0), GameTexture(uvs), twin_material.use_texture); // Amedo
     if (twin_material.env_map > 3.5) textureColor.rgb *= 2.0; // Amedo 2026-12-01
+#ifdef MODERN_MATERIAL
+    // Amedo 2026-12-23
+    if (ModernCover.z > 0.0)
+    {
+        uvs = vec2(CoverUv.x, mix(CoverUv.y, 1.0 - CoverUv.y, FlipY));
+        vec4 cover = texture(ModernCoverMap, uvs, MipBias);
+        textureColor.rgb = mix(textureColor.rgb, cover.rgb, cover.a);
+    }
+#endif
+#ifdef MODERN_WATER
+    textureColor = WaterColor(); // Amedo 2026-12-24
+#endif
     vec3 resultColor = textureColor.rgb * Color.rgb;
     float resultAlpha = textureColor.a * Color.a;
+#ifdef MODERN_MATERIAL
+    ModernSurface modern = ReadModern(uvs); // Amedo 2026-12-23
+    resultColor *= modern.light;
+#endif
 #ifdef LEAN_PIXELS
     if (resultAlpha < twin_material.alpha_test)
     {
@@ -230,6 +267,9 @@ void main()
         return;
     }
 #endif
+#ifdef FUR_DEPTH
+    return; // Amedo 2026-12-24
+#endif
 
     // 2026-09-06 -- real bug, confirmed against a real UnlitGlossy scenery tile (Ice Hub,
     // labext.rm2) that was showing wrong near-black patches in CrashEngine's own preview: the
@@ -251,6 +291,12 @@ void main()
     vec4 resultBlend = vec4(resultColor, mix(1.0, resultAlpha, twin_material.alpha_blend));
     resultBlend.rgb += Color.rgb * specular;
     resultBlend.rgb *= Diffuse.rgb;
+#ifdef MODERN_MATERIAL
+    resultBlend.rgb = ModernShade(resultBlend.rgb, textureColor.rgb * twin_material.base_color.rgb, modern); // Amedo 2026-12-23
+#endif
+#ifdef MODERN_FUR
+    resultBlend.rgb = FurShade(resultBlend.rgb, fur); // Amedo 2026-12-24
+#endif
     resultBlend.a = mix(resultBlend.a, resultBlend.a * Diffuse.a, twin_material.alpha_blend);
 
     // Amedo
@@ -301,6 +347,13 @@ void main()
         else if (SunDebug == 6) resultBlend.rgb = dot(SmoothNormal, SmoothNormal) > 1e-8 ? sunNormal / length(sunNormal) * 0.5 + 0.5 : vec3(0.0);
         else if (SunDebug == 3) resultBlend.rgb = (cascade == -1 ? vec3(1.0, 0.3, 1.0) : cascade == 0 ? vec3(1.0, 0.3, 0.3) : cascade == 1 ? vec3(0.3, 1.0, 0.3) : cascade == 2 ? vec3(0.3, 0.3, 1.0) : cascade == 3 ? vec3(1.0, 1.0, 0.3) : vec3(1.0)) * (1.0 - 0.6 * shade);
     }
+
+#ifdef MODERN_MATERIAL
+    resultBlend.rgb += modern.emissive; // Amedo 2026-12-23
+#endif
+#if defined(MODERN_WATER) && !defined(WATER_FOAM)
+    resultBlend.rgb += WaterLit; // Amedo 2026-12-25
+#endif
 
     // Fog
     highp float viewDepth = -(View * vec4(ViewPosition, 1.0)).z; // Amedo 2026-09-26

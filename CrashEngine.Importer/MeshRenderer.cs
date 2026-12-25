@@ -30,7 +30,8 @@ public sealed class MeshRenderer : Component, ISunCaster // Amedo
         }
     }
 
-    public override int RenderOrder => Material is { SourceShader: not null } m ? (int)m.DmaChain : int.MaxValue; // Amedo 2026-09-26
+    private const int AfterWater = 64; // Amedo 2026-12-25
+    public override int RenderOrder => Material is { SourceShader: not null } m ? m.Modern is { Surface: SurfaceKind.Foam } ? AfterWater : (int)m.DmaChain : int.MaxValue; // Amedo 2026-12-25
 
     static MeshRenderer()
     {
@@ -55,6 +56,7 @@ public sealed class MeshRenderer : Component, ISunCaster // Amedo
         if (Mesh is null || !SunShadowPass.InDepthPass) return;
         if (Material is not { } m || m.AlwaysOnTop || m.IgnoreDepthTest) return;
         if (SeeThrough && m.AlphaTest <= 0f) return; // Amedo 2026-12-01
+        if (m.Modern is { Surface: not SurfaceKind.Normal }) return; // Amedo 2026-12-24
         var world = Entity!.Transform.World;
         float scale = MathF.Sqrt(MathF.Max(GameMath.LengthSquared(new Vector3(world.M11, world.M12, world.M13)),
                       MathF.Max(GameMath.LengthSquared(new Vector3(world.M21, world.M22, world.M23)), GameMath.LengthSquared(new Vector3(world.M31, world.M32, world.M33)))));
@@ -112,7 +114,7 @@ public sealed class MeshRenderer : Component, ISunCaster // Amedo
     private bool Defer(in Matrix4x4 world)
     {
         if (!InstanceBatcher.Enabled || !Scene.InOpaquePass || IsSkinned || SelectPulse != 1f) return false;
-        if (Material is not { } m || m.BillboardRender || m.AlwaysOnTop || m.IgnoreDepthTest || m.Layers is { Count: > 0 } || Mesh!.Dynamic) return false;
+        if (Material is not { } m || m.BillboardRender || m.AlwaysOnTop || m.IgnoreDepthTest || m.Layers is { Count: > 0 } || m.Modern is not null || Mesh!.Dynamic) return false; // Amedo 2026-12-23
         Span<Vector4> light = stackalloc Vector4[7];
         if (GameLightingDraw.Instance(Entity!, m, light) < 0) return false;
         InstanceBatcher.Defer(this, Mesh, m, m.ShadowReceiver && GameShadowPass.MarkingReceivers, world, light);
@@ -127,11 +129,59 @@ public sealed class MeshRenderer : Component, ISunCaster // Amedo
         public readonly TwinShaderProgram.Slot ShapeHalf = sh.Uniform("ShapeHalf"); // Amedo
     }
 
+    // Amedo 2026-12-24
+    private void DrawFurDepth(GL gl, RenderPipeline pipeline, in Matrix4x4 world, ModernMaps maps, float layers, float shown)
+    {
+        var sh = pipeline.UseFurDepth();
+        sh.Set(sh.Cached(static s => new Uniforms(s)).StartModel, world);
+        if (IsSkinned) sh.SetMatrixArray("BoneMatrices", Skeleton?.BoneMatrices ?? RenderPipeline.IdentityBoneMatrices);
+        Material!.Apply(gl, sh);
+        FurShells.DrawDepth(gl, sh, Mesh!, maps, layers, shown);
+        Material.Restore(gl, sh);
+    }
+
+    // Amedo 2026-12-24
+    private Matrix4x4 WaveSpace()
+    {
+        var place = Entity;
+        while (place is not null && !place.Has<SceneryTile>()) place = place.Parent;
+        place = place?.Parent;
+        if (place is null)
+            for (place = Entity!; place.Parent is { } above;) place = above;
+        return Matrix4x4.Invert(place.Transform.World, out var back) ? back : Matrix4x4.Identity;
+    }
+
+    // Amedo 2026-12-24
+    private void DrawWater(GL gl, RenderPipeline pipeline, in Matrix4x4 world, ModernMaps maps)
+    {
+        var sh = maps.Surface == SurfaceKind.Foam ? pipeline.UseFoam() : pipeline.UseWater();
+        sh.Set(sh.Cached(static s => new Uniforms(s)).StartModel, world);
+        var mat = Material!;
+        mat.Apply(gl, sh);
+        Material.SetSelectPulse(sh, SelectPulse);
+        bool gameLit = GameLightingDraw.Apply(sh, Entity!, mat);
+        WaterSurface.Draw(gl, sh, Mesh!, mat.Albedo, maps, world, WaveSpace(), pipeline.ShaderTime, mat.DepthWrite, mat.UvScrollSpeed);
+        if (gameLit) GameLightingDraw.Reset(sh);
+        mat.Restore(gl, sh);
+        pipeline.Shader.Use();
+        DrawCallsThisFrame++;
+    }
+
     // Amedo 2026-10-01
     internal void DrawNow(GL gl, in Matrix4x4 world)
     {
         var pipeline = RenderPipeline.Instance!;
-        var sh  = pipeline.Shader;
+        var modern = Material?.Modern; // Amedo 2026-12-23
+        if (modern is { Surface: SurfaceKind.Hidden }) return; // Amedo 2026-12-24
+        if (modern is { Surface: not SurfaceKind.Normal } && !IsSkinned)
+        {
+            DrawWater(gl, pipeline, world, modern);
+            return;
+        }
+        float furShown = 0f; // Amedo 2026-12-24
+        float furLayers = modern is null ? 0f : FurShells.Layers(gl, modern, world, out furShown);
+        if (furLayers > 0f) DrawFurDepth(gl, pipeline, world, modern!, furLayers, furShown);
+        var sh = modern is null ? pipeline.Shader : furLayers > 0f ? pipeline.UseFur() : pipeline.UseModern(); // Amedo 2026-12-24
         var u = sh.Cached(static s => new Uniforms(s)); // Amedo
         sh.Set(u.StartModel, world); // Amedo 2026-10-01
         bool shaped = Mesh!.BindBounds(out var shapeMin, out var shapeMax); // Amedo
@@ -142,15 +192,25 @@ public sealed class MeshRenderer : Component, ISunCaster // Amedo
 
         var mat = Material ?? new Material();
         mat.Apply(gl, sh);
+        modern?.Apply(gl, sh, mat); // Amedo 2026-12-23
         Material.SetSelectPulse(sh, SelectPulse); // Amedo 2026-10-01
         bool gameLit = GameLightingDraw.Apply(sh, Entity!, mat); // Amedo 2026-09-26
         bool receiver = mat.ShadowReceiver && GameShadowPass.MarkingReceivers; // Amedo 2026-09-26
         if (receiver) GlState.StencilFunc(gl, StencilFunction.Always, 0, 0xFF); // Amedo 2026-09-26
-        Mesh.Draw(gl);
+        if (furLayers > 0f) FurShells.Draw(gl, sh, Mesh, modern!, furLayers, furShown); // Amedo 2026-12-24
+        else Mesh.Draw(gl);
         if (receiver) GlState.StencilFuncLater(gl, StencilFunction.Always, GameShadowPass.ReceiverBit, 0xFF); // Amedo 2026-09-26
         if (gameLit) GameLightingDraw.Reset(sh); // Amedo 2026-09-26
         mat.Restore(gl, sh);
         sh.SetLater(u.ShapeCenter, Vector4.Zero); // Amedo
+
+        if (modern is not null) // Amedo 2026-12-23
+        {
+            pipeline.Shader.Use();
+            sh = pipeline.Shader;
+            sh.Set(sh.Cached(static s => new Uniforms(s)).StartModel, world);
+            if (IsSkinned && mat.Layers is { Count: > 0 }) sh.SetMatrixArray("BoneMatrices", Skeleton?.BoneMatrices ?? RenderPipeline.IdentityBoneMatrices);
+        }
 
         DrawCallsThisFrame++;
 
@@ -193,6 +253,17 @@ public sealed class MeshRenderer : Component, ISunCaster // Amedo
                 var s = new Vector3(dx, dy, dx);
                 min -= Vector3.Abs(min) * s;
                 max += Vector3.Abs(max) * s;
+            }
+            if (mat.Modern is { Surface: SurfaceKind.Water or SurfaceKind.Foam } wavy) // Amedo 2026-12-24
+            {
+                float height = wavy.Surface == SurfaceKind.Water ? wavy.Water.Height : wavy.Foam.Height;
+                min -= new Vector3(height);
+                max += new Vector3(height);
+            }
+            if (mat.Modern is { Fur: not null, FurLength: > 0f } furry) // Amedo 2026-12-24
+            {
+                min -= new Vector3(furry.FurLength);
+                max += new Vector3(furry.FurLength);
             }
         }
         lo = Vector3.Min(lo, min);

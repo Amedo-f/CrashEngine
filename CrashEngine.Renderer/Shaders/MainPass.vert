@@ -65,6 +65,21 @@ layout (std430, binding = 3) readonly buffer InstanceBlock { vec4 InstanceData[]
 const vec4 InstanceData[1] = vec4[1](vec4(0.0)); // Amedo 2026-11-29
 #endif
 
+// Amedo 2026-12-24
+#ifdef FUR_DEPTH
+#define MODERN_FUR
+#endif
+#ifdef MODERN_FUR
+#define MODERN_MATERIAL
+#endif
+
+// Amedo 2026-12-23
+#ifdef MODERN_MATERIAL
+uniform highp vec4 ModernCover;
+out highp vec2 CoverUv;
+#endif
+#include "Includes/FurVertex.glsl"
+
 void main()
 {
 	mat4 model = StartModel; // Amedo 2026-10-01
@@ -141,6 +156,9 @@ void main()
 	             + mat3(BoneMatrices[uint(in_BoneMatrixIndices.z)]) * skinnedShape * in_BoneWeights.z;
 	}
 
+#ifdef MODERN_FUR
+	processedPosition += FurOffset(skinnedNormal, skinnedSmooth, boneWeight); // Amedo 2026-12-24
+#endif
 	Position = processedPosition;
 	Projection = StartProjection;
 	View = StartView;
@@ -149,6 +167,12 @@ void main()
 	ViewPosition = vec3(model * vec4(processedPosition, 1.0));
 	gl_Position = StartProjection * viewModel * vec4(processedPosition, 1.0);
 	Texpos = in_Texpos;
+#ifdef MODERN_MATERIAL
+	CoverUv = 0.5 - (in_Position.xy - ModernCover.xy) * ModernCover.z; // Amedo 2026-12-23
+#endif
+#ifdef MODERN_FUR
+	FurCull(mat3(model), ViewPosition); // Amedo 2026-12-24
+#endif
 	Normal = mat3(model) * skinnedNormal;
 	SmoothNormal = mat3(model) * skinnedSmooth; // Amedo
 #ifdef MODERN_SKIN

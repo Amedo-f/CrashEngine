@@ -36,6 +36,60 @@ public sealed class RenderPipeline : Component
     public TwinShaderProgram Shader { get; private set; } = null!;
     public CameraComponent   Camera { get; set; }        = null!;
 
+    private TwinShaderProgram? _modern; // Amedo 2026-12-23
+    private int _modernFrame = -1;
+    private TwinShaderProgram? _fur; // Amedo 2026-12-24
+    private int _furFrame = -1;
+    private TwinShaderProgram? _furDepth;
+    private int _furDepthFrame = -1;
+    private TwinShaderProgram? _water; // Amedo 2026-12-24
+    private int _waterFrame = -1;
+    private TwinShaderProgram? _foam; // Amedo 2026-12-24
+    private int _foamFrame = -1;
+    private TwinShaderProgram? _flat; // 2026-12-24
+    private int _flatFrame = -1;
+
+    // 2026-12-24
+    public TwinShaderProgram UseFlat() => UseVariant(ref _flat, ref _flatFrame, "FLAT_SHADED");
+
+    // Amedo 2026-12-23
+    public TwinShaderProgram UseModern() => UseVariant(ref _modern, ref _modernFrame, "MODERN_MATERIAL");
+
+    // Amedo 2026-12-24
+    public TwinShaderProgram UseFur() => UseVariant(ref _fur, ref _furFrame, "MODERN_FUR");
+
+    // Amedo 2026-12-24
+    public TwinShaderProgram UseFurDepth() => UseVariant(ref _furDepth, ref _furDepthFrame, "FUR_DEPTH");
+
+    // Amedo 2026-12-24
+    public TwinShaderProgram UseWater()
+    {
+        _water ??= WaterSurface.Program(_gl, Path.Combine(AppContext.BaseDirectory, "Shaders"), false);
+        return UseVariant(ref _water, ref _waterFrame, "MODERN_WATER");
+    }
+
+    // Amedo 2026-12-24
+    public TwinShaderProgram UseFoam()
+    {
+        _foam ??= WaterSurface.Program(_gl, Path.Combine(AppContext.BaseDirectory, "Shaders"), true);
+        return UseVariant(ref _foam, ref _foamFrame, "MODERN_FOAM");
+    }
+
+    // Amedo 2026-12-24
+    private TwinShaderProgram UseVariant(ref TwinShaderProgram? variant, ref int frame, string define)
+    {
+        variant ??= new TwinShaderProgram(_gl, Path.Combine(AppContext.BaseDirectory, "Shaders"), "MainPass.vert", "MainPass.frag", define);
+        variant.Use();
+        variant.Mirror(Shader);
+        if (frame != Frame)
+        {
+            frame = Frame;
+            variant.SetMatrixArray("BoneMatrices", IdentityBones);
+            SunShadowPass.SetArrays(variant);
+        }
+        return variant;
+    }
+
     public static readonly List<(GpuMesh Mesh, Material Mat)> SkydomeDraws = new();
     public float SkydomeScale = 50f;
 
@@ -232,11 +286,22 @@ public sealed class RenderPipeline : Component
         Shader.Set("FlipY",       0f);
         Shader.Set("DiffuseOnly", DebugRed ? 1f : 0f);
 
+        var sky = SkydomeOverride ?? SkydomeDraws; // Amedo 2026-12-25
+        WaterView.RefreshSky(gl, sky, sky.Count, SkydomeRotation, _drawSkySide ??= DrawSkySide, Camera.Transform.Position);
         if (SkyAfterOpaque) DeferSkydome(); // Amedo 2026-10-27
         else DrawSkydome(gl);
         SunShadowPass.EnableSampling(Shader, true); // Amedo
 
         if (GlCaps.PolygonMode) gl.PolygonMode(GLEnum.FrontAndBack, Wireframe ? GLEnum.Line : GLEnum.Fill);
+    }
+
+    // Amedo 2026-12-25
+    private Action<Matrix4x4, Matrix4x4>? _drawSkySide;
+    private void DrawSkySide(Matrix4x4 view, Matrix4x4 lens)
+    {
+        Shader.Set("StartView", view);
+        DrawSkydome(_gl, lens: lens);
+        Shader.Set("StartView", Camera.View);
     }
 
     // Amedo 2026-10-27
@@ -268,16 +333,17 @@ public sealed class RenderPipeline : Component
         SunShadowPass.EnableSampling(Shader, true);
     }
 
-    private void DrawSkydome(GL gl, bool behindScene = false)
+    // 2026-12-24
+    public static Matrix4x4 SkyPlace_1B9BC0(float scale, in Vector3 eye) =>
+        Matrix4x4.CreateScale(new Vector3(-scale, scale, scale)) * SkydomeRotation * Matrix4x4.CreateTranslation(eye);
+
+    private void DrawSkydome(GL gl, bool behindScene = false, Matrix4x4? lens = null)
     {
         var draws = SkydomeOverride ?? SkydomeDraws; // Amedo 2026-09-29
         if (draws.Count == 0) return;
 
-        var model = Matrix4x4.CreateScale(new Vector3(-SkydomeScale, SkydomeScale, SkydomeScale))
-                  * SkydomeRotation // Amedo 2026-09-29
-                  * Matrix4x4.CreateTranslation(Camera.Transform.Position);
-        Shader.Set("StartModel", model);
-        Shader.Set("StartProjection", Camera.SkyProjection); // Amedo 2026-09-29
+        Shader.Set("StartModel", SkyPlace_1B9BC0(SkydomeScale, Camera.Transform.Position)); // 2026-12-24
+        Shader.Set("StartProjection", lens ?? Camera.SkyProjection); // Amedo 2026-12-25
 
         GlState.DepthTest(gl, behindScene); // Amedo 2026-10-01
         GlState.Culling(gl, false);
@@ -299,6 +365,10 @@ public sealed class RenderPipeline : Component
     public override void OnDestroy()
     {
         Shader?.Dispose();
+        _modern?.Dispose(); // Amedo 2026-12-23
+        _water?.Dispose(); // Amedo 2026-12-24
+        _foam?.Dispose(); // Amedo 2026-12-24
+        _flat?.Dispose(); // 2026-12-24
         _fogPalette?.Dispose(); // Amedo 2026-09-26
         if (_skyHooked) Scene.AfterOpaque -= DrawDeferredSkydome; // Amedo 2026-10-27
     }

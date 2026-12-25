@@ -269,19 +269,38 @@ public sealed partial class GpuMesh : IDisposable, IGpuResource // Amedo 2026-09
             gl.BufferSubData(BufferTargetARB.ArrayBuffer, 0, (nuint)(verts.Length * sizeof(Vertex)), p);
     }
 
-    public unsafe void Draw(GL gl)
+    // Amedo 2026-12-23
+    public unsafe void ResendVertices(GL gl)
+    {
+        if (!Uploaded || RaycastVertices is not { } verts) return;
+        Unpool(verts);
+        gl.BindBuffer(BufferTargetARB.ArrayBuffer, _vbo);
+        fixed (Vertex* p = verts)
+            gl.BufferSubData(BufferTargetARB.ArrayBuffer, 0, (nuint)(verts.Length * sizeof(Vertex)), p);
+    }
+
+    public void Draw(GL gl) => Draw(gl, PrimitiveType.Triangles, _prim); // Amedo 2026-12-24
+
+    // Amedo 2026-12-24
+    public void DrawPatches(GL gl)
+    {
+        gl.PatchParameter(PatchParameterName.Vertices, 3);
+        Draw(gl, PrimitiveType.Patches, PrimitiveType.Patches);
+    }
+
+    private unsafe void Draw(GL gl, PrimitiveType indexed, PrimitiveType plain) // Amedo 2026-12-24
     {
         if (!Uploaded) Upload(); // Amedo 2026-09-29
         GlState.VertexArray(gl, _vao); // Amedo 2026-10-01
         TwinShaderProgram.SendLater();
         GlState.SendLater(gl);
         if (_page is not null)
-            gl.DrawElementsBaseVertex(PrimitiveType.Triangles, (uint)IndexCount, DrawElementsType.UnsignedInt, (void*)((long)_firstIndex * sizeof(uint)), _baseVertex);
+            gl.DrawElementsBaseVertex(indexed, (uint)IndexCount, DrawElementsType.UnsignedInt, (void*)((long)_firstIndex * sizeof(uint)), _baseVertex);
         else if (_useElements)
-            gl.DrawElements(PrimitiveType.Triangles, (uint)IndexCount,
+            gl.DrawElements(indexed, (uint)IndexCount,
                             DrawElementsType.UnsignedInt, (void*)0);
         else
-            gl.DrawArrays(_prim, 0, (uint)VertexCount);
+            gl.DrawArrays(plain, 0, (uint)VertexCount);
         GpuStats.Draws++; // Amedo 2026-09-30
         GpuStats.Triangles += (_useElements ? IndexCount : VertexCount) / 3;
     }
@@ -344,6 +363,8 @@ public sealed partial class GpuMesh : IDisposable, IGpuResource // Amedo 2026-09
         _owner = null;
         GpuStats.MeshBytes -= _bytes; // Amedo 2026-09-30
         GpuStats.Meshes--; GpuStats.MeshesFreed++; // Amedo 2026-11-20
+        FreeFurUps(); // Amedo 2026-12-24
+        FreeWaterFlow(); // Amedo 2026-12-25
         if (_page is { } page) // Amedo 2026-10-01
         {
             _page = null;

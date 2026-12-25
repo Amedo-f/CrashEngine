@@ -50,7 +50,7 @@ public sealed class ModernCharacterRenderer : Component, ISunCaster
         foreach (var t in data.Textures)
         {
             using var stream = new MemoryStream(t.Encoded);
-            _textures.Add(t.Encoded.Length > 0 ? Texture2D.FromStream(gl, stream) : Texture2D.White(gl));
+            _textures.Add(t.Encoded.Length > 0 ? Texture2D.FromStream(gl, stream, true) : Texture2D.White(gl)); // Amedo 2026-12-23
         }
         var materials = data.Materials.Select(ToMaterial).ToList();
         _min = new Vector3(float.MaxValue);
@@ -172,11 +172,15 @@ public sealed class ModernCharacterRenderer : Component, ISunCaster
         sh.Set(u.ModernSkin, 1);
         foreach (var (mesh, mat) in _parts)
         {
-            mat.Apply(gl, sh);
-            bool lit = GameLightingDraw.Apply(sh, Entity!, mat);
+            var modern = mat.Modern; // Amedo 2026-12-23
+            var p = modern is null ? sh : pipeline.UseModern();
+            mat.Apply(gl, p);
+            modern?.Apply(gl, p, mat);
+            bool lit = GameLightingDraw.Apply(p, Entity!, mat);
             mesh.Draw(gl);
-            if (lit) GameLightingDraw.Reset(sh);
-            mat.Restore(gl, sh);
+            if (lit) GameLightingDraw.Reset(p);
+            mat.Restore(gl, p);
+            if (modern is not null) sh.Use();
         }
         sh.Set(u.ModernSkin, 0);
     }
@@ -234,8 +238,11 @@ public sealed class ModernCharacterRenderer : Component, ISunCaster
         _uploadedFrame = RenderPipeline.Frame;
     }
 
+    private Texture2D? MapAt(int index) => index >= 0 && index < _textures.Count ? _textures[index] : null; // Amedo 2026-12-23
+
     private Material ToMaterial(ModernMaterial m) => new()
     {
+        OwnMaps = HdMaps.OfModel(m, MapAt), // Amedo 2026-12-23
         Name = m.Name,
         Albedo = m.BaseColorTexture >= 0 && m.BaseColorTexture < _textures.Count ? _textures[m.BaseColorTexture] : null,
         BaseColor = m.BaseColor,

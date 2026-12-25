@@ -29,8 +29,9 @@ public static partial class GlslSource
 
     public static string FragmentPrecision { get; set; } = "highp";
 
-    public static string ForContext(string src, List<UniformDefault>? defaults = null)
+    public static string ForContext(string src, List<UniformDefault>? defaults = null, string? define = null)
     {
+        if (define is not null) src = WithDefine(src, define); // Amedo 2026-12-23
         foreach (var name in Defines) src = WithDefine(src, name);
         if (GlCaps.ModernSkin) src = WithDefine(src, "MODERN_SKIN"); // Amedo 2026-11-18
         if (GlCaps.VertexStorageBlocks == 0) src = WithDefine(src, "NO_VERTEX_STORAGE"); // Amedo 2026-11-29

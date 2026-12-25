@@ -9,30 +9,36 @@ public sealed class TwinShaderProgram : IDisposable
     private readonly uint _id;
     private readonly Dictionary<string, int> _loc = new();
 
-    public TwinShaderProgram(GL gl, string shaderDir, string vertFile, string fragFile)
+    public TwinShaderProgram(GL gl, string shaderDir, string vertFile, string fragFile, string? define = null, string? controlFile = null, string? pieceFile = null) // Amedo 2026-12-24
     {
         _gl = gl;
         var defaults = new List<CrashEngine.Core.GlslSource.UniformDefault>();
-        uint v = Compile(gl, shaderDir, vertFile, ShaderType.VertexShader, defaults);
-        uint f = Compile(gl, shaderDir, fragFile, ShaderType.FragmentShader, defaults);
+        uint v = Compile(gl, shaderDir, vertFile, ShaderType.VertexShader, defaults, define);
+        uint f = Compile(gl, shaderDir, fragFile, ShaderType.FragmentShader, defaults, define);
+        uint c = controlFile is null ? 0 : Compile(gl, shaderDir, controlFile, ShaderType.TessControlShader, defaults, define); // Amedo 2026-12-24
+        uint p = pieceFile is null ? 0 : Compile(gl, shaderDir, pieceFile, ShaderType.TessEvaluationShader, defaults, define);
 
         _id = gl.CreateProgram();
         gl.AttachShader(_id, v);
         gl.AttachShader(_id, f);
+        if (c != 0) gl.AttachShader(_id, c); // Amedo 2026-12-24
+        if (p != 0) gl.AttachShader(_id, p);
         gl.LinkProgram(_id);
         gl.GetProgram(_id, ProgramPropertyARB.LinkStatus, out int ok);
         if (ok == 0) throw new Exception("Program link failed:\n" + gl.GetProgramInfoLog(_id));
 
         gl.DetachShader(_id, v); gl.DetachShader(_id, f);
         gl.DeleteShader(v);      gl.DeleteShader(f);
+        if (c != 0) { gl.DetachShader(_id, c); gl.DeleteShader(c); } // Amedo 2026-12-24
+        if (p != 0) { gl.DetachShader(_id, p); gl.DeleteShader(p); }
         CrashEngine.Core.GlslSource.ApplyDefaults(gl, _id, defaults);
     }
 
-    private static uint Compile(GL gl, string dir, string file, ShaderType type, List<CrashEngine.Core.GlslSource.UniformDefault> defaults)
+    private static uint Compile(GL gl, string dir, string file, ShaderType type, List<CrashEngine.Core.GlslSource.UniformDefault> defaults, string? define)
     {
         var src = "#version 450 core\r\n" + LoadWithIncludes(Path.Combine(dir, file));
         uint s = gl.CreateShader(type);
-        gl.ShaderSource(s, CrashEngine.Core.GlslSource.ForContext(src, defaults));
+        gl.ShaderSource(s, CrashEngine.Core.GlslSource.ForContext(src, defaults, define));
         gl.CompileShader(s);
         gl.GetShader(s, ShaderParameterName.CompileStatus, out int ok);
         if (ok == 0) throw new Exception($"{type} ({file}) compile failed:\n" + gl.GetShaderInfoLog(s));
@@ -171,6 +177,35 @@ public sealed class TwinShaderProgram : IDisposable
         }
         if (ReferenceEquals(string.IsInterned(n), n)) _literal[n] = s;
         return s;
+    }
+
+    private readonly List<(Slot From, Slot To)> _mirror = new();
+    private int _mirrored;
+
+    // Amedo 2026-12-23
+    public void Mirror(TwinShaderProgram from)
+    {
+        if (_mirrored != from._slots.Count)
+        {
+            _mirrored = from._slots.Count;
+            _mirror.Clear();
+            foreach (var (name, slot) in from._slots)
+                if (S(name) is { Loc: >= 0 } own) _mirror.Add((slot, own));
+        }
+        foreach (var (a, b) in _mirror)
+        {
+            int kind = a.Later ? a.LaterKind : a.Kind;
+            var v = a.Later ? a.LaterV : a.V;
+            switch (kind)
+            {
+                case 1: Set(b, a.Later ? a.LaterI : a.I); break;
+                case 2: Set(b, v.X); break;
+                case 3: Set(b, new Vector2(v.X, v.Y)); break;
+                case 4: Set(b, new Vector3(v.X, v.Y, v.Z)); break;
+                case 5: Set(b, v); break;
+                case 6: Set(b, a.M); break;
+            }
+        }
     }
 
     private static bool Same(Vector4 a, Vector4 b) =>
