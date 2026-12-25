@@ -28,9 +28,16 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2
 
         public override Int32 GetLength()
         {
-            return 20 + Triggers.Sum(t => t.GetLength()) + Groups.Sum(g => g.GetLength())
+            return 20 + WrittenTriggers.Sum(t => t.GetLength()) + WrittenGroups.Sum(g => g.GetLength()) // Amedo 2026-12-20
                 + Triangles.Sum(t => t.GetLength()) + Vectors.Sum(v => v.GetLength());
         }
+
+        // Amedo 2026-12-20
+        private List<TwinCollisionTrigger> WrittenTriggers => Triggers.Count != 0 ? Triggers
+            : new List<TwinCollisionTrigger> { new TwinCollisionTrigger { MinTriggerIndex = -1, MaxTriggerIndex = -1 } };
+
+        private List<TwinGroupInformation> WrittenGroups => Triggers.Count != 0 || Groups.Count != 0 ? Groups
+            : new List<TwinGroupInformation> { new TwinGroupInformation() };
 
         public override void Read(BinaryReader reader, Int32 length)
         {
@@ -71,16 +78,18 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.RM2
 
         public override void Write(BinaryWriter writer)
         {
+            var triggers = WrittenTriggers; // Amedo 2026-12-20
+            var groups = WrittenGroups;
             writer.Write(UnkInt);
-            writer.Write(Triggers.Count);
-            writer.Write(Groups.Count);
+            writer.Write(triggers.Count);
+            writer.Write(groups.Count);
             writer.Write(Triangles.Count);
             writer.Write(Vectors.Count);
-            foreach (var t in Triggers)
+            foreach (var t in triggers)
             {
                 t.Write(writer);
             }
-            foreach (var g in Groups)
+            foreach (var g in groups)
             {
                 g.Write(writer);
             }

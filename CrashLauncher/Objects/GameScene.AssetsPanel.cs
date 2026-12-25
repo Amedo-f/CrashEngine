@@ -35,6 +35,7 @@ public sealed partial class GameScene
 
     private void DrawAssetsPanel()
     {
+        _projectScenesFocused = false; // Amedo 2026-12-20
         if (!_showProject) return;
         int sw = Engine.Instance.Width, sh = Engine.Instance.Height;
         ImGui.SetNextWindowPos(new Vector2(sw - 420f, (float)sh - 180f), ImGuiCond.FirstUseEver);

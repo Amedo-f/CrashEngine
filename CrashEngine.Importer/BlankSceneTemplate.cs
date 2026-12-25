@@ -112,6 +112,9 @@ public static class BlankSceneTemplate
             // Amedo 2026-09-21
             scenery.PointLights.Clear();
             scenery.NegativeLights.Clear();
+            SceneFromScratch.AddDefaultLights(scenery); // Amedo 2026-12-20
+            scenery.Sceneries.Add(Twinsanity.TwinsanityInterchange.Common.ScenerySubtypes.TwinSceneryRoot.CreateEmpty(
+                scenery.AmbientLights.Count + scenery.DirectionalLights.Count, PS2AnyScenery.EmptyRootHalf));
         }
 
         var collision = rm2.GetItem<PS2AnyCollisionData>((uint)Constants.LEVEL_COLLISION_ITEM);

@@ -16,6 +16,10 @@ public sealed partial class GameScene : Scene
 
 	private const uint NewInstanceStateFlags = (uint)(InstanceState.Visible | InstanceState.ShadowActive);
 
+	// Amedo 2026-12-20
+	private const uint NewShapeStateFlags = (uint)(InstanceState.CollisionActive | InstanceState.Visible | InstanceState.ShadowActive |
+		InstanceState.SolidToBodySlam | InstanceState.SolidToSlide | InstanceState.SolidToSpin | InstanceState.SolidToTwinSlam | InstanceState.SolidToThrownCortex);
+
 	private static Entity InstancesRoot(Entity chunkRoot) => chunkRoot.Children.FirstOrDefault(c => c.Name == "Instances") ?? chunkRoot;
 
 	private BaseTwinSection? FindInstanceSection(Entity chunkRoot, ChunkSource chunkSource) =>
@@ -24,6 +28,8 @@ public sealed partial class GameScene : Scene
 
 	private static PS2AnyInstance? FindLayoutInstance(PS2AnyTwinsanityRM2 rm2, Func<PS2AnyInstance, bool> match) =>
 		Layouts(rm2).SelectMany(l => LayoutSectionItems<PS2AnyInstance>(l, TwinConstants.LAYOUT_INSTANCES_SECTION)).FirstOrDefault(match);
+
+	private static readonly uint[] NewInstanceInts = { 0, 0xFF }; // Amedo 2026-12-20
 
 	private static PS2AnyInstance NewInstance(TwinVec4 position, uint objectId, PS2AnyInstance? template, uint stateFlags,
 	                                          List<ushort>? positions = null, uint positionsRelated = 0,
@@ -42,7 +48,7 @@ public sealed partial class GameScene : Scene
 		PathsRelated          = pathsRelated,     Paths     = paths ?? new List<ushort>(),
 		ParamList1            = template is not null ? new List<uint>(template.ParamList1) : new List<uint>(),
 		ParamList2            = template is not null ? new List<float>(template.ParamList2) : new List<float>(),
-		ParamList3            = template is not null ? new List<uint>(template.ParamList3) : new List<uint>(),
+		ParamList3            = template is not null ? new List<uint>(template.ParamList3) : new List<uint>(NewInstanceInts), // Amedo 2026-12-20
 	};
 
 	private static uint GenerateUniqueInstanceId(BaseTwinSection section)

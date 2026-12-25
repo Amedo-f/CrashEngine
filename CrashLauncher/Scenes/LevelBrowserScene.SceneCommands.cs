@@ -15,12 +15,10 @@ public sealed partial class LevelBrowserScene
         "unclaimed, since the shipped game boots straight into it.";
 
     public const string NewSceneHelp =
-        "Creates an EMPTY scene under Levels\\Custom\\ -- a clone of the beach\n" +
-        "stripped to just Crash + skydome + lighting + music + sound manager,\n" +
-        "with no terrain/collision/instances. To make it render as a real\n" +
-        "in-game neighbour it still needs claiming onto an existing level slot\n" +
-        "(\"Add Scene...\" on a group below) -- a brand-new archive path is\n" +
-        "outside the shipped game's fixed-size per-level id table.";
+        "Creates a NEW scene under Levels\\Custom\\, built from scratch in the\n" +
+        "game's own format: a small flat floor, a default light, Crash, the\n" +
+        "music object and the sound manager. Link it to other scenes with a\n" +
+        "load wall like any level -- the original game loads new paths too."; // Amedo 2026-12-20
 
     private string? _pendingLoadPath;
     private (string Rm2, string Donor)? _pendingAddCrash;
@@ -28,7 +26,6 @@ public sealed partial class LevelBrowserScene
     private bool    _wantOpenCreatePopup;
     private string  _newSceneName = "";
     private string? _createError;
-    private string  _createTemplatePath = NewSceneTemplatePath;
     private bool    _createBlank = false;
 
     private string? _movingSourcePath;
@@ -134,22 +131,20 @@ public sealed partial class LevelBrowserScene
         ImGui.InputText("##newSceneName", ref _newSceneName, 64);
 
         ImGui.TextColored(new Vector4(0.6f, 0.85f, 1f, 1f),
-            "Clones the beach into a TRULY EMPTY canvas: keeps only Crash, the\n" +
-            "skydome, world lighting, the DJ music object and the sound manager.\n" +
-            "Terrain, collision, particle/visual effects, linked scenery, all other\n" +
-            "sounds, and every other instance/enemy, trigger, camera, path and\n" +
-            "surface is stripped — you build the scene up yourself from here.");
+            "Builds a brand-new scene from scratch in the game's own format (no\n" +
+            "existing level is copied): a small flat floor, a default light, and\n" +
+            "Crash, the music object and the sound manager with everything they\n" +
+            "need. It runs in the original game too — you build it up from here."); // Amedo 2026-12-20
 
         if (_createError is not null)
             ImGui.TextColored(new Vector4(1f, 0.4f, 0.4f, 1f), _createError);
 
         if (ImGui.Button("Create", new Vector2(100f, 0f)))
         {
-            if (TryCreateBlankScene(_newSceneName, _createTemplatePath, _createBlank, out var rm2Rel, out var err))
+            if (TryCreateBlankScene(_newSceneName, CrashDonorLevelPath, _createBlank, out var rm2Rel, out var err)) // Amedo 2026-12-20
             {
                 ScanLevels();
                 _pendingLoadPath = rm2Rel;
-                _pendingAddCrash = (rm2Rel!, CrashDonorLevelPath);
                 ImGui.CloseCurrentPopup();
             }
             else

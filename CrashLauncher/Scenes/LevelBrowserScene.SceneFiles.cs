@@ -10,9 +10,205 @@ public sealed partial class LevelBrowserScene
     {
         var name = SanitizeSceneName(rawName);
         if (name.Length == 0) { rm2Rel = null; error = "Enter a name (letters/digits/underscore)."; return false; }
-        var sceneDir = Path.Combine(SavedChunksDir, "Levels", "Custom", name);
-        if (Directory.Exists(sceneDir)) { rm2Rel = null; error = $"A scene named \"{name}\" already exists."; return false; }
-        return WriteBlankScene(templatePath, $@"Levels\Custom\{name}\{name}", blank, out rm2Rel, out error);
+        _ = blank;
+        var dest = GamePaths.Combine("Levels", name); // Amedo 2026-12-20
+        if (SceneExists(dest)) { rm2Rel = null; error = $"A scene named \"{name}\" already exists."; return false; }
+        return WriteSceneFromScratch(templatePath, dest, out rm2Rel, out error);
+    }
+
+    // Amedo 2026-12-20
+    public bool IsUserScene(string path)
+    {
+        var rm2 = path.EndsWith(".rm2", StringComparison.OrdinalIgnoreCase) ? path : path + ".rm2";
+        return !_archiveScenes.Contains(rm2.Replace('/', '\\').TrimStart('\\'));
+    }
+
+    private IEnumerable<string> AllScenes() => _groups.Values.SelectMany(list => list.Select(c => c.Rm2));
+
+    private bool SceneExists(string basePath) =>
+        AllScenes().Any(s => s.Equals(basePath + ".rm2", StringComparison.OrdinalIgnoreCase)) ||
+        File.Exists(GamePaths.OnDisk(SavedChunksDir, basePath + ".rm2"));
+
+    private string UniqueName(string folder, string baseName, Func<string, bool> taken)
+    {
+        for (int i = 0; ; i++)
+        {
+            var name = i == 0 ? baseName : baseName + i;
+            if (!taken(GamePaths.Combine(folder, name))) return name;
+        }
+    }
+
+    private bool FolderExists(string folder) =>
+        Directory.Exists(GamePaths.OnDisk(SavedChunksDir, folder)) ||
+        AllScenes().Any(s => s.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase));
+
+    public IEnumerable<string> SavedFolders()
+    {
+        var root = SavedChunksDir;
+        if (!Directory.Exists(root)) return Enumerable.Empty<string>();
+        return Directory.GetDirectories(root, "*", SearchOption.AllDirectories)
+            .Select(d => GamePaths.FromDisk(Path.GetRelativePath(root, d)));
+    }
+
+    public bool FolderHasOriginals(string folder) =>
+        _archiveScenes.Any(s => s.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase));
+
+    public string FolderOnDisk(string folder)
+    {
+        var dir = GamePaths.OnDisk(SavedChunksDir, folder);
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    public bool CreateSceneIn(string folder, out string? rm2Rel, out string? error)
+    {
+        var name = UniqueName(folder, "NewScene", p => SceneExists(p) || FolderExists(p));
+        if (!WriteSceneFromScratch(CrashDonorLevelPath, GamePaths.Combine(folder, name), out rm2Rel, out error)) return false;
+        ScanLevels();
+        return true;
+    }
+
+    public string? CreateFolderIn(string folder, out string? error)
+    {
+        var name = UniqueName(folder, "NewFolder", p => SceneExists(p) || FolderExists(p));
+        var path = GamePaths.Combine(folder, name);
+        try { Directory.CreateDirectory(GamePaths.OnDisk(SavedChunksDir, path)); }
+        catch (Exception ex) { error = $"Couldn't make the folder: {ex.Message}"; return null; }
+        Revision++;
+        error = null;
+        return path;
+    }
+
+    public bool RenameScene(string rm2, string rawName, out string? newRm2, out string? error)
+    {
+        newRm2 = null;
+        var name = SanitizeSceneName(rawName);
+        if (name.Length == 0) { error = "Enter a name (letters/digits/underscore)."; return false; }
+        var dest = GamePaths.Combine(GamePaths.Folder(rm2), name);
+        if (dest.Equals(rm2[..^4], StringComparison.OrdinalIgnoreCase)) { newRm2 = rm2; error = null; return true; }
+        if (SceneExists(dest)) { error = $"A scene named \"{name}\" is already in this folder."; return false; }
+        if (!MoveSavedScene(rm2, dest, out error)) return false;
+        newRm2 = dest + ".rm2";
+        return true;
+    }
+
+    public bool DuplicateScene(string rm2, out string? newRm2, out string? error)
+    {
+        var folder = GamePaths.Folder(rm2);
+        var name = UniqueName(folder, GamePaths.FileNameWithoutExtension(rm2) + "Copy", p => SceneExists(p) || FolderExists(p));
+        var dest = GamePaths.Combine(folder, name);
+        newRm2 = dest + ".rm2";
+        return MoveSavedScene(rm2, dest, out error, keepSource: true);
+    }
+
+    public bool MoveSceneInto(string rm2, string folder, out string? error)
+    {
+        var dest = GamePaths.Combine(folder, GamePaths.FileNameWithoutExtension(rm2));
+        if (dest.Equals(rm2[..^4], StringComparison.OrdinalIgnoreCase)) { error = null; return true; }
+        if (SceneExists(dest)) { error = $"\"{GamePaths.FileNameWithoutExtension(rm2)}\" is already in that folder."; return false; }
+        return MoveSavedScene(rm2, dest, out error);
+    }
+
+    public bool RenameFolder(string folder, string rawName, out string? newFolder, out string? error)
+    {
+        newFolder = null;
+        var name = SanitizeSceneName(rawName);
+        if (name.Length == 0) { error = "Enter a name (letters/digits/underscore)."; return false; }
+        if (FolderHasOriginals(folder)) { error = "This folder holds original levels; other levels load them by their path."; return false; }
+        var dest = GamePaths.Combine(GamePaths.Folder(folder), name);
+        if (dest.Equals(folder, StringComparison.OrdinalIgnoreCase)) { newFolder = folder; error = null; return true; }
+        if (SceneExists(dest) || FolderExists(dest)) { error = $"\"{name}\" already exists here."; return false; }
+        try
+        {
+            foreach (var root in new[] { SavedChunksDir, CollisionMarkersDir })
+            {
+                var from = GamePaths.OnDisk(root, folder);
+                if (!Directory.Exists(from)) continue;
+                var to = GamePaths.OnDisk(root, dest);
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                Directory.Move(from, to);
+            }
+            var newDir = GamePaths.OnDisk(SavedChunksDir, dest);
+            if (Directory.Exists(newDir))
+                foreach (var sm2Path in Directory.GetFiles(newDir, "*.sm2", SearchOption.AllDirectories))
+                    RenameScenery(sm2Path, GamePaths.FromDisk(Path.GetRelativePath(SavedChunksDir, sm2Path))[..^4]);
+        }
+        catch (Exception ex) { error = $"Rename failed: {ex.Message}"; ScanLevels(); return false; }
+        Log($"Renamed folder {folder} -> {dest}");
+        ScanLevels();
+        newFolder = dest;
+        error = null;
+        return true;
+    }
+
+    public bool DeleteFolder(string folder, out string? error)
+    {
+        if (FolderHasOriginals(folder)) { error = "This folder holds original levels; they can't be deleted."; return false; }
+        foreach (var rm2 in AllScenes().Where(s => s.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase)).ToList())
+            DeleteSavedScene(rm2);
+        try
+        {
+            foreach (var root in new[] { SavedChunksDir, CollisionMarkersDir })
+            {
+                var dir = GamePaths.OnDisk(root, folder);
+                if (Directory.Exists(dir) && Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Length == 0)
+                    Directory.Delete(dir, true);
+            }
+        }
+        catch (Exception ex) { error = $"Delete failed: {ex.Message}"; ScanLevels(); return false; }
+        Log($"Deleted folder {folder}");
+        ScanLevels();
+        error = null;
+        return true;
+    }
+
+    private static void RenameScenery(string sm2Path, string basePath)
+    {
+        var sm2 = new PS2AnyTwinsanitySM2();
+        using (var fs = File.OpenRead(sm2Path))
+        using (var reader = new BinaryReader(fs))
+            sm2.Read(reader, (int)fs.Length);
+        if (sm2.GetItem<Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.SM2.PS2AnyScenery>(
+                (uint)Twinsanity.TwinsanityInterchange.Enumerations.Constants.SCENERY_SECENERY_ITEM) is not { } scenery) return;
+        scenery.Name = basePath.ToLowerInvariant();
+        WriteChunkAtomic(sm2Path, sm2.Write);
+    }
+
+    // Amedo 2026-12-20
+    private bool WriteSceneFromScratch(string donorPath, string destBasePath, out string? rm2Rel, out string? error)
+    {
+        rm2Rel = null;
+        var savedChunksDir = SavedChunksDir;
+        try
+        {
+            PS2AnyTwinsanityRM2 donor;
+            using (var pkg = PackageReader.Open(PristineArchiveSource))
+            {
+                pkg.ShadowDir = savedChunksDir;
+                using var stream = pkg.OpenByPath($"{donorPath}.rm2");
+                if (stream is null) { error = $"Level to take Crash from not found: {donorPath}.rm2"; return false; }
+                donor = new PS2AnyTwinsanityRM2();
+                using var reader = new BinaryReader(stream);
+                donor.Read(reader, (int)stream.Length);
+            }
+            var notes = new List<string>();
+            var (rm2, sm2) = SceneFromScratch.Build(donor, destBasePath, notes);
+
+            Directory.CreateDirectory(GamePaths.OnDisk(savedChunksDir, GamePaths.Folder(destBasePath)));
+            WriteChunkAtomic(GamePaths.OnDisk(savedChunksDir, destBasePath + ".rm2"), w => { BlankSceneTemplate.PrepSkinsForWrite(rm2); rm2.Write(w); });
+            WriteChunkAtomic(GamePaths.OnDisk(savedChunksDir, destBasePath + ".sm2"), sm2.Write);
+
+            rm2Rel = destBasePath + ".rm2";
+            Log($"Wrote a new scene built from scratch (Crash, music and ambience from {donorPath}) -> {rm2Rel}");
+            foreach (var note in notes) Log($"New Scene: {note}");
+            error = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = $"Failed to write scene: {ex.Message}";
+            return false;
+        }
     }
 
     private bool TryClaimLevelSlot(string targetBasePath, string templatePath, out string? error)
@@ -190,7 +386,7 @@ public sealed partial class LevelBrowserScene
         ScanLevels();
     }
 
-    private bool MoveSavedScene(string sourceRm2Rel, string newRelNoExt, out string? error)
+    private bool MoveSavedScene(string sourceRm2Rel, string newRelNoExt, out string? error, bool keepSource = false) // Amedo 2026-12-20
     {
         if (newRelNoExt.Length == 0) { error = "Enter a destination path."; return false; }
 
@@ -263,7 +459,17 @@ public sealed partial class LevelBrowserScene
                 WriteChunkAtomic(destSm2, sm2.Write);
             }
 
-            if (hadDirectCopy)
+            if (keepSource) // Amedo 2026-12-20
+            {
+                var srcMarkers = GamePaths.OnDisk(CollisionMarkersDir, sourceRm2Rel[..^4] + ".json");
+                if (File.Exists(srcMarkers))
+                {
+                    var destMarkers = GamePaths.OnDisk(CollisionMarkersDir, newRelNoExt + ".json");
+                    Directory.CreateDirectory(Path.GetDirectoryName(destMarkers)!);
+                    File.Copy(srcMarkers, destMarkers, overwrite: true);
+                }
+            }
+            else if (hadDirectCopy)
             {
                 File.Delete(srcRm2);
                 if (File.Exists(srcSm2)) File.Delete(srcSm2);
@@ -294,7 +500,7 @@ public sealed partial class LevelBrowserScene
             return false;
         }
 
-        Log($"Moved {sourceRm2Rel} -> {newRelNoExt}.rm2/.sm2");
+        Log(keepSource ? $"Duplicated {sourceRm2Rel} -> {newRelNoExt}.rm2/.sm2" : $"Moved {sourceRm2Rel} -> {newRelNoExt}.rm2/.sm2"); // Amedo 2026-12-20
         error = null;
         ScanLevels();
         return true;

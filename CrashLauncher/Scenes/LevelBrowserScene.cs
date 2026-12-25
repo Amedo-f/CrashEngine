@@ -227,8 +227,8 @@ public sealed partial class LevelBrowserScene : Scene
 
     private const string TemplateLevelPath = @"Levels\Earth\Hub\beach";
 
-    private const string NewSceneTemplatePath = @"Levels\Earth\Hub\totemex";
     private const string CrashDonorLevelPath  = @"Levels\Earth\Hub\beach";
+    private readonly HashSet<string> _archiveScenes = new(StringComparer.OrdinalIgnoreCase); // Amedo 2026-12-20
 
     // Amedo 2026-11-12
     public string StartScene =>
@@ -301,7 +301,7 @@ public sealed partial class LevelBrowserScene : Scene
             ? new HashSet<string>(_project!.ClaimedLevels.Select(p => p.Replace('/', '\\')), StringComparer.OrdinalIgnoreCase)
             : null;
         bool IsAlwaysVisible(string rm2) =>
-            rm2.StartsWith(@"Levels\Custom\", StringComparison.OrdinalIgnoreCase) ||
+            IsUserScene(rm2) || // Amedo 2026-12-20
             rm2[..^4].Equals(TemplateLevelPath, StringComparison.OrdinalIgnoreCase);
 
         foreach (var (group, chunksAll) in _groups.OrderBy(g => g.Key))
@@ -322,6 +322,7 @@ public sealed partial class LevelBrowserScene : Scene
     {
         ReadProject(); // Amedo 2026-11-12
         _groups.Clear();
+        _archiveScenes.Clear(); // Amedo 2026-12-20
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         try
@@ -331,6 +332,7 @@ public sealed partial class LevelBrowserScene : Scene
             {
                 var rel = rec.Path.Replace('/', '\\');
                 seen.Add(rel);
+                _archiveScenes.Add(rel.TrimStart('\\')); // Amedo 2026-12-20
                 AddToGroups(rel);
             }
         }

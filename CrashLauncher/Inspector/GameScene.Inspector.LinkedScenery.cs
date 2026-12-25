@@ -236,7 +236,7 @@ public sealed partial class GameScene : Scene
         var project = GetGameProject();
         if (project is not { IsNewGame: true }) return true;
         var normalized = targetPath.Replace('/', '\\').TrimStart('\\');
-        if (normalized.StartsWith(@"Levels\Custom\", StringComparison.OrdinalIgnoreCase)) return true;
+        if (_browser.IsUserScene(normalized)) return true; // Amedo 2026-12-20
         if (normalized.Equals(@"Levels\Earth\Hub\beach", StringComparison.OrdinalIgnoreCase)) return true;
         return project.ClaimedLevels.Any(p => p.Replace('/', '\\').TrimStart('\\').Equals(normalized, StringComparison.OrdinalIgnoreCase));
     }
@@ -274,7 +274,7 @@ public sealed partial class GameScene : Scene
                                         StringComparer.OrdinalIgnoreCase)
         { @"Levels\Earth\Hub\beach" };
         return full.Where(rel =>
-            rel.StartsWith(@"Levels\Custom\", StringComparison.OrdinalIgnoreCase) ||
+            _browser.IsUserScene(rel) || // Amedo 2026-12-20
             keep.Contains(rel.EndsWith(".rm2", StringComparison.OrdinalIgnoreCase) ? rel[..^4] : rel)
         ).ToList();
     }

@@ -53,10 +53,10 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.SM2
         {
             return 4 + 4 + Name.Length + 4 + 4 + 1 +
                 (SkydomeID != 0 ? 4 : 0) +
-                (HasLighting ? 0x400 + 4 * 5 + AmbientLights.Sum(a => a.GetLength()) +
+                0x400 + 4 * 5 + (HasLighting ? AmbientLights.Sum(a => a.GetLength()) +
                     DirectionalLights.Sum(d => d.GetLength()) + PointLights.Sum(p => p.GetLength()) +
                     NegativeLights.Sum(n => n.GetLength()) : 0) +
-                Sceneries.Sum(s => s.GetLength());
+                WrittenSceneries.Sum(s => s.GetLength()); // Amedo 2026-12-20
         }
 
         public override void Read(BinaryReader reader, Int32 length)
@@ -119,26 +119,27 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.SM2
 
         public override void Write(BinaryWriter writer)
         {
-            UInt32 newFlags = 0x0;
+            UInt32 newFlags = 0x20000; // Amedo 2026-12-20
             if (SkydomeID != 0)
             {
                 newFlags |= 0x10000;
-            }
-            if (HasLighting)
-            {
-                newFlags |= 0x20000;
             }
             writer.Write(newFlags);
             writer.Write(Name.Length);
             writer.Write(Name.ToCharArray());
             writer.Write(FogColor);
-            writer.Write(Sceneries.Count != 0 ? 0x160A : 3);
+            writer.Write(0x160A); // Amedo 2026-12-20
             writer.Write(UnkByte);
             if ((newFlags & 0x10000) != 0)
             {
                 writer.Write(SkydomeID);
             }
-            if (HasLighting)
+            if (!HasLighting) // Amedo 2026-12-20
+            {
+                writer.Write(ITwinScenery.GetReservedBlob(), 0, 0x400);
+                for (var i = 0; i < 5; ++i) writer.Write(0);
+            }
+            else
             {
                 if (LightTableKept) writer.Write(_lightTable!); // Amedo
                 else
@@ -188,14 +189,17 @@ namespace Twinsanity.TwinsanityInterchange.Implementations.PS2.Items.SM2
                     l.Write(writer);
                 }
             }
-            if (Sceneries.Count != 0)
+            foreach (var s in WrittenSceneries) // Amedo 2026-12-20
             {
-                foreach (var s in Sceneries)
-                {
-                    s.Write(writer);
-                }
+                s.Write(writer);
             }
         }
+
+        // Amedo 2026-12-20
+        public const Single EmptyRootHalf = 1024f;
+
+        private IEnumerable<TwinSceneryBaseType> WrittenSceneries => Sceneries.Count != 0 ? Sceneries
+            : new[] { TwinSceneryRoot.CreateEmpty(HasLighting ? AmbientLights.Count + DirectionalLights.Count + PointLights.Count + NegativeLights.Count : 0, EmptyRootHalf) };
 
         public override String GetName()
         {
